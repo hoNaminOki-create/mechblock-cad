@@ -1,0 +1,476 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { PARTS_CATALOG, STUD_PITCH } from '../catalog/partsCatalog';
+import {
+  findCollisionFreeConnectorOffset,
+  findCollisionFreeRootPosition,
+} from '../solver/interferenceSolver';
+import { areConnectorsCompatible } from '../solver/mateSolver';
+import { solveSceneGraph } from '../solver/sceneGraph';
+import {
+  collectSubtreeIds,
+  pickCompatibleConnector,
+  useCadStore,
+} from '../store/useCadStore';
+import type { PlacedPart, SolvedScene } from '../types/cad';
+import { getPartGeometry } from './partGeometries';
+
+interface GhostPartMeshProps {
+  solvedScene: SolvedScene;
+}
+
+type SnapTarget =
+  | {
+      kind: 'connector';
+      parentInstanceId: string;
+      parentConnectorId: string;
+      myConnectorId: string;
+      slideOffset: number;
+      flipped: boolean;
+      hasCollision: boolean;
+      snapPos: [number, number, number];
+      snapQuat: [number, number, number, number];
+      worldPos: [number, number, number];
+      worldQuat: [number, number, number, number];
+    }
+  | {
+      kind: 'free';
+      hasCollision: boolean;
+      worldPos: [number, number, number];
+      worldQuat: [number, number, number, number];
+    };
+
+const SNAP_RAY_RADIUS_MM = 7.5;
+const WORKPLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+const tmpVec = new THREE.Vector3();
+const tmpHit = new THREE.Vector3();
+const tmpAxis = new THREE.Vector3();
+const tmpNdc = new THREE.Vector2();
+const zAxis = new THREE.Vector3(0, 0, 1);
+
+export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
+  const { gl, camera, raycaster, pointer } = useThree();
+
+  const toolMode = useCadStore((s) => s.toolMode);
+  const placeMode = useCadStore((s) => s.placeMode);
+  const movingInstanceId = useCadStore((s) => s.movingInstanceId);
+  const moveMode = useCadStore((s) => s.moveMode);
+  const parts = useCadStore((s) => s.parts);
+  const activePartTypeId = useCadStore((s) => s.activePartTypeId);
+  const activeColor = useCadStore((s) => s.activeColor);
+  const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
+  const placeConnectorIndex = useCadStore((s) => s.placeConnectorIndex);
+  const placeAngleOffset = useCadStore((s) => s.placeAngleOffset);
+  const placeSlideOffset = useCadStore((s) => s.placeSlideOffset);
+  const placeFlipped = useCadStore((s) => s.placeFlipped);
+
+  const isActive = toolMode === 'place' || movingInstanceId !== null;
+  const ghostPartTypeId = movingInstanceId
+    ? parts[movingInstanceId]?.partTypeId ?? activePartTypeId
+    : activePartTypeId;
+  const ghostColor = movingInstanceId
+    ? parts[movingInstanceId]?.color ?? activeColor
+    : activeColor;
+
+  const geometry = useMemo(() => getPartGeometry(ghostPartTypeId), [ghostPartTypeId]);
+
+  const ghostGroupRef = useRef<THREE.Group>(null);
+  const ghostMatRef = useRef<THREE.MeshLambertMaterial>(null);
+  const snapRingRef = useRef<THREE.Mesh>(null);
+  const snapTargetRef = useRef<SnapTarget | null>(null);
+  const pointerDownPos = useRef<{ x: number; y: number; button: number } | null>(null);
+  const cursorNdcRef = useRef<{ x: number; y: number; inside: boolean; hasMoved: boolean }>({
+    x: 0,
+    y: 0,
+    inside: false,
+    hasMoved: false,
+  });
+
+  const connOffsetCacheRef = useRef<{
+    key: string;
+    result: { slideOffset: number; flipped: boolean; hasCollision: boolean };
+  } | null>(null);
+  const rootPosCacheRef = useRef<{
+    key: string;
+    result: { position: [number, number, number]; hasCollision: boolean };
+  } | null>(null);
+
+  const excludedIds = useMemo(() => {
+    if (!movingInstanceId) return new Set<string>();
+    return collectSubtreeIds(parts, movingInstanceId);
+  }, [movingInstanceId, parts]);
+
+  const nonExcludedParts = useMemo(() => {
+    if (excludedIds.size === 0) return parts;
+    const filtered: Record<string, PlacedPart> = {};
+    for (const [id, p] of Object.entries(parts)) {
+      if (!excludedIds.has(id)) filtered[id] = p;
+    }
+    return filtered;
+  }, [parts, excludedIds]);
+
+  // Reset per-snap caches when scene or placement params change
+  useEffect(() => {
+    connOffsetCacheRef.current = null;
+    rootPosCacheRef.current = null;
+  }, [nonExcludedParts, ghostPartTypeId, interferenceEnabled, placeAngleOffset, placeSlideOffset, placeFlipped]);
+
+  useFrame(() => {
+    if (!isActive || !ghostGroupRef.current) return;
+
+    const ghostDef = PARTS_CATALOG[ghostPartTypeId];
+    if (!ghostDef) return;
+
+    const cursor = cursorNdcRef.current;
+    if (cursor.hasMoved && !cursor.inside) {
+      ghostGroupRef.current.visible = false;
+      if (snapRingRef.current) snapRingRef.current.visible = false;
+      snapTargetRef.current = null;
+      return;
+    }
+
+    if (cursor.hasMoved) {
+      tmpNdc.set(cursor.x, cursor.y);
+      raycaster.setFromCamera(tmpNdc, camera);
+    } else {
+      raycaster.setFromCamera(pointer, camera);
+    }
+
+    const ray = raycaster.ray;
+
+    let bestDistScore = Infinity;
+    let bestConnector: {
+      parentInstanceId: string;
+      parentConnectorId: string;
+      parentConnPos: [number, number, number];
+      parentConnAxis: [number, number, number];
+      myConnectorId: string;
+      baseSlide: number;
+    } | null = null;
+
+    for (const part of Object.values(nonExcludedParts)) {
+      const solved = solvedScene[part.instanceId];
+      if (!solved) continue;
+
+      for (const conn of Object.values(solved.connectors)) {
+        const compatible = pickCompatibleConnector(
+          ghostDef.connectors,
+          conn.type,
+          placeConnectorIndex,
+        );
+        if (!compatible) continue;
+
+        tmpVec.set(conn.worldPosition[0], conn.worldPosition[1], conn.worldPosition[2]);
+        const perpDist = ray.distanceToPoint(tmpVec);
+        if (perpDist > SNAP_RAY_RADIUS_MM) continue;
+
+        const camDist = ray.origin.distanceTo(tmpVec);
+        const score = perpDist * 10 + camDist * 0.02;
+        if (score < bestDistScore) {
+          bestDistScore = score;
+          const baseSlide =
+            !movingInstanceId &&
+            conn.type === 'PIN_HOLE' &&
+            compatible.type === 'PIN_HOLE'
+              ? STUD_PITCH
+              : 0;
+          bestConnector = {
+            parentInstanceId: part.instanceId,
+            parentConnectorId: conn.id,
+            parentConnPos: conn.worldPosition,
+            parentConnAxis: conn.worldAxis,
+            myConnectorId: compatible.id,
+            baseSlide,
+          };
+        }
+      }
+    }
+
+    if (bestConnector) {
+      const parentPart = nonExcludedParts[bestConnector.parentInstanceId];
+      if (parentPart) {
+        const desiredSlide = bestConnector.baseSlide + placeSlideOffset;
+        const cacheKey = `${bestConnector.parentInstanceId}_${bestConnector.parentConnectorId}_${bestConnector.myConnectorId}_${placeAngleOffset.toFixed(4)}_${desiredSlide.toFixed(2)}_${placeFlipped}_${interferenceEnabled}`;
+
+        let resolved = connOffsetCacheRef.current?.key === cacheKey
+          ? connOffsetCacheRef.current.result
+          : null;
+
+        if (!resolved) {
+          resolved = interferenceEnabled
+            ? findCollisionFreeConnectorOffset(
+                nonExcludedParts,
+                PARTS_CATALOG,
+                ghostPartTypeId,
+                ghostColor,
+                bestConnector.parentInstanceId,
+                bestConnector.parentConnectorId,
+                bestConnector.myConnectorId,
+                placeAngleOffset,
+                desiredSlide,
+                placeFlipped,
+              )
+            : { slideOffset: desiredSlide, flipped: placeFlipped, hasCollision: false };
+          connOffsetCacheRef.current = { key: cacheKey, result: resolved };
+        }
+
+        const tempParts: Record<string, PlacedPart> = {};
+        let cur: PlacedPart | undefined = parentPart;
+        const guard = new Set<string>();
+        while (cur && !guard.has(cur.instanceId)) {
+          guard.add(cur.instanceId);
+          tempParts[cur.instanceId] = cur;
+          cur = cur.parentConnection
+            ? nonExcludedParts[cur.parentConnection.parentInstanceId]
+            : undefined;
+        }
+        tempParts.__ghost__ = {
+          instanceId: '__ghost__',
+          partTypeId: ghostPartTypeId,
+          color: ghostColor,
+          parentConnection: {
+            parentInstanceId: bestConnector.parentInstanceId,
+            parentConnectorId: bestConnector.parentConnectorId,
+            myConnectorId: bestConnector.myConnectorId,
+            angleOffset: placeAngleOffset,
+            slideOffset: resolved.slideOffset,
+            flipped: resolved.flipped,
+          },
+          secondaryConstraints: [],
+        };
+
+        const solvedGhost = solveSceneGraph(tempParts, PARTS_CATALOG).__ghost__;
+        if (solvedGhost) {
+          const wp = solvedGhost.worldTransform.position;
+          const wq = solvedGhost.worldTransform.quaternion;
+          ghostGroupRef.current.visible = true;
+          ghostGroupRef.current.position.set(wp[0], wp[1], wp[2]);
+          ghostGroupRef.current.quaternion.set(wq[0], wq[1], wq[2], wq[3]);
+
+          if (ghostMatRef.current) {
+            ghostMatRef.current.emissive.set(resolved.hasCollision ? '#ef4444' : '#38bdf8');
+          }
+
+          if (snapRingRef.current) {
+            snapRingRef.current.visible = true;
+            snapRingRef.current.position.set(...bestConnector.parentConnPos);
+            tmpAxis.set(...bestConnector.parentConnAxis).normalize();
+            snapRingRef.current.quaternion.setFromUnitVectors(zAxis, tmpAxis);
+          }
+
+          snapTargetRef.current = {
+            kind: 'connector',
+            parentInstanceId: bestConnector.parentInstanceId,
+            parentConnectorId: bestConnector.parentConnectorId,
+            myConnectorId: bestConnector.myConnectorId,
+            slideOffset: resolved.slideOffset,
+            flipped: resolved.flipped,
+            hasCollision: resolved.hasCollision,
+            snapPos: bestConnector.parentConnPos,
+            snapQuat: [0, 0, 0, 1],
+            worldPos: wp,
+            worldQuat: wq,
+          };
+          return;
+        }
+      }
+    }
+
+    if (snapRingRef.current) {
+      snapRingRef.current.visible = false;
+    }
+
+    if (ray.intersectPlane(WORKPLANE, tmpHit)) {
+      const gx = Math.round(tmpHit.x / 4) * 4;
+      const gy = Math.round(tmpHit.y / 4) * 4;
+      const gz = placeSlideOffset;
+      const qz = Math.sin(placeAngleOffset / 2);
+      const qw = Math.cos(placeAngleOffset / 2);
+
+      const cacheKey = `${gx}_${gy}_${gz}_${placeAngleOffset.toFixed(4)}_${interferenceEnabled}`;
+      let resolvedRoot = rootPosCacheRef.current?.key === cacheKey
+        ? rootPosCacheRef.current.result
+        : null;
+
+      if (!resolvedRoot) {
+        resolvedRoot = interferenceEnabled
+          ? findCollisionFreeRootPosition(
+              nonExcludedParts,
+              PARTS_CATALOG,
+              ghostPartTypeId,
+              ghostColor,
+              [gx, gy, gz],
+              placeAngleOffset,
+            )
+          : { position: [gx, gy, gz], hasCollision: false };
+        rootPosCacheRef.current = { key: cacheKey, result: resolvedRoot };
+      }
+
+      ghostGroupRef.current.visible = true;
+      ghostGroupRef.current.position.set(...resolvedRoot.position);
+      ghostGroupRef.current.quaternion.set(0, 0, qz, qw);
+
+      if (ghostMatRef.current) {
+        ghostMatRef.current.emissive.set(resolvedRoot.hasCollision ? '#ef4444' : '#38bdf8');
+      }
+
+      snapTargetRef.current = {
+        kind: 'free',
+        hasCollision: resolvedRoot.hasCollision,
+        worldPos: resolvedRoot.position,
+        worldQuat: [0, 0, qz, qw],
+      };
+    } else {
+      ghostGroupRef.current.visible = false;
+      snapTargetRef.current = null;
+    }
+  });
+
+  useEffect(() => {
+    if (!isActive) {
+      snapTargetRef.current = null;
+      cursorNdcRef.current.hasMoved = false;
+      return;
+    }
+
+    const dom = gl.domElement;
+
+    const updateNdcFromEvent = (e: PointerEvent) => {
+      const rect = dom.getBoundingClientRect();
+      const inside =
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom;
+      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      cursorNdcRef.current = { x: nx, y: ny, inside, hasMoved: true };
+    };
+
+    window.addEventListener('pointermove', updateNdcFromEvent);
+
+    const commitTarget = (target: SnapTarget) => {
+      const store = useCadStore.getState();
+      if (store.movingInstanceId) {
+        if (target.kind === 'connector') {
+          store.commitMoveToConnector(
+            target.parentInstanceId,
+            target.parentConnectorId,
+            target.myConnectorId,
+            { slideOffset: target.slideOffset, flipped: target.flipped },
+          );
+        } else {
+          store.commitMoveToRootPosition(target.worldPos);
+        }
+      } else if (store.toolMode === 'place') {
+        if (target.kind === 'connector') {
+          store.attachPartToConnector(
+            target.parentInstanceId,
+            target.parentConnectorId,
+            store.activePartTypeId,
+            store.activeColor,
+            {
+              myConnectorId: target.myConnectorId,
+              slideOffset: target.slideOffset,
+              flipped: target.flipped,
+            },
+          );
+        } else {
+          store.addRootPart(store.activePartTypeId, store.activeColor, target.worldPos);
+        }
+      }
+    };
+
+    if ((movingInstanceId && moveMode === 'drag') || (toolMode === 'place' && placeMode === 'drag')) {
+      const handleDragDrop = (e: PointerEvent) => {
+        if (e.button !== 0) return;
+        updateNdcFromEvent(e);
+        const store = useCadStore.getState();
+        const target = snapTargetRef.current;
+
+        if (store.movingInstanceId) {
+          if (target) commitTarget(target);
+          else store.cancelMovingPart();
+        } else if (store.toolMode === 'place') {
+          if (cursorNdcRef.current.inside && target) {
+            commitTarget(target);
+          }
+          store.setToolMode('select');
+        }
+      };
+      window.addEventListener('pointerup', handleDragDrop);
+      return () => {
+        window.removeEventListener('pointermove', updateNdcFromEvent);
+        window.removeEventListener('pointerup', handleDragDrop);
+      };
+    }
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.button === 0 || e.button === 2) {
+        pointerDownPos.current = { x: e.clientX, y: e.clientY, button: e.button };
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (!pointerDownPos.current || pointerDownPos.current.button !== e.button) return;
+      const dist = Math.hypot(
+        e.clientX - pointerDownPos.current.x,
+        e.clientY - pointerDownPos.current.y,
+      );
+      pointerDownPos.current = null;
+      if (dist > 5) return;
+
+      const store = useCadStore.getState();
+      if (e.button === 2) {
+        if (store.movingInstanceId) {
+          store.cancelMovingPart();
+        } else {
+          store.setToolMode('select');
+        }
+        return;
+      }
+
+      if (e.button === 0) {
+        const target = snapTargetRef.current;
+        if (!target) return;
+        commitTarget(target);
+      }
+    };
+
+    dom.addEventListener('pointerdown', handlePointerDown);
+    dom.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', updateNdcFromEvent);
+      dom.removeEventListener('pointerdown', handlePointerDown);
+      dom.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [gl, isActive, movingInstanceId, moveMode, toolMode, placeMode]);
+
+  if (!isActive) return null;
+
+  void areConnectorsCompatible;
+
+  return (
+    <>
+      <group ref={ghostGroupRef} visible={false}>
+        <mesh geometry={geometry}>
+          <meshLambertMaterial
+            ref={ghostMatRef}
+            color={ghostColor}
+            transparent
+            opacity={0.55}
+            depthWrite={false}
+            emissive="#38bdf8"
+            emissiveIntensity={0.3}
+          />
+        </mesh>
+      </group>
+
+      <mesh ref={snapRingRef} visible={false}>
+        <torusGeometry args={[3.4, 0.45, 12, 32]} />
+        <meshBasicMaterial color="#22d3ee" transparent opacity={0.9} depthTest={false} />
+      </mesh>
+    </>
+  );
+}

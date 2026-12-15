@@ -1,0 +1,239 @@
+import * as THREE from 'three';
+import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { getPartGeometry } from './partGeometries';
+
+const THUMB_WIDTH = 160;
+const THUMB_HEIGHT = 104;
+const THUMB_ASPECT = THUMB_WIDTH / THUMB_HEIGHT;
+
+const thumbnailCache = new Map<string, string>();
+const edgesCache = new Map<string, THREE.EdgesGeometry>();
+const materialCache = new Map<string, THREE.MeshLambertMaterial>();
+
+let renderer: THREE.WebGLRenderer | null = null;
+let scene: THREE.Scene | null = null;
+let camera: THREE.OrthographicCamera | null = null;
+let meshObj: THREE.Mesh | null = null;
+let edgesObj: THREE.LineSegments | null = null;
+let edgeMat: THREE.LineBasicMaterial | null = null;
+
+interface QueueItem {
+  key: string;
+  partTypeId: string;
+  color: string;
+  callbacks: ((url: string) => void)[];
+}
+
+const pendingMap = new Map<string, QueueItem>();
+const pendingQueue: string[] = [];
+let rafScheduled = false;
+
+function ensureRenderer(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (renderer) return true;
+
+  try {
+    renderer = new THREE.WebGLRenderer({
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true,
+    });
+    renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
+    renderer.setPixelRatio(1);
+    renderer.setClearColor(0x000000, 0);
+
+    scene = new THREE.Scene();
+    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.5));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    keyLight.position.set(60, 90, 80);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.45);
+    fillLight.position.set(-70, -40, -50);
+    scene.add(fillLight);
+
+    camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 2000);
+
+    edgeMat = new THREE.LineBasicMaterial({
+      color: 0x0f172a,
+      transparent: true,
+      opacity: 0.72,
+    });
+
+    meshObj = new THREE.Mesh();
+    edgesObj = new THREE.LineSegments(undefined, edgeMat);
+    scene.add(meshObj);
+    scene.add(edgesObj);
+    return true;
+  } catch {
+    renderer = null;
+    return false;
+  }
+}
+
+function getEdgesGeometry(partTypeId: string, geom: THREE.BufferGeometry): THREE.EdgesGeometry {
+  const cached = edgesCache.get(partTypeId);
+  if (cached) return cached;
+  const edges = new THREE.EdgesGeometry(geom, 28);
+  edgesCache.set(partTypeId, edges);
+  return edges;
+}
+
+function getMaterial(color: string): THREE.MeshLambertMaterial {
+  const key = color.toUpperCase();
+  const cached = materialCache.get(key);
+  if (cached) return cached;
+  const mat = new THREE.MeshLambertMaterial({ color });
+  materialCache.set(key, mat);
+  return mat;
+}
+
+const tmpBox = new THREE.Box3();
+const tmpCenter = new THREE.Vector3();
+const tmpSize = new THREE.Vector3();
+const tmpDir = new THREE.Vector3();
+const tmpCorner = new THREE.Vector3();
+
+export function renderPartThumbnailSync(partTypeId: string, color: string): string | null {
+  const key = `${partTypeId}_${color.toUpperCase()}`;
+  const cached = thumbnailCache.get(key);
+  if (cached) return cached;
+
+  if (!ensureRenderer() || !renderer || !scene || !camera || !meshObj || !edgesObj) {
+    return null;
+  }
+
+  const geom = getPartGeometry(partTypeId);
+  if (!geom.boundingBox) {
+    geom.computeBoundingBox();
+  }
+  tmpBox.copy(geom.boundingBox!);
+  tmpBox.getCenter(tmpCenter);
+  tmpBox.getSize(tmpSize);
+
+  const def = PARTS_CATALOG[partTypeId];
+  // Use a stronger side-angle for Z-elongated parts (pins, axles, worm, u-joint)
+  // so their length, flanges, and cross-axle ribs read immediately.
+  const isZElongated =
+    def?.category === 'pin' ||
+    def?.category === 'axle' ||
+    partTypeId === 'gear_worm' ||
+    partTypeId === 'universal_joint_3L' ||
+    partTypeId === 'conn_axle_2L' ||
+    partTypeId === 'conn_axle_3L';
+
+  if (isZElongated) {
+    tmpDir.set(1.65, 0.85, 0.95).normalize();
+  } else {
+    tmpDir.set(0.85, 0.72, 1.35).normalize();
+  }
+
+  const maxDim = Math.max(8, tmpSize.x, tmpSize.y, tmpSize.z);
+  const camDist = maxDim * 3.0;
+  camera.position.copy(tmpCenter).addScaledVector(tmpDir, camDist);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(tmpCenter);
+  camera.updateMatrixWorld(true);
+
+  // Fit all 8 bounding-box corners into the orthographic frustum
+  const invMat = camera.matrixWorldInverse;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (let ix = 0; ix < 2; ix++) {
+    for (let iy = 0; iy < 2; iy++) {
+      for (let iz = 0; iz < 2; iz++) {
+        tmpCorner.set(
+          ix ? tmpBox.max.x : tmpBox.min.x,
+          iy ? tmpBox.max.y : tmpBox.min.y,
+          iz ? tmpBox.max.z : tmpBox.min.z,
+        );
+        tmpCorner.applyMatrix4(invMat);
+        if (tmpCorner.x < minX) minX = tmpCorner.x;
+        if (tmpCorner.x > maxX) maxX = tmpCorner.x;
+        if (tmpCorner.y < minY) minY = tmpCorner.y;
+        if (tmpCorner.y > maxY) maxY = tmpCorner.y;
+      }
+    }
+  }
+
+  const halfW = Math.max(Math.abs(minX), Math.abs(maxX));
+  const halfH = Math.max(Math.abs(minY), Math.abs(maxY));
+  const halfExtent = Math.max(halfW / THUMB_ASPECT, halfH) * 1.18;
+
+  camera.left = -halfExtent * THUMB_ASPECT;
+  camera.right = halfExtent * THUMB_ASPECT;
+  camera.top = halfExtent;
+  camera.bottom = -halfExtent;
+  camera.near = 0.1;
+  camera.far = camDist * 4;
+  camera.updateProjectionMatrix();
+
+  meshObj.geometry = geom;
+  meshObj.material = getMaterial(color);
+  edgesObj.geometry = getEdgesGeometry(partTypeId, geom);
+
+  renderer.render(scene, camera);
+  const dataUrl = renderer.domElement.toDataURL('image/png');
+  thumbnailCache.set(key, dataUrl);
+  return dataUrl;
+}
+
+function flushQueue() {
+  rafScheduled = false;
+  const BATCH_SIZE = 6;
+  let processed = 0;
+
+  while (pendingQueue.length > 0 && processed < BATCH_SIZE) {
+    const key = pendingQueue.shift()!;
+    const item = pendingMap.get(key);
+    if (!item) continue;
+    pendingMap.delete(key);
+
+    const url = renderPartThumbnailSync(item.partTypeId, item.color);
+    if (url) {
+      for (const cb of item.callbacks) cb(url);
+    }
+    processed += 1;
+  }
+
+  if (pendingQueue.length > 0 && typeof requestAnimationFrame !== 'undefined') {
+    rafScheduled = true;
+    requestAnimationFrame(flushQueue);
+  }
+}
+
+export function requestPartThumbnail(
+  partTypeId: string,
+  color: string,
+  onReady: (url: string) => void,
+): () => void {
+  const key = `${partTypeId}_${color.toUpperCase()}`;
+  const cached = thumbnailCache.get(key);
+  if (cached) {
+    onReady(cached);
+    return () => {};
+  }
+
+  let item = pendingMap.get(key);
+  if (!item) {
+    item = { key, partTypeId, color, callbacks: [onReady] };
+    pendingMap.set(key, item);
+    pendingQueue.push(key);
+  } else {
+    item.callbacks.push(onReady);
+  }
+
+  if (!rafScheduled && typeof requestAnimationFrame !== 'undefined') {
+    rafScheduled = true;
+    requestAnimationFrame(flushQueue);
+  }
+
+  return () => {
+    const cur = pendingMap.get(key);
+    if (!cur) return;
+    cur.callbacks = cur.callbacks.filter((cb) => cb !== onReady);
+  };
+}

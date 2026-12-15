@@ -1,0 +1,71 @@
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { useCadStore } from '../store/useCadStore';
+
+export function StatusBar() {
+  const statusMessage = useCadStore((s) => s.statusMessage);
+  const clearStatus = useCadStore((s) => s.clearStatus);
+  const toolMode = useCadStore((s) => s.toolMode);
+  const movingInstanceId = useCadStore((s) => s.movingInstanceId);
+  const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
+  const partsCount = useCadStore((s) => Object.keys(s.parts).length);
+
+  const icon =
+    statusMessage?.type === 'success' ? (
+      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+    ) : statusMessage?.type === 'error' ? (
+      <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+    ) : (
+      <Info className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+    );
+
+  return (
+    <footer className="h-8 border-t border-slate-800 bg-slate-900/95 px-3 flex items-center justify-between text-[11px] shrink-0 gap-4">
+      <div className="flex items-center gap-2 min-w-0">
+        {statusMessage ? (
+          <>
+            {icon}
+            <span
+              className={`truncate ${
+                statusMessage.type === 'error'
+                  ? 'text-rose-300'
+                  : statusMessage.type === 'success'
+                    ? 'text-emerald-300'
+                    : 'text-slate-300'
+              }`}
+            >
+              {statusMessage.text}
+            </span>
+            {statusMessage.suggestions && statusMessage.suggestions.length > 0 && (
+              <span className="text-amber-300 shrink-0">
+                推奨ビーム長: {statusMessage.suggestions.join(' / ')}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={clearStatus}
+              className="text-slate-500 hover:text-slate-300 ml-1 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </>
+        ) : (
+          <span className="text-slate-400">
+            {movingInstanceId
+              ? '移動中: ←/→(90°回転), ↑/↓(スライド), Tab(接続穴), F(反転), Esc(取消)'
+              : toolMode === 'joint'
+                ? 'ジョイントモード: 動かす側と固定側のコネクタを順にクリック'
+                : toolMode === 'place'
+                  ? '配置モード (Studio): 左クリックで連続配置 / 右クリック・Escで終了 / ←→回転 / Tab穴切替'
+                  : toolMode === 'mate'
+                    ? '2点合致モード: 2つの穴をクリック'
+                    : '左クリック: 選択 / 左ドラッグ: 移動 / 右クリック: Jointメニュー / 右ドラッグ: 視点回転 / Space: 再生'}
+          </span>
+        )}
+      </div>
+
+      <div className="text-slate-500 shrink-0 font-mono">
+        1 Stud = 8.0 mm | 干渉判定: {interferenceEnabled ? 'ON' : 'OFF'} | パーツ数: {partsCount}
+      </div>
+    </footer>
+  );
+}
