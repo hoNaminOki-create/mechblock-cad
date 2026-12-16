@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
@@ -71,6 +71,7 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const [hoveredConnectorId, setHoveredConnectorId] = useState<string | null>(null);
 
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
+  const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const parts = useCadStore((s) => s.parts);
   const computedAssembly = useCadStore((s) => s.computedAssembly);
@@ -82,6 +83,7 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const showJointOrigins = useCadStore((s) => s.showJointOrigins);
 
   const selectPart = useCadStore((s) => s.selectPart);
+  const togglePartSelection = useCadStore((s) => s.togglePartSelection);
   const startMovingPart = useCadStore((s) => s.startMovingPart);
   const startKinematicDrag = useCadStore((s) => s.startKinematicDrag);
   const updateKinematicDragTarget = useCadStore((s) => s.updateKinematicDragTarget);
@@ -98,7 +100,23 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const def = PARTS_CATALOG[part.partTypeId];
   const activeDef = PARTS_CATALOG[activePartTypeId];
   const geometry = useMemo(() => getPartGeometry(part.partTypeId), [part.partTypeId]);
-  const isSelected = selectedInstanceId === part.instanceId;
+  const isSelected =
+    selectedInstanceId === part.instanceId ||
+    selectedInstanceIds.includes(part.instanceId);
+
+  useEffect(() => {
+    if (toolMode !== 'select' || movingInstanceId) return;
+    if (hoveredPart) {
+      gl.domElement.style.cursor = 'grab';
+    } else if (gl.domElement.style.cursor === 'grab') {
+      gl.domElement.style.cursor = 'auto';
+    }
+    return () => {
+      if (gl.domElement.style.cursor === 'grab') {
+        gl.domElement.style.cursor = 'auto';
+      }
+    };
+  }, [hoveredPart, toolMode, movingInstanceId, gl]);
   const isBeingMoved = useMemo(() => {
     if (!movingInstanceId) return false;
     if (movingInstanceId === part.instanceId) return true;
@@ -161,7 +179,16 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     if (e.button === 0) {
       e.stopPropagation();
       closeContextMenu();
-      selectPart(part.instanceId);
+      if (e.shiftKey) {
+        togglePartSelection(part.instanceId);
+        return;
+      }
+      const alreadyMultiSelected =
+        selectedInstanceIds.length > 1 &&
+        selectedInstanceIds.includes(part.instanceId);
+      if (!alreadyMultiSelected) {
+        selectPart(part.instanceId);
+      }
 
       const startX = e.clientX;
       const startY = e.clientY;
@@ -179,11 +206,13 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
       const cleanup = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        gl.domElement.style.cursor = hoveredPart ? 'grab' : 'auto';
       };
 
       const onMove = (ev: PointerEvent) => {
         if (dragKind === 'none') {
           if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
+          gl.domElement.style.cursor = 'grabbing';
           if (part.grounded) {
             cleanup();
             startKinematicDrag(
@@ -213,11 +242,14 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
         raycaster.setFromCamera(ndc, camera);
         if (raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
           if (dragKind === 'group') {
-            updateGroupDrag([
-              hitPoint.x - hitWorld.x,
-              hitPoint.y - hitWorld.y,
-              hitPoint.z - hitWorld.z,
-            ]);
+            updateGroupDrag(
+              [
+                hitPoint.x - hitWorld.x,
+                hitPoint.y - hitWorld.y,
+                hitPoint.z - hitWorld.z,
+              ],
+              { snapToGrid: !ev.altKey },
+            );
           } else if (dragKind === 'kinematic') {
             updateKinematicDragTarget([hitPoint.x, hitPoint.y, hitPoint.z]);
           }
@@ -256,7 +288,7 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   };
 
   const handleMeshClick = (e: ThreeEvent<MouseEvent>) => {
-    if (toolMode !== 'select' || movingInstanceId) return;
+    if (toolMode !== 'select' || movingInstanceId || e.shiftKey) return;
     e.stopPropagation();
     selectPart(part.instanceId);
   };
@@ -299,6 +331,7 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     <group
       position={solved.worldTransform.position}
       quaternion={solved.worldTransform.quaternion}
+      userData={{ instanceId: part.instanceId }}
     >
       <mesh
         geometry={geometry}

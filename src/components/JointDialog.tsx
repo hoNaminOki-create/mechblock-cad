@@ -15,6 +15,8 @@ import { solveMultiJoint } from '../engine/kinematicsSolver';
 import { getRootInstanceId } from '../solver/sceneGraph';
 import { hasGroundedInComponent, useCadStore } from '../store/useCadStore';
 import type { JointType } from '../types/cad';
+import { AngleDial } from './AngleDial';
+import { SlideOffsetControl } from './SlideOffsetControl';
 
 const JOINT_TYPES: { id: JointType; label: string; icon: typeof Lock; desc: string }[] = [
   { id: 'rigid', label: '剛性 (Rigid)', icon: Lock, desc: '全自由度を完全固定' },
@@ -268,11 +270,14 @@ export function JointDialog() {
           )}
         </div>
       ) : (
-        <div className="space-y-2 pt-1 border-t border-slate-800">
+        <div className="space-y-2.5 pt-1 border-t border-slate-800">
           <div>
-            <div className="flex justify-between text-[11px] text-slate-400 mb-0.5">
-              <span>回転角度</span>
-              <span className="font-mono text-slate-200">
+            <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
+              <div className="flex items-center gap-1.5">
+                <AngleDial angleDeg={jointDraft.angleOffsetDeg} size={24} accentColor="#a78bfa" />
+                <span>回転角度</span>
+              </div>
+              <span className="font-mono text-slate-100">
                 {jointDraft.angleOffsetDeg.toFixed(1)}°
               </span>
             </div>
@@ -287,27 +292,28 @@ export function JointDialog() {
               }
               className="w-full accent-violet-500 cursor-pointer"
             />
+            <div className="grid grid-cols-5 gap-1 mt-1.5">
+              {[-90, -45, 0, 45, 90].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => updateJointDraft({ angleOffsetDeg: preset })}
+                  className="py-0.5 text-[10px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                >
+                  {preset > 0 ? `+${preset}°` : `${preset}°`}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div>
-            <div className="flex justify-between text-[11px] text-slate-400 mb-0.5">
-              <span>オフセット Z</span>
-              <span className="font-mono text-slate-200">
-                {jointDraft.slideOffsetMm.toFixed(1)} mm
-              </span>
-            </div>
-            <input
-              type="range"
-              min={-32}
-              max={32}
-              step={4}
-              value={jointDraft.slideOffsetMm}
-              onChange={(e) =>
-                updateJointDraft({ slideOffsetMm: Number.parseFloat(e.target.value) })
-              }
-              className="w-full accent-violet-500 cursor-pointer"
-            />
-          </div>
+          <SlideOffsetControl
+            label="オフセット Z"
+            valueMm={jointDraft.slideOffsetMm}
+            minMm={-32}
+            maxMm={32}
+            accentClass="accent-violet-500"
+            onChange={(mm) => updateJointDraft({ slideOffsetMm: mm })}
+          />
 
           <div className="flex items-center justify-between pt-0.5">
             <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">

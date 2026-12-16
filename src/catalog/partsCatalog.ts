@@ -44,6 +44,146 @@ export function getColorByCode(code: string): ColorOption {
   return PART_COLORS.find((c) => c.code === code) ?? PART_COLORS[0];
 }
 
+const PIN_AND_BUSH_COLORS: Record<string, string[]> = {
+  pin_2L: ['BLK', 'BLU'],
+  pin_2L_smooth: ['LBG', 'TAN'],
+  pin_3L: ['BLU', 'BLK', 'LBG'],
+  pin_3L_smooth: ['TAN', 'LBG'],
+  pin_3L_stop: ['LBG', 'RED', 'BLK', 'TAN'],
+  pin_3L_bush: ['LBG', 'RED', 'BLK', 'TAN'],
+  pin_half: ['BLU', 'LBG', 'TAN'],
+  pin_half_smooth: ['LBG', 'TAN', 'BLU'],
+  pin_with_axle: ['BLU', 'BLK'],
+  pin_2L_axle_smooth: ['TAN'],
+  pin_3L_axle_1L: ['DBG', 'BLK'],
+  pin_3L_axle_2L: ['BLK'],
+  pin_bar_holder: ['BLK', 'DBG', 'LBG'],
+  pin_towball: ['DBG', 'LBG', 'BLK'],
+  pin_towball_axle: ['DBG', 'LBG', 'BLK'],
+  bush_1L: ['LBG', 'YEL', 'RED', 'DBG'],
+  bush_half: ['YEL', 'LBG', 'RED'],
+  bush_2L_axle: ['LBG', 'DBG', 'BLK', 'YEL', 'RED'],
+  spacer_half: ['LBG', 'DBG', 'BLK', 'YEL', 'RED'],
+  spacer_1L: ['LBG', 'DBG', 'BLK', 'YEL', 'RED'],
+  spacer_2L: ['LBG', 'DBG', 'BLK', 'YEL', 'RED'],
+};
+
+const AXLE_SPECIFIC_COLORS: Record<string, string[]> = {
+  axle_2L: ['RED', 'BLK'],
+  axle_3L: ['LBG', 'YEL', 'BLK'],
+  axle_5L: ['LBG', 'YEL', 'BLK'],
+  axle_7L: ['LBG', 'YEL', 'BLK'],
+  axle_9L: ['LBG', 'YEL', 'BLK'],
+  axle_3L_stop: ['DBG', 'RBR', 'TAN', 'BLK'],
+  axle_4L_stop: ['DBG', 'RBR', 'TAN', 'BLK'],
+  axle_5L_stop: ['DBG', 'RBR', 'TAN', 'BLK'],
+  axle_5_5L_stop: ['DBG', 'RBR', 'TAN', 'BLK'],
+  axle_4L_center_stop: ['DBG', 'RBR', 'TAN', 'BLK'],
+  axle_3L_stud: ['DBG', 'RBR', 'TAN', 'BLK'],
+};
+
+const GEAR_SPECIFIC_COLORS: Record<string, string[]> = {
+  gear_8T: ['LBG', 'DBG'],
+  gear_16T: ['LBG', 'DBG'],
+  gear_24T: ['LBG', 'DBG'],
+  gear_40T: ['LBG', 'DBG'],
+  gear_clutch_16T: ['RED', 'DBG', 'LBG', 'AZR'],
+  gear_clutch_20T: ['RED', 'DBG', 'LBG', 'AZR'],
+  gear_clutch_24T: ['WHT', 'LBG'],
+  knob_wheel: ['BLK', 'YEL', 'RED', 'LBG'],
+  gear_banana_35T: ['YEL', 'BLK'],
+  driving_ring_2L: ['RED', 'LBG', 'DBG', 'ORG'],
+  driving_ring_3L: ['RED', 'LBG', 'DBG', 'ORG'],
+  changeover_catch: ['RED', 'LBG', 'DBG', 'ORG'],
+  rotary_catch: ['RED', 'LBG', 'DBG', 'ORG'],
+  pulley_wedge_24: ['LBG', 'DBG', 'BLK', 'YEL'],
+  sprocket_wheel: ['LBG', 'DBG', 'BLK', 'YEL'],
+};
+
+function getAuthenticColorCodes(def: PartDefinition): string[] {
+  if (def.availableColors && def.availableColors.length > 0) {
+    return def.availableColors;
+  }
+
+  if (PIN_AND_BUSH_COLORS[def.id]) return PIN_AND_BUSH_COLORS[def.id];
+  if (AXLE_SPECIFIC_COLORS[def.id]) return AXLE_SPECIFIC_COLORS[def.id];
+  if (GEAR_SPECIFIC_COLORS[def.id]) return GEAR_SPECIFIC_COLORS[def.id];
+
+  switch (def.category) {
+    case 'pin':
+      return ['BLK', 'BLU', 'LBG', 'DBG', 'TAN'];
+    case 'axle':
+      return ['BLK'];
+    case 'gear':
+      if (
+        def.id.includes('bevel') ||
+        def.id.includes('crown') ||
+        def.id === 'gear_28T' ||
+        def.id === 'gear_36T'
+      ) {
+        return ['BLK', 'TAN', 'DBG', 'LBG'];
+      }
+      if (
+        def.id.includes('worm') ||
+        def.id.includes('rack') ||
+        def.id.includes('turntable') ||
+        def.id.includes('diff')
+      ) {
+        return ['DBG', 'LBG', 'BLK', 'RED', 'YEL'];
+      }
+      return ['LBG', 'DBG', 'BLK'];
+    case 'beam':
+      if (def.geometrySpec?.thin || def.geometrySpec?.flipFlop || def.id.includes('thin')) {
+        return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'LIM'];
+      }
+      return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'LIM', 'GRN', 'AZR', 'DRD', 'DBL'];
+    case 'brick':
+      return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'TAN', 'GRN', 'RBR'];
+    case 'frame':
+      return ['LBG', 'DBG', 'BLK', 'YEL', 'RED', 'WHT'];
+    case 'connector':
+      return ['LBG', 'DBG', 'BLK', 'RED', 'BLU', 'YEL', 'ORG', 'WHT'];
+    case 'slider':
+      if (def.id.startsWith('motor_') || def.id.startsWith('battery_')) {
+        return ['LBG', 'DBG'];
+      }
+      if (def.id.startsWith('pneumatic_')) {
+        return ['YEL', 'DBG', 'LBG', 'BLK', 'BLU'];
+      }
+      if (def.id.startsWith('engine_')) {
+        return ['LBG', 'DBG', 'YEL', 'BLK'];
+      }
+      if (def.id.startsWith('panel_')) {
+        return ['ORG', 'RED', 'BLU', 'YEL', 'BLK', 'WHT', 'LIM', 'DBG', 'LBG', 'GRN', 'AZR', 'DRD'];
+      }
+      return ['LBG', 'DBG', 'BLK', 'YEL', 'RED', 'WHT', 'ORG'];
+  }
+}
+
+function assignAuthenticColors(def: PartDefinition): PartDefinition {
+  return {
+    ...def,
+    availableColors: getAuthenticColorCodes(def),
+  };
+}
+
+/**
+ * Returns the authentic LEGO ColorOptions produced for the given PartDefinition.
+ */
+export function getAvailableColorsForPart(def?: PartDefinition): ColorOption[] {
+  if (!def) return PART_COLORS;
+  const codes = getAuthenticColorCodes(def);
+  const resolved = codes
+    .map((code) => PART_COLORS.find((c) => c.code === code))
+    .filter((c): c is ColorOption => Boolean(c));
+  return resolved.length > 0 ? resolved : PART_COLORS;
+}
+
+export function getDefaultColorHexForPart(def?: PartDefinition): string {
+  const available = getAvailableColorsForPart(def);
+  return available[0]?.hex ?? PART_COLORS[0].hex;
+}
+
 function unitVec(x: number, y: number, z: number): [number, number, number] {
   const len = Math.hypot(x, y, z) || 1;
   return [x / len, y / len, z / len];
@@ -1834,7 +1974,7 @@ const CUSTOM_PART_DEFINITIONS: PartDefinition[] = [
 export const PARTS_LIST: PartDefinition[] = [
   ...createPartsFromSpecs(PARAMETRIC_PART_SPECS),
   ...CUSTOM_PART_DEFINITIONS.map(ensurePartJointOriginMatrices),
-];
+].map(assignAuthenticColors);
 
 export const PARTS_CATALOG: Record<string, PartDefinition> = Object.fromEntries(
   PARTS_LIST.map((part) => [part.id, part]),

@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import * as THREE from 'three';
-import { getColorByCode, PARTS_CATALOG, STUD_PITCH } from '../catalog/partsCatalog';
+import {
+  getAvailableColorsForPart,
+  getColorByCode,
+  getDefaultColorHexForPart,
+  PARTS_CATALOG,
+  STUD_PITCH,
+} from '../catalog/partsCatalog';
+import { autoJoinNearbyFasteners } from '../engine/autoJoin';
+import { createSet42088PresetParts } from '../engine/buildSet42088';
 import {
   analyzeJointConnection,
   applyDeltaToExtraRoots,
@@ -17,6 +25,9 @@ import {
 import {
   buildJointOriginMatrix,
   computeAssembly,
+  computeDriverDeltaRad,
+  computeDriverTimeForDeg,
+  getDriverLimitsDeg,
   solveMultiJoint,
 } from '../engine/kinematicsSolver';
 import {
@@ -96,6 +107,11 @@ export const PRESET_LABELS: { id: PresetId; label: string; description: string }
     label: '2点合致デモ',
     description: '未接続の2リンクを「2点合致」で斜めに繋ぐ練習用モデル',
   },
+  {
+    id: 'cherry_picker_42088',
+    label: '42088 高所作業車 (Cherry Picker)',
+    description: '平行リンクでバケット水平を保つチェリーピッカー（実操作構築済）',
+  },
 ];
 
 const INITIAL_JOINT_DRAFT: JointDraft = {
@@ -113,6 +129,7 @@ const INITIAL_JOINT_DRAFT: JointDraft = {
 interface CadState {
   parts: Record<string, PlacedPart>;
   selectedInstanceId: string | null;
+  selectedInstanceIds: string[];
   toolMode: ToolMode;
   activePartTypeId: string;
   activeColor: string;
@@ -131,6 +148,7 @@ interface CadState {
   interferenceEnabled: boolean;
   showEdges: boolean;
   showFloor: boolean;
+  autoPinJoinEnabled: boolean;
   showTransformGizmo: boolean;
   showJointOrigins: boolean;
   cameraPreset: { preset: CameraPreset; seq: number };
@@ -159,10 +177,16 @@ interface CadState {
   setActivePartTypeId: (partTypeId: string) => void;
   setActiveColor: (color: string) => void;
   selectPart: (instanceId: string | null) => void;
+  setSelectedParts: (instanceIds: string[]) => void;
+  togglePartSelection: (instanceId: string) => void;
+  deleteSelectedParts: () => void;
+  updateSelectedPartsColor: (color: string) => void;
   clearStatus: () => void;
   toggleInterference: () => void;
   toggleShowEdges: () => void;
   toggleShowFloor: () => void;
+  toggleAutoPinJoin: () => void;
+  setAutoPinJoinEnabled: (enabled: boolean) => void;
   toggleTransformGizmo: () => void;
   toggleShowJointOrigins: () => void;
   togglePartGrounded: (instanceId: string) => void;
@@ -177,7 +201,10 @@ interface CadState {
   endKinematicDrag: () => void;
   cancelKinematicDrag: () => void;
   startGroupDrag: (instanceId: string) => boolean;
-  updateGroupDrag: (deltaTranslation: [number, number, number]) => void;
+  updateGroupDrag: (
+    deltaTranslation: [number, number, number],
+    options?: { snapToGrid?: boolean },
+  ) => void;
   endGroupDrag: () => void;
   cancelGroupDrag: () => void;
   setCameraPreset: (preset: CameraPreset) => void;
@@ -288,11 +315,23 @@ const BLU = getColorByCode('BLU').hex;
 const YEL = getColorByCode('YEL').hex;
 const ORG = getColorByCode('ORG').hex;
 
+function resolveValidColorHex(partTypeId: string, desiredColor: string): string {
+  const def = PARTS_CATALOG[partTypeId];
+  const valid = getAvailableColorsForPart(def);
+  if (valid.some((c) => c.hex.toUpperCase() === desiredColor.toUpperCase())) {
+    return desiredColor;
+  }
+  return getDefaultColorHexForPart(def);
+}
+
 function createPresetParts(presetId: PresetId): {
   parts: Record<string, PlacedPart>;
   selectedId: string;
   info: string;
 } {
+  if (presetId === 'cherry_picker_42088') {
+    return createSet42088PresetParts();
+  }
   if (presetId === 'slider_crank') {
     return {
       selectedId: 'crank_arm',
@@ -882,6 +921,7 @@ const initialComputed = computeWithState(initialPreset.parts, 0);
 export const useCadStore = create<CadState>((set, get) => ({
   parts: initialPreset.parts,
   selectedInstanceId: initialPreset.selectedId,
+  selectedInstanceIds: initialPreset.selectedId ? [initialPreset.selectedId] : [],
   toolMode: 'select',
   activePartTypeId: 'beam_5L',
   activeColor: DBG,
@@ -897,6 +937,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   interferenceEnabled: true,
   showEdges: true,
   showFloor: true,
+  autoPinJoinEnabled: true,
   showTransformGizmo: false,
   showJointOrigins: false,
   cameraPreset: { preset: 'iso', seq: 0 },
@@ -947,17 +988,143 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   setActivePartTypeId: (partTypeId) =>
-    set({
+    set((s) => ({
       activePartTypeId: partTypeId,
+      activeColor: resolveValidColorHex(partTypeId, s.activeColor),
       placeConnectorIndex: 0,
       placeAngleOffset: 0,
       placeSlideOffset: 0,
       placeFlipped: false,
+    })),
+
+  setActiveColor: (color) =>
+    set((s) => ({
+      activeColor: resolveValidColorHex(s.activePartTypeId, color),
+    })),
+
+  selectPart: (instanceId) =>
+    set({
+      selectedInstanceId: instanceId,
+      selectedInstanceIds: instanceId ? [instanceId] : [],
     }),
 
-  setActiveColor: (color) => set({ activeColor: color }),
+  setSelectedParts: (instanceIds) => {
+    const state = get();
+    const unique = Array.from(new Set(instanceIds)).filter((id) => Boolean(state.parts[id]));
+    set({
+      selectedInstanceIds: unique,
+      selectedInstanceId: unique.length > 0 ? unique[unique.length - 1] : null,
+    });
+  },
 
-  selectPart: (instanceId) => set({ selectedInstanceId: instanceId }),
+  togglePartSelection: (instanceId) => {
+    const state = get();
+    if (!state.parts[instanceId]) return;
+    const exists = state.selectedInstanceIds.includes(instanceId);
+    const nextIds = exists
+      ? state.selectedInstanceIds.filter((id) => id !== instanceId)
+      : [...state.selectedInstanceIds, instanceId];
+    set({
+      selectedInstanceIds: nextIds,
+      selectedInstanceId: nextIds.length > 0 ? nextIds[nextIds.length - 1] : null,
+    });
+  },
+
+  deleteSelectedParts: () => {
+    const state = get();
+    const seeds =
+      state.selectedInstanceIds.length > 0
+        ? state.selectedInstanceIds
+        : state.selectedInstanceId
+          ? [state.selectedInstanceId]
+          : [];
+    const validSeeds = seeds.filter((id) => Boolean(state.parts[id]));
+    if (validSeeds.length === 0) return;
+
+    state.pushHistorySnapshot();
+    const toDelete = new Set<string>();
+    for (const seed of validSeeds) {
+      for (const id of collectSubtreeIds(state.parts, seed)) {
+        toDelete.add(id);
+      }
+    }
+
+    const nextParts: Record<string, PlacedPart> = {};
+    for (const [id, part] of Object.entries(state.parts)) {
+      if (toDelete.has(id)) continue;
+      nextParts[id] = {
+        ...part,
+        secondaryConstraints: part.secondaryConstraints.filter(
+          (sc) => !toDelete.has(sc.targetInstanceId),
+        ),
+      };
+    }
+
+    const finalParts = ensureAtLeastOneGrounded(nextParts);
+    const computed = computeWithState(finalParts, 0);
+    set((prev) => ({
+      parts: finalParts,
+      selectedInstanceId: null,
+      selectedInstanceIds: [],
+      contextMenu: null,
+      isPlaying: false,
+      motionTimeSec: 0,
+      dragTarget: null,
+      groupDrag: null,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+      movingInstanceId:
+        state.movingInstanceId && toDelete.has(state.movingInstanceId)
+          ? null
+          : state.movingInstanceId,
+      moveMode:
+        state.movingInstanceId && toDelete.has(state.movingInstanceId)
+          ? null
+          : state.moveMode,
+      mateFirstSelection:
+        state.mateFirstSelection && toDelete.has(state.mateFirstSelection.instanceId)
+          ? null
+          : state.mateFirstSelection,
+      statusMessage: {
+        type: 'info',
+        text: `${toDelete.size} 個のパーツを一括削除しました。`,
+      },
+    }));
+  },
+
+  updateSelectedPartsColor: (color) => {
+    const state = get();
+    const targets =
+      state.selectedInstanceIds.length > 0
+        ? state.selectedInstanceIds
+        : state.selectedInstanceId
+          ? [state.selectedInstanceId]
+          : [];
+    if (targets.length === 0) return;
+
+    state.pushHistorySnapshot();
+    set((prev) => {
+      const nextParts = { ...prev.parts };
+      let changed = 0;
+      for (const id of targets) {
+        const p = nextParts[id];
+        if (!p) continue;
+        const def = PARTS_CATALOG[p.partTypeId];
+        const allowed = getAvailableColorsForPart(def);
+        if (!allowed.some((c) => c.hex.toUpperCase() === color.toUpperCase())) continue;
+        nextParts[id] = { ...p, color };
+        changed++;
+      }
+      return {
+        parts: nextParts,
+        statusMessage:
+          changed > 0
+            ? { type: 'info', text: `${changed} 個のパーツカラーを更新しました。` }
+            : prev.statusMessage,
+      };
+    });
+  },
 
   clearStatus: () => set({ statusMessage: null }),
 
@@ -982,6 +1149,19 @@ export const useCadStore = create<CadState>((set, get) => ({
         text: !s.showFloor ? 'Studio 床ステージを表示しました。' : 'Studio 床ステージを非表示にしました。',
       },
     })),
+
+  toggleAutoPinJoin: () =>
+    set((s) => ({
+      autoPinJoinEnabled: !s.autoPinJoinEnabled,
+      statusMessage: {
+        type: 'info',
+        text: !s.autoPinJoinEnabled
+          ? 'ピン・アクスル自動接合を ON にしました。'
+          : 'ピン・アクスル自動接合を OFF にしました。',
+      },
+    })),
+
+  setAutoPinJoinEnabled: (enabled) => set({ autoPinJoinEnabled: enabled }),
 
   toggleTransformGizmo: () => set((s) => ({ showTransformGizmo: !s.showTransformGizmo })),
 
@@ -1217,20 +1397,39 @@ export const useCadStore = create<CadState>((set, get) => ({
 
   startGroupDrag: (instanceId) => {
     const state = get();
-    const { groupIds, isGroundedGroup, solvedScene } = getMovableGroupForDrag(
+    const primary = getMovableGroupForDrag(
       instanceId,
       state.parts,
       PARTS_CATALOG,
       state.computedAssembly.solvedScene,
     );
-    if (isGroundedGroup || groupIds.size === 0) {
+    if (primary.isGroundedGroup || primary.groupIds.size === 0) {
       return false;
+    }
+
+    const combinedGroup = new Set<string>(primary.groupIds);
+    if (
+      state.selectedInstanceIds.length > 1 &&
+      state.selectedInstanceIds.includes(instanceId)
+    ) {
+      for (const selId of state.selectedInstanceIds) {
+        if (combinedGroup.has(selId)) continue;
+        const extra = getMovableGroupForDrag(
+          selId,
+          state.parts,
+          PARTS_CATALOG,
+          primary.solvedScene,
+        );
+        if (!extra.isGroundedGroup) {
+          for (const id of extra.groupIds) combinedGroup.add(id);
+        }
+      }
     }
 
     const initialMatrices: Record<string, THREE.Matrix4> = {};
     const previewMatrices: Record<string, THREE.Matrix4> = {};
-    for (const id of groupIds) {
-      const m = solvedScene[id]?.worldMatrix;
+    for (const id of combinedGroup) {
+      const m = primary.solvedScene[id]?.worldMatrix;
       if (!m) continue;
       initialMatrices[id] = m.clone();
       previewMatrices[id] = m.clone();
@@ -1239,11 +1438,15 @@ export const useCadStore = create<CadState>((set, get) => ({
     set({
       isPlaying: false,
       selectedInstanceId: instanceId,
+      selectedInstanceIds:
+        state.selectedInstanceIds.includes(instanceId) && state.selectedInstanceIds.length > 1
+          ? state.selectedInstanceIds
+          : [instanceId],
       contextMenu: null,
       dragTarget: null,
       groupDrag: {
         grabbedInstanceId: instanceId,
-        movingGroupIds: Array.from(groupIds),
+        movingGroupIds: Array.from(combinedGroup),
         initialMatrices,
         previewMatrices,
         deltaTranslation: [0, 0, 0],
@@ -1253,10 +1456,18 @@ export const useCadStore = create<CadState>((set, get) => ({
     return true;
   },
 
-  updateGroupDrag: (deltaTranslation) => {
+  updateGroupDrag: (deltaTranslation, options) => {
     const state = get();
     const gd = state.groupDrag;
     if (!gd) return;
+
+    const effectiveDelta: [number, number, number] = options?.snapToGrid
+      ? [
+          Math.round(deltaTranslation[0] / 4) * 4,
+          Math.round(deltaTranslation[1] / 4) * 4,
+          Math.round(deltaTranslation[2] / 4) * 4,
+        ]
+      : deltaTranslation;
 
     const groupSet = new Set(gd.movingGroupIds);
     const initialMap = new Map<string, THREE.Matrix4>();
@@ -1264,9 +1475,11 @@ export const useCadStore = create<CadState>((set, get) => ({
       initialMap.set(id, m);
     }
 
-    const deltaVec = new THREE.Vector3(...deltaTranslation);
-    const translatedMap = translateGroupMatrices(initialMap, deltaVec, groupSet);
-    const grabbedTranslated = translatedMap.get(gd.grabbedInstanceId);
+    const rawDeltaVec = new THREE.Vector3(...deltaTranslation);
+    const rawTranslatedMap = translateGroupMatrices(initialMap, rawDeltaVec, groupSet);
+    const gridDeltaVec = new THREE.Vector3(...effectiveDelta);
+    const translatedMap = translateGroupMatrices(initialMap, gridDeltaVec, groupSet);
+    const grabbedTranslated = rawTranslatedMap.get(gd.grabbedInstanceId);
     const grabbedPart = state.parts[gd.grabbedInstanceId];
     const grabbedDef = grabbedPart ? PARTS_CATALOG[grabbedPart.partTypeId] : undefined;
 
@@ -1389,7 +1602,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       return {
         groupDrag: {
           ...s.groupDrag,
-          deltaTranslation,
+          deltaTranslation: snapTarget ? deltaTranslation : effectiveDelta,
           previewMatrices,
           snapTarget,
         },
@@ -1481,7 +1694,14 @@ export const useCadStore = create<CadState>((set, get) => ({
       }
     }
 
-    const finalParts = ensureAtLeastOneGrounded(nextParts);
+    let finalParts = ensureAtLeastOneGrounded(nextParts);
+    if (state.autoPinJoinEnabled) {
+      const aj = autoJoinNearbyFasteners(finalParts, PARTS_CATALOG, gd.movingGroupIds);
+      if (aj.joinedCount > 0) {
+        finalParts = ensureAtLeastOneGrounded(aj.parts);
+        statusText += `（ピン自動接合: ${aj.joinedCount} 箇所）`;
+      }
+    }
     const computed = computeWithState(finalParts, 0);
     set((s) => ({
       parts: finalParts,
@@ -1516,6 +1736,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     set((s) => ({
       parts: preset.parts,
       selectedInstanceId: preset.selectedId,
+      selectedInstanceIds: preset.selectedId ? [preset.selectedId] : [],
       activePresetId: presetId,
       toolMode: 'select',
       placeMode: null,
@@ -1545,6 +1766,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     set((s) => ({
       parts: {},
       selectedInstanceId: null,
+      selectedInstanceIds: [],
       placeMode: null,
       movingInstanceId: null,
       moveMode: null,
@@ -1568,7 +1790,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   addRootPart: (partTypeId, color, position) => {
     const state = get();
     const typeId = partTypeId ?? state.activePartTypeId;
-    const partColor = color ?? state.activeColor;
+    const partColor = resolveValidColorHex(typeId, color ?? state.activeColor);
     const def = PARTS_CATALOG[typeId];
     if (!def) return;
 
@@ -1605,11 +1827,20 @@ export const useCadStore = create<CadState>((set, get) => ({
     };
 
     set((prev) => {
-      const nextParts = ensureAtLeastOneGrounded({ ...prev.parts, [instanceId]: newPart });
+      let nextParts = ensureAtLeastOneGrounded({ ...prev.parts, [instanceId]: newPart });
+      let autoNote = '';
+      if (prev.autoPinJoinEnabled) {
+        const aj = autoJoinNearbyFasteners(nextParts, PARTS_CATALOG, [instanceId]);
+        if (aj.joinedCount > 0) {
+          nextParts = ensureAtLeastOneGrounded(aj.parts);
+          autoNote = `（ピン自動接合: ${aj.joinedCount} 箇所）`;
+        }
+      }
       const computed = computeWithState(nextParts, 0);
       return {
         parts: nextParts,
         selectedInstanceId: instanceId,
+        selectedInstanceIds: [instanceId],
         isPlaying: false,
         motionTimeSec: 0,
         dragTarget: null,
@@ -1618,9 +1849,10 @@ export const useCadStore = create<CadState>((set, get) => ({
         computedAssembly: computed,
         statusMessage: {
           type: resolvedRoot.hasCollision ? 'info' : 'success',
-          text: resolvedRoot.hasCollision
-            ? `${def.name} を配置しました（周辺パーツとの干渉を確認してください）。`
-            : `${def.name} を干渉のない位置へ配置しました。`,
+          text:
+            (resolvedRoot.hasCollision
+              ? `${def.name} を配置しました（周辺パーツとの干渉を確認してください）。`
+              : `${def.name} を干渉のない位置へ配置しました。`) + autoNote,
         },
       };
     });
@@ -1629,7 +1861,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   attachPartToConnector: (parentInstanceId, parentConnectorId, partTypeId, color, overrides) => {
     const state = get();
     const typeId = partTypeId ?? state.activePartTypeId;
-    const partColor = color ?? state.activeColor;
+    const partColor = resolveValidColorHex(typeId, color ?? state.activeColor);
     const parentPart = state.parts[parentInstanceId];
     if (!parentPart) return;
 
@@ -1695,11 +1927,20 @@ export const useCadStore = create<CadState>((set, get) => ({
     };
 
     set((prev) => {
-      const nextParts = { ...prev.parts, [instanceId]: newPart };
+      let nextParts: Record<string, PlacedPart> = { ...prev.parts, [instanceId]: newPart };
+      let autoNote = '';
+      if (prev.autoPinJoinEnabled) {
+        const aj = autoJoinNearbyFasteners(nextParts, PARTS_CATALOG, [instanceId]);
+        if (aj.joinedCount > 0) {
+          nextParts = aj.parts;
+          autoNote = `（ピン自動接合: ${aj.joinedCount} 箇所）`;
+        }
+      }
       const computed = computeWithState(nextParts, 0);
       return {
         parts: nextParts,
         selectedInstanceId: instanceId,
+        selectedInstanceIds: [instanceId],
         isPlaying: false,
         motionTimeSec: 0,
         dragTarget: null,
@@ -1708,9 +1949,11 @@ export const useCadStore = create<CadState>((set, get) => ({
         computedAssembly: computed,
         statusMessage: {
           type: resolvedOffset.hasCollision ? 'info' : 'success',
-          text: resolvedOffset.hasCollision
-            ? `${childDef.name} を接続しました（他のパーツと接触しています）。`
-            : `${childDef.name} を ${parentDef.name} (${parentConn.label ?? parentConn.id}) にスナップ接続しました。`,
+          text:
+            (resolvedOffset.hasCollision
+              ? `${childDef.name} を接続しました（他のパーツと接触しています）。`
+              : `${childDef.name} を ${parentDef.name} (${parentConn.label ?? parentConn.id}) にスナップ接続しました。`) +
+            autoNote,
         },
       };
     });
@@ -1815,11 +2058,12 @@ export const useCadStore = create<CadState>((set, get) => ({
   updatePartColor: (instanceId, color) => {
     const target = get().parts[instanceId];
     if (!target) return;
+    const validColor = resolveValidColorHex(target.partTypeId, color);
     get().pushHistorySnapshot();
     set((prev) => ({
       parts: {
         ...prev.parts,
-        [instanceId]: { ...prev.parts[instanceId], color },
+        [instanceId]: { ...prev.parts[instanceId], color: validColor },
       },
     }));
   },
@@ -1865,6 +2109,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         state.selectedInstanceId && toDelete.has(state.selectedInstanceId)
           ? null
           : state.selectedInstanceId,
+      selectedInstanceIds: state.selectedInstanceIds.filter((id) => !toDelete.has(id)),
       mateFirstSelection:
         state.mateFirstSelection && toDelete.has(state.mateFirstSelection.instanceId)
           ? null
@@ -1878,8 +2123,9 @@ export const useCadStore = create<CadState>((set, get) => ({
 
   startPlacingPart: (partTypeId, mode = 'click') => {
     const def = PARTS_CATALOG[partTypeId];
-    set({
+    set((s) => ({
       activePartTypeId: partTypeId,
+      activeColor: resolveValidColorHex(partTypeId, s.activeColor),
       toolMode: 'place',
       placeMode: mode,
       movingInstanceId: null,
@@ -1899,7 +2145,7 @@ export const useCadStore = create<CadState>((set, get) => ({
             ? `${def?.name ?? partTypeId} をドラッグ中: 3Dビュー内で離すと配置・スナップ（←→で回転、Tabで穴切替）`
             : `${def?.name ?? partTypeId} を配置中: 左クリックで配置 / 右クリック・Escで終了 / ←→で回転`,
       },
-    });
+    }));
   },
 
   startMovingPart: (instanceId, mode = 'click') => {
@@ -2039,7 +2285,15 @@ export const useCadStore = create<CadState>((set, get) => ({
     if (deltaMatrix) {
       applyDeltaToExtraRoots(nextParts, movingGroupIds, movingId, deltaMatrix, solvedScene);
     }
-    const finalParts = ensureAtLeastOneGrounded(nextParts);
+    let finalParts = ensureAtLeastOneGrounded(nextParts);
+    let autoJoinedCount = 0;
+    if (state.autoPinJoinEnabled) {
+      const aj = autoJoinNearbyFasteners(finalParts, PARTS_CATALOG, Array.from(movingGroupIds));
+      if (aj.joinedCount > 0) {
+        finalParts = ensureAtLeastOneGrounded(aj.parts);
+        autoJoinedCount = aj.joinedCount;
+      }
+    }
     const computed = computeWithState(finalParts, 0);
 
     set((prev) => ({
@@ -2048,6 +2302,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       moveMode: null,
       groupDrag: null,
       selectedInstanceId: movingId,
+      selectedInstanceIds: [movingId],
       isPlaying: false,
       motionTimeSec: 0,
       dragTarget: null,
@@ -2057,9 +2312,10 @@ export const useCadStore = create<CadState>((set, get) => ({
       statusMessage: {
         type: 'success',
         text:
-          movingGroupIds.size > 1
+          (movingGroupIds.size > 1
             ? `${movingGroupIds.size} 個の連結パーツを ${parentDef.name} に剛体移動・再接続しました。`
-            : `${movingDef.name} を ${parentDef.name} に移動・再接続しました。`,
+            : `${movingDef.name} を ${parentDef.name} に移動・再接続しました。`) +
+          (autoJoinedCount > 0 ? `（ピン自動接合: ${autoJoinedCount} 箇所）` : ''),
       },
     }));
   },
@@ -2103,7 +2359,15 @@ export const useCadStore = create<CadState>((set, get) => ({
     const deltaMatrix = newMovingMatrix.multiply(oldMovingMatrix.invert());
     applyDeltaToExtraRoots(nextParts, movingGroupIds, movingId, deltaMatrix, solvedScene);
 
-    const finalParts = ensureAtLeastOneGrounded(nextParts);
+    let finalParts = ensureAtLeastOneGrounded(nextParts);
+    let autoJoinedCount = 0;
+    if (state.autoPinJoinEnabled) {
+      const aj = autoJoinNearbyFasteners(finalParts, PARTS_CATALOG, Array.from(movingGroupIds));
+      if (aj.joinedCount > 0) {
+        finalParts = ensureAtLeastOneGrounded(aj.parts);
+        autoJoinedCount = aj.joinedCount;
+      }
+    }
     const computed = computeWithState(finalParts, 0);
     set((prev) => ({
       parts: finalParts,
@@ -2111,6 +2375,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       moveMode: null,
       groupDrag: null,
       selectedInstanceId: movingId,
+      selectedInstanceIds: [movingId],
       isPlaying: false,
       motionTimeSec: 0,
       dragTarget: null,
@@ -2120,9 +2385,10 @@ export const useCadStore = create<CadState>((set, get) => ({
       statusMessage: {
         type: 'success',
         text:
-          movingGroupIds.size > 1
+          (movingGroupIds.size > 1
             ? `${movingGroupIds.size} 個の連結パーツを新しい位置へ剛体移動しました。`
-            : 'パーツを新しい位置へ移動しました。',
+            : 'パーツを新しい位置へ移動しました。') +
+          (autoJoinedCount > 0 ? `（ピン自動接合: ${autoJoinedCount} 箇所）` : ''),
       },
     }));
   },
@@ -2535,6 +2801,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         parts: nextParts,
         toolMode: 'select',
         selectedInstanceId: multiRes.constraintOwnerId,
+        selectedInstanceIds: [multiRes.constraintOwnerId],
         jointDraft: { ...INITIAL_JOINT_DRAFT },
         isPlaying: false,
         motionTimeSec: 0,
@@ -2662,6 +2929,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       parts: finalParts,
       toolMode: 'select',
       selectedInstanceId: movingRef.instanceId,
+      selectedInstanceIds: [movingRef.instanceId],
       jointDraft: { ...INITIAL_JOINT_DRAFT },
       groupDrag: null,
       isPlaying: false,
@@ -2869,10 +3137,23 @@ export const useCadStore = create<CadState>((set, get) => ({
     })),
   stepMotionDeg: (deltaDeg) => {
     const state = get();
-    const primaryDriver = Object.values(state.parts).find((p) => p.driver?.enabled)?.driver;
+    const sel = state.selectedInstanceId ? state.parts[state.selectedInstanceId] : undefined;
+    const primaryDriver =
+      (sel?.driver?.enabled ? sel.driver : undefined) ??
+      Object.values(state.parts).find((p) => p.driver?.enabled)?.driver;
     const rpm = primaryDriver && primaryDriver.rpm > 0 ? primaryDriver.rpm : 30;
-    const secPerDeg = 60 / (rpm * 360);
-    const nextT = Math.max(0, state.motionTimeSec + deltaDeg * secPerDeg);
+    const mode = primaryDriver?.mode ?? 'continuous';
+    let nextT: number;
+    if (primaryDriver && mode !== 'continuous') {
+      const curDeg =
+        (computeDriverDeltaRad(primaryDriver, state.motionTimeSec) * 180) / Math.PI;
+      const { minDeg, maxDeg } = getDriverLimitsDeg(primaryDriver);
+      const targetDeg = Math.max(minDeg, Math.min(maxDeg, curDeg + deltaDeg));
+      nextT = computeDriverTimeForDeg(primaryDriver, targetDeg);
+    } else {
+      const secPerDeg = 60 / (rpm * 360);
+      nextT = Math.max(0, state.motionTimeSec + deltaDeg * secPerDeg);
+    }
     const computed = computeWithState(state.parts, nextT);
     set((s) => ({
       isPlaying: false,
@@ -2952,6 +3233,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       parts: previous,
       past: nextPast,
       future: [cloneParts(parts), ...future].slice(0, MAX_HISTORY),
+      selectedInstanceIds: [],
       mateFirstSelection: null,
       movingInstanceId: null,
       moveMode: null,
@@ -2978,6 +3260,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       parts: next,
       past: [...past, cloneParts(parts)].slice(-MAX_HISTORY),
       future: nextFuture,
+      selectedInstanceIds: [],
       mateFirstSelection: null,
       movingInstanceId: null,
       moveMode: null,
@@ -3021,6 +3304,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       set((s) => ({
         parts: loadedParts,
         selectedInstanceId: ids[0] ?? null,
+        selectedInstanceIds: ids[0] ? [ids[0]] : [],
         mateFirstSelection: null,
         movingInstanceId: null,
         moveMode: null,

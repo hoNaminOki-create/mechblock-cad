@@ -7,6 +7,7 @@ import {
   FilePlus2,
   GitCommitHorizontal,
   Link2,
+  Magnet,
   MousePointer2,
   Move,
   PlusCircle,
@@ -37,12 +38,14 @@ export function Toolbar() {
   const showEdges = useCadStore((s) => s.showEdges);
   const showFloor = useCadStore((s) => s.showFloor);
   const showJointOrigins = useCadStore((s) => s.showJointOrigins);
+  const autoPinJoinEnabled = useCadStore((s) => s.autoPinJoinEnabled);
 
   const setToolMode = useCadStore((s) => s.setToolMode);
   const toggleInterference = useCadStore((s) => s.toggleInterference);
   const toggleShowEdges = useCadStore((s) => s.toggleShowEdges);
   const toggleShowFloor = useCadStore((s) => s.toggleShowFloor);
   const toggleShowJointOrigins = useCadStore((s) => s.toggleShowJointOrigins);
+  const toggleAutoPinJoin = useCadStore((s) => s.toggleAutoPinJoin);
   const setCameraPreset = useCadStore((s) => s.setCameraPreset);
   const undo = useCadStore((s) => s.undo);
   const redo = useCadStore((s) => s.redo);
@@ -208,6 +211,20 @@ export function Toolbar() {
         >
           <Crosshair className="w-3.5 h-3.5" />
           <span>原点軸</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleAutoPinJoin}
+          title="ピン・アクスルを近くのビーム穴へ自動接合する機能のON/OFF"
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
+            autoPinJoinEnabled
+              ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+              : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
+          }`}
+        >
+          <Magnet className="w-3.5 h-3.5" />
+          <span>ピン自動接合</span>
         </button>
       </div>
 

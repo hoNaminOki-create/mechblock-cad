@@ -47,6 +47,8 @@ export interface PartDefinition {
   name: string;
   category: PartCategory;
   lengthStuds: number;
+  /** Authentic LEGO Technic color codes (e.g. 'BLK', 'LBG', 'RED') produced for this mold */
+  availableColors?: string[];
   connectors: ConnectorDef[];
   geometrySpec?: {
     kind: string;
@@ -101,10 +103,15 @@ export interface SecondaryConstraint {
   solutionIndex?: 0 | 1;
 }
 
+export type MotionPlayMode = 'continuous' | 'pingpong' | 'clamp';
+
 export interface MotionDriver {
   enabled: boolean;
   rpm: number;
   direction: 1 | -1;
+  mode?: MotionPlayMode;
+  minDeg?: number;
+  maxDeg?: number;
 }
 
 export interface RootTransform {
@@ -229,7 +236,12 @@ export interface InterferencePair {
   instanceIdB: string;
 }
 
-export type PresetId = 'crank_rocker' | 'slider_crank' | 'gear_crank' | 'mate_demo';
+export type PresetId =
+  | 'crank_rocker'
+  | 'slider_crank'
+  | 'gear_crank'
+  | 'mate_demo'
+  | 'cherry_picker_42088';
 
 export interface ConnectorRef {
   instanceId: string;

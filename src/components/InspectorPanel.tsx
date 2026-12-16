@@ -5,21 +5,22 @@ import {
   GitCommitHorizontal,
   Link2,
   Move,
-  PlayCircle,
   Sliders,
   Trash2,
 } from 'lucide-react';
 import * as THREE from 'three';
 import {
   COLOR_BY_HEX,
-  PART_COLORS,
+  getAvailableColorsForPart,
   PARTS_CATALOG,
   STUD_PITCH,
 } from '../catalog/partsCatalog';
 import { areConnectorsCompatible } from '../solver/mateSolver';
 import { useCadStore } from '../store/useCadStore';
-import type { JointType } from '../types/cad';
+import type { JointType, MotionPlayMode } from '../types/cad';
+import { AngleDial } from './AngleDial';
 import { JointDialog } from './JointDialog';
+import { SlideOffsetControl } from './SlideOffsetControl';
 
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
@@ -34,6 +35,7 @@ const JOINT_OPTIONS: { id: JointType; label: string }[] = [
 export function InspectorPanel() {
   const parts = useCadStore((s) => s.parts);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
+  const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
   const toolMode = useCadStore((s) => s.toolMode);
   const showTransformGizmo = useCadStore((s) => s.showTransformGizmo);
 
@@ -44,6 +46,10 @@ export function InspectorPanel() {
   const togglePartGrounded = useCadStore((s) => s.togglePartGrounded);
   const updatePartDriver = useCadStore((s) => s.updatePartDriver);
   const updatePartColor = useCadStore((s) => s.updatePartColor);
+  const updateSelectedPartsColor = useCadStore((s) => s.updateSelectedPartsColor);
+  const setSelectedParts = useCadStore((s) => s.setSelectedParts);
+  const selectPart = useCadStore((s) => s.selectPart);
+  const deleteSelectedParts = useCadStore((s) => s.deleteSelectedParts);
   const flipMateSolution = useCadStore((s) => s.flipMateSolution);
   const removeSecondaryConstraint = useCadStore((s) => s.removeSecondaryConstraint);
   const deletePart = useCadStore((s) => s.deletePart);
@@ -59,6 +65,106 @@ export function InspectorPanel() {
     );
   }
 
+  if (selectedInstanceIds.length > 1) {
+    const selectedList = selectedInstanceIds
+      .map((id) => parts[id])
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+    const unionColorsMap = new Map<string, ReturnType<typeof getAvailableColorsForPart>[number]>();
+    for (const sp of selectedList) {
+      const spDef = PARTS_CATALOG[sp.partTypeId];
+      for (const c of getAvailableColorsForPart(spDef)) {
+        unionColorsMap.set(c.hex.toUpperCase(), c);
+      }
+    }
+    const batchColors = Array.from(unionColorsMap.values());
+
+    return (
+      <aside className="w-72 border-l border-slate-800 bg-slate-900/90 p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
+        <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
+          <div>
+            <h2 className="text-sm font-semibold text-sky-300">
+              複数選択 ({selectedList.length} 個)
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              一括ドラッグ移動・カラー変更・削除が可能です
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={deleteSelectedParts}
+            title="選択パーツをまとめて削除 (Delete)"
+            className="p-1.5 rounded text-rose-400 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div>
+          <div className="text-xs font-medium text-slate-300 mb-1.5">
+            一括カラー変更（各パーツの実在色のみ反映）
+          </div>
+          <div className="grid grid-cols-8 gap-1">
+            {batchColors.map((c) => (
+              <button
+                key={c.code}
+                type="button"
+                title={`${c.code} - ${c.name}`}
+                onClick={() => updateSelectedPartsColor(c.hex)}
+                className="h-5 rounded border border-slate-700 hover:scale-105 transition-transform cursor-pointer"
+                style={{ backgroundColor: c.hex }}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 flex flex-col gap-1">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>選択中パーツ</span>
+            <button
+              type="button"
+              onClick={() => setSelectedParts([])}
+              className="text-[11px] text-slate-400 hover:text-slate-200 underline cursor-pointer"
+            >
+              選択解除
+            </button>
+          </div>
+          <div className="space-y-1 overflow-y-auto max-h-72 pr-1">
+            {selectedList.map((sp) => {
+              const spDef = PARTS_CATALOG[sp.partTypeId];
+              return (
+                <button
+                  key={sp.instanceId}
+                  type="button"
+                  onClick={() => selectPart(sp.instanceId)}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded bg-slate-950/70 hover:bg-slate-800 border border-slate-800 text-left text-xs text-slate-200 cursor-pointer"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs border border-black/40 shrink-0"
+                    style={{ backgroundColor: sp.color }}
+                  />
+                  <span className="truncate flex-1">{spDef?.name ?? sp.partTypeId}</span>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    {sp.instanceId}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={deleteSelectedParts}
+          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>{selectedList.length} 個をまとめて削除</span>
+        </button>
+      </aside>
+    );
+  }
+
   const selected = selectedInstanceId ? parts[selectedInstanceId] : undefined;
   const def = selected ? PARTS_CATALOG[selected.partTypeId] : undefined;
 
@@ -67,7 +173,7 @@ export function InspectorPanel() {
       <aside className="w-72 border-l border-slate-800 bg-slate-900/90 p-4 flex flex-col justify-center items-center text-center shrink-0">
         <Sliders className="w-8 h-8 text-slate-600 mb-2" />
         <p className="text-xs text-slate-400 leading-relaxed">
-          3Dビューまたはブラウザからパーツを選択すると、ジョイント設定・複数ジョイント追加・軸回転設定が行えます。
+          3Dビューまたはグラフからパーツを選択（空白左ドラッグで範囲選択）すると、詳細設定が行えます。
         </p>
       </aside>
     );
@@ -84,15 +190,16 @@ export function InspectorPanel() {
 
   const angleDeg = pc ? pc.angleOffset * RAD_TO_DEG : 0;
   const colorInfo = COLOR_BY_HEX[selected.color.toUpperCase()];
+  const availableColors = getAvailableColorsForPart(def);
   const jointType: JointType = pc?.jointType ?? 'revolute';
   const canRotate = jointType === 'revolute' || jointType === 'cylindrical';
-  const canSlide = jointType === 'slider' || jointType === 'cylindrical';
 
   const driver = selected.driver ?? {
     enabled: false,
     rpm: 30,
     direction: 1 as const,
   };
+  const driverMode: MotionPlayMode = driver.mode ?? 'continuous';
 
   return (
     <aside className="w-72 border-l border-slate-800 bg-slate-900/90 p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
@@ -165,13 +272,13 @@ export function InspectorPanel() {
       {/* Authentic Color Swatches */}
       <div>
         <div className="flex items-center justify-between text-xs font-medium text-slate-300 mb-1.5">
-          <span>パーツカラー</span>
-          <span className="font-mono text-[11px] text-slate-400">
+          <span>パーツカラー (実在色: {availableColors.length}色)</span>
+          <span className="font-mono text-[11px] text-slate-400 truncate max-w-[115px]">
             {colorInfo ? `${colorInfo.code} (${colorInfo.name})` : selected.color}
           </span>
         </div>
         <div className="grid grid-cols-8 gap-1">
-          {PART_COLORS.map((c) => (
+          {availableColors.map((c) => (
             <button
               key={c.code}
               type="button"
@@ -324,8 +431,15 @@ export function InspectorPanel() {
 
             {/* Angle Offset */}
             <div className={canRotate ? '' : 'opacity-45 pointer-events-none'}>
-              <div className="flex items-center justify-between text-xs mb-1">
-                <span className="text-slate-400">回転角</span>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <div className="flex items-center gap-1.5">
+                  <AngleDial
+                    angleDeg={angleDeg}
+                    size={26}
+                    accentColor={canRotate ? '#38bdf8' : '#475569'}
+                  />
+                  <span className="text-slate-300 font-medium">回転角</span>
+                </div>
                 <div className="flex items-center gap-1">
                   <input
                     type="number"
@@ -361,8 +475,8 @@ export function InspectorPanel() {
                 }
                 className="w-full accent-sky-500 cursor-pointer"
               />
-              <div className="flex items-center justify-between gap-1 mt-1.5">
-                {[-90, -15, 0, 15, 90].map((preset) => (
+              <div className="grid grid-cols-7 gap-1 mt-1.5">
+                {[-90, -45, -15, 0, 15, 45, 90].map((preset) => (
                   <button
                     key={preset}
                     type="button"
@@ -375,36 +489,29 @@ export function InspectorPanel() {
                         true,
                       );
                     }}
-                    className="flex-1 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                    className="py-0.5 text-[10px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
                   >
-                    {preset === 0 ? '0°' : `${preset > 0 ? '+' : ''}${preset}°`}
+                    {preset === 0 ? '0°' : `${preset > 0 ? '+' : ''}${preset}`}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Slide Offset */}
-            <div className={canSlide ? '' : 'opacity-45 pointer-events-none'}>
-              <div className="flex items-center justify-between text-xs mb-1">
-                <span className="text-slate-400">軸スライド</span>
-                <span className="font-mono text-slate-200">{pc.slideOffset.toFixed(1)} mm</span>
-              </div>
-              <input
-                type="range"
-                min={-40}
-                max={40}
-                step={4}
-                disabled={!canSlide}
-                value={pc.slideOffset}
-                onPointerDown={() => pushHistorySnapshot()}
-                onChange={(e) =>
-                  updateParentConnection(selected.instanceId, {
-                    slideOffset: Number.parseFloat(e.target.value),
-                  })
-                }
-                className="w-full accent-sky-500 cursor-pointer"
-              />
-            </div>
+            {/* Axial Insertion / Slide Offset (4mm / 8mm notch snap + Alt fine-tune) */}
+            <SlideOffsetControl
+              label="軸挿入 / スライド"
+              valueMm={pc.slideOffset}
+              minMm={-40}
+              maxMm={40}
+              accentClass="accent-sky-500"
+              onCommitStart={() => pushHistorySnapshot()}
+              onChange={(mm) =>
+                updateParentConnection(selected.instanceId, { slideOffset: mm })
+              }
+              onQuickCommit={(mm) =>
+                updateParentConnection(selected.instanceId, { slideOffset: mm }, true)
+              }
+            />
 
             {/* My Connector ID */}
             <div>
@@ -452,11 +559,15 @@ export function InspectorPanel() {
           </div>
 
           {/* Pure Axis-Rotation Motion Driver Card */}
-          <div className="space-y-2.5 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+          <div className="space-y-2.5 p-3 rounded-lg bg-emerald-500/12 border border-emerald-500/40">
             <label className="flex items-center justify-between text-xs font-semibold text-emerald-300 cursor-pointer">
               <span className="flex items-center gap-1.5">
-                <PlayCircle className="w-3.5 h-3.5" />
-                軸回転ドライバ
+                <AngleDial
+                  angleDeg={angleDeg}
+                  size={22}
+                  accentColor={driver.enabled ? '#10b981' : '#64748b'}
+                />
+                <span>軸回転ドライバ</span>
               </span>
               <input
                 type="checkbox"
@@ -477,20 +588,38 @@ export function InspectorPanel() {
                 <div>
                   <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
                     <span>回転速度 (RPM)</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={300}
-                      step={5}
-                      value={driver.rpm}
-                      onChange={(e) => {
-                        const val = Number.parseFloat(e.target.value);
-                        if (!Number.isNaN(val) && val > 0) {
-                          updatePartDriver(selected.instanceId, { ...driver, rpm: val });
-                        }
-                      }}
-                      className="w-14 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
-                    />
+                    <div className="flex items-center gap-1">
+                      {[15, 30, 60].map((presetRpm) => (
+                        <button
+                          key={presetRpm}
+                          type="button"
+                          onClick={() =>
+                            updatePartDriver(selected.instanceId, { ...driver, rpm: presetRpm })
+                          }
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
+                            Math.round(driver.rpm) === presetRpm
+                              ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-500/50'
+                              : 'bg-slate-900 text-slate-400 border border-slate-700'
+                          }`}
+                        >
+                          {presetRpm}
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={1}
+                        max={300}
+                        step={5}
+                        value={driver.rpm}
+                        onChange={(e) => {
+                          const val = Number.parseFloat(e.target.value);
+                          if (!Number.isNaN(val) && val > 0) {
+                            updatePartDriver(selected.instanceId, { ...driver, rpm: val });
+                          }
+                        }}
+                        className="w-12 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                      />
+                    </div>
                   </div>
                   <input
                     type="range"
@@ -538,6 +667,123 @@ export function InspectorPanel() {
                       CW (-)
                     </button>
                   </div>
+                </div>
+
+                {/* Motion Mode & Angle Limits */}
+                <div className="pt-1.5 border-t border-emerald-500/20 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-slate-300">
+                    <span>動作モード</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'continuous', label: '連続 360°' },
+                          { id: 'pingpong', label: '往復' },
+                          { id: 'clamp', label: 'リミット' },
+                        ] as { id: MotionPlayMode; label: string }[]
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            updatePartDriver(selected.instanceId, {
+                              ...driver,
+                              mode: m.id,
+                              minDeg:
+                                m.id === 'continuous'
+                                  ? driver.minDeg
+                                  : (driver.minDeg ?? -45),
+                              maxDeg:
+                                m.id === 'continuous'
+                                  ? driver.maxDeg
+                                  : (driver.maxDeg ?? 45),
+                            })
+                          }
+                          className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer border ${
+                            driverMode === m.id
+                              ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50'
+                              : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {driverMode !== 'continuous' && (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <label className="flex items-center justify-between gap-1 text-slate-300">
+                          <span>下限 (°)</span>
+                          <input
+                            type="number"
+                            min={-360}
+                            max={360}
+                            step={5}
+                            value={driver.minDeg ?? -45}
+                            onChange={(e) => {
+                              const val = Number.parseFloat(e.target.value);
+                              if (!Number.isNaN(val)) {
+                                updatePartDriver(selected.instanceId, {
+                                  ...driver,
+                                  mode: driverMode,
+                                  minDeg: val,
+                                  maxDeg: driver.maxDeg ?? 45,
+                                });
+                              }
+                            }}
+                            className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-1 text-slate-300">
+                          <span>上限 (°)</span>
+                          <input
+                            type="number"
+                            min={-360}
+                            max={360}
+                            step={5}
+                            value={driver.maxDeg ?? 45}
+                            onChange={(e) => {
+                              const val = Number.parseFloat(e.target.value);
+                              if (!Number.isNaN(val)) {
+                                updatePartDriver(selected.instanceId, {
+                                  ...driver,
+                                  mode: driverMode,
+                                  minDeg: driver.minDeg ?? -45,
+                                  maxDeg: val,
+                                });
+                              }
+                            }}
+                            className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { label: '±30°', min: -30, max: 30 },
+                          { label: '±45°', min: -45, max: 45 },
+                          { label: '±90°', min: -90, max: 90 },
+                          { label: '-15〜45°', min: -15, max: 45 },
+                        ].map((rng) => (
+                          <button
+                            key={rng.label}
+                            type="button"
+                            onClick={() =>
+                              updatePartDriver(selected.instanceId, {
+                                ...driver,
+                                mode: driverMode,
+                                minDeg: rng.min,
+                                maxDeg: rng.max,
+                              })
+                            }
+                            className="py-0.5 text-[10px] font-mono rounded bg-slate-900 hover:bg-slate-800 text-emerald-200/90 border border-slate-700 cursor-pointer"
+                          >
+                            {rng.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

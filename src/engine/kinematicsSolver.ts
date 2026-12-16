@@ -42,10 +42,110 @@ export function normalizeAngle(rad: number): number {
   return a - Math.PI;
 }
 
+export type SlideNotchStepMm = 4 | 8;
+
+/**
+ * Snaps an axial slide offset to 4 mm (0.5 stud) or 8 mm (1 stud) notches,
+ * or 0.5 mm increments when `fine` (Alt-key precision) is true.
+ */
+export function snapSlideOffsetMm(
+  rawMm: number,
+  options?: { stepMm?: SlideNotchStepMm; fine?: boolean },
+): number {
+  const step = options?.fine ? 0.5 : (options?.stepMm ?? 4);
+  const snapped = Math.round(rawMm / step) * step;
+  return Object.is(snapped, -0) ? 0 : snapped;
+}
+
+export function getDriverLimitsDeg(driver: MotionDriver): {
+  minDeg: number;
+  maxDeg: number;
+} {
+  const mode = driver.mode ?? 'continuous';
+  if (mode === 'continuous') {
+    return { minDeg: 0, maxDeg: 360 };
+  }
+  const a = driver.minDeg ?? -45;
+  const b = driver.maxDeg ?? 45;
+  return a <= b ? { minDeg: a, maxDeg: b } : { minDeg: b, maxDeg: a };
+}
+
+export function computeDriverCycleSec(driver: MotionDriver): number {
+  const rpm = Math.max(driver.rpm, 0.1);
+  const degPerSec = rpm * 6;
+  const mode = driver.mode ?? 'continuous';
+  if (mode === 'continuous') {
+    return 60 / rpm;
+  }
+  const { minDeg, maxDeg } = getDriverLimitsDeg(driver);
+  const span = Math.max(0.5, maxDeg - minDeg);
+  return mode === 'pingpong' ? (2 * span) / degPerSec : span / degPerSec;
+}
+
 export function computeDriverDeltaRad(driver: MotionDriver, timeSec: number): number {
   if (!driver.enabled) return 0;
-  const omega = (driver.rpm * 2 * Math.PI) / 60;
-  return driver.direction * omega * timeSec;
+  const degPerSec = driver.rpm * 6;
+  const mode = driver.mode ?? 'continuous';
+
+  if (mode === 'continuous') {
+    return (driver.direction * degPerSec * timeSec * Math.PI) / 180;
+  }
+
+  const { minDeg, maxDeg } = getDriverLimitsDeg(driver);
+  if (mode === 'clamp') {
+    const rawDeg = driver.direction * degPerSec * timeSec;
+    const clamped = Math.max(minDeg, Math.min(maxDeg, rawDeg));
+    return (clamped * Math.PI) / 180;
+  }
+
+  // pingpong: triangle wave within [minDeg, maxDeg] starting near 0 in driver.direction
+  const span = maxDeg - minDeg;
+  if (span <= EPS) {
+    return (minDeg * Math.PI) / 180;
+  }
+  const startDeg = Math.max(minDeg, Math.min(maxDeg, 0));
+  const p0 =
+    driver.direction === 1
+      ? startDeg - minDeg
+      : 2 * span - (startDeg - minDeg);
+  const period = 2 * span;
+  const phase = (((p0 + degPerSec * timeSec) % period) + period) % period;
+  const deltaDeg = minDeg + (phase <= span ? phase : period - phase);
+  return (deltaDeg * Math.PI) / 180;
+}
+
+export function computeDriverTimeForDeg(
+  driver: MotionDriver,
+  targetDeg: number,
+): number {
+  const degPerSec = Math.max(driver.rpm, 0.1) * 6;
+  const mode = driver.mode ?? 'continuous';
+
+  if (mode === 'continuous') {
+    const signedDeg = driver.direction === 1 ? targetDeg : -targetDeg;
+    const norm = ((signedDeg % 360) + 360) % 360;
+    return norm / degPerSec;
+  }
+
+  const { minDeg, maxDeg } = getDriverLimitsDeg(driver);
+  const clamped = Math.max(minDeg, Math.min(maxDeg, targetDeg));
+
+  if (mode === 'clamp') {
+    return Math.max(0, (clamped * driver.direction) / degPerSec);
+  }
+
+  const span = maxDeg - minDeg;
+  if (span <= EPS) return 0;
+  const startDeg = Math.max(minDeg, Math.min(maxDeg, 0));
+  const p0 =
+    driver.direction === 1
+      ? startDeg - minDeg
+      : 2 * span - (startDeg - minDeg);
+  const period = 2 * span;
+  const candA = (((clamped - minDeg) - p0) % period + period) % period;
+  const candB = (((period - (clamped - minDeg)) - p0) % period + period) % period;
+  const bestDelta = Math.min(candA, candB);
+  return bestDelta / degPerSec;
 }
 
 /**

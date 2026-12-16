@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import {
   GitCommitHorizontal,
-  Layers,
   Link2,
+  Network,
   PackagePlus,
   Search,
   Trash2,
 } from 'lucide-react';
 import {
   COLOR_BY_HEX,
-  PART_COLORS,
+  getAvailableColorsForPart,
+  getDefaultColorHexForPart,
   PARTS_CATALOG,
   PARTS_LIST,
 } from '../catalog/partsCatalog';
 import { useCadStore } from '../store/useCadStore';
-import type { PartCategory, PlacedPart } from '../types/cad';
+import type { PartCategory } from '../types/cad';
+import { AssemblyGraphView } from './AssemblyGraphView';
 import { PartThumbnail } from './PartThumbnail';
 
 const CATEGORY_TABS: { id: 'all' | PartCategory; label: string }[] = [
@@ -49,6 +51,8 @@ export function LeftSidebar() {
   const removeSecondaryConstraint = useCadStore((s) => s.removeSecondaryConstraint);
 
   const activeColorInfo = COLOR_BY_HEX[activeColor.toUpperCase()];
+  const activePartDef = PARTS_CATALOG[activePartTypeId];
+  const availableColors = getAvailableColorsForPart(activePartDef);
 
   const filteredParts = PARTS_LIST.filter((p) => {
     if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
@@ -90,16 +94,6 @@ export function LeftSidebar() {
   };
 
   const allParts = Object.values(parts);
-  const childrenMap = new Map<string | null, PlacedPart[]>();
-  for (const part of allParts) {
-    const parentId =
-      part.parentConnection && parts[part.parentConnection.parentInstanceId]
-        ? part.parentConnection.parentInstanceId
-        : null;
-    const list = childrenMap.get(parentId) ?? [];
-    list.push(part);
-    childrenMap.set(parentId, list);
-  }
 
   const jointItems: {
     key: string;
@@ -138,51 +132,6 @@ export function LeftSidebar() {
     });
   }
 
-  function renderTreeNode(part: PlacedPart, depth: number): React.ReactNode {
-    const def = PARTS_CATALOG[part.partTypeId];
-    const isSelected = selectedInstanceId === part.instanceId;
-    const children = childrenMap.get(part.instanceId) ?? [];
-
-    return (
-      <div key={part.instanceId}>
-        <button
-          type="button"
-          onClick={() => selectPart(part.instanceId)}
-          style={{ paddingLeft: `${8 + depth * 12}px` }}
-          className={`w-full flex items-center gap-1.5 py-1 pr-2 text-left text-xs rounded transition-colors cursor-pointer ${
-            isSelected
-              ? 'bg-sky-500/20 text-sky-200 border border-sky-500/40'
-              : 'text-slate-300 hover:bg-slate-800/70 border border-transparent'
-          }`}
-        >
-          <span
-            className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/20"
-            style={{ backgroundColor: part.color }}
-          />
-          <span className="truncate font-medium">{def?.name ?? part.partTypeId}</span>
-          {part.grounded && (
-            <span className="ml-auto text-[10px] px-1 rounded bg-amber-500/20 text-amber-300 shrink-0">
-              固定
-            </span>
-          )}
-          {part.driver?.enabled && (
-            <span className="ml-auto text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
-              回転軸
-            </span>
-          )}
-          {part.secondaryConstraints.length > 0 && (
-            <span className="ml-auto text-[10px] px-1 rounded bg-violet-500/20 text-violet-300 shrink-0">
-              +{part.secondaryConstraints.length}
-            </span>
-          )}
-        </button>
-        {children.map((child) => renderTreeNode(child, depth + 1))}
-      </div>
-    );
-  }
-
-  const rootParts = childrenMap.get(null) ?? [];
-
   return (
     <aside className="w-72 border-r border-slate-800 bg-slate-900/90 flex flex-col shrink-0 overflow-hidden select-none">
       {/* Studio-style Visual Parts Palette */}
@@ -210,13 +159,13 @@ export function LeftSidebar() {
         {/* Authentic Color Code Swatches */}
         <div className="mb-2 shrink-0">
           <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-            <span>カラー</span>
-            <span className="font-mono text-slate-200">
+            <span>カラー (実在色: {availableColors.length}色)</span>
+            <span className="font-mono text-slate-200 truncate max-w-[130px]">
               {activeColorInfo ? `${activeColorInfo.code} (${activeColorInfo.name})` : activeColor}
             </span>
           </div>
           <div className="grid grid-cols-8 gap-1">
-            {PART_COLORS.map((c) => (
+            {availableColors.map((c) => (
               <button
                 key={c.code}
                 type="button"
@@ -261,6 +210,12 @@ export function LeftSidebar() {
             <div className="grid grid-cols-2 gap-1.5">
               {filteredParts.map((item) => {
                 const active = toolMode === 'place' && activePartTypeId === item.id;
+                const itemColors = getAvailableColorsForPart(item);
+                const thumbColor = itemColors.some(
+                  (c) => c.hex.toUpperCase() === activeColor.toUpperCase(),
+                )
+                  ? activeColor
+                  : getDefaultColorHexForPart(item);
                 return (
                   <div
                     key={item.id}
@@ -280,7 +235,7 @@ export function LeftSidebar() {
                         : 'bg-slate-950/70 border-slate-800 hover:border-slate-600 hover:bg-slate-800/70 text-slate-300'
                     }`}
                   >
-                    <PartThumbnail partTypeId={item.id} color={activeColor} />
+                    <PartThumbnail partTypeId={item.id} color={thumbColor} />
                     <span className="text-[11px] font-medium text-center leading-tight mt-0.5 truncate w-full">
                       {item.name}
                     </span>
@@ -292,8 +247,8 @@ export function LeftSidebar() {
         </div>
       </div>
 
-      {/* Fusion-style Browser (Components & Joints) */}
-      <div className="p-2.5 h-56 flex flex-col overflow-hidden bg-slate-950/50 shrink-0">
+      {/* Hierarchical Assembly Graph & Joints Browser */}
+      <div className="p-2.5 h-64 flex flex-col overflow-hidden bg-slate-950/50 shrink-0">
         <div className="grid grid-cols-2 gap-1 mb-2 bg-slate-900 p-0.5 rounded-md border border-slate-800 shrink-0">
           <button
             type="button"
@@ -304,8 +259,8 @@ export function LeftSidebar() {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Layers className="w-3 h-3 text-emerald-400" />
-            <span>パーツ ({allParts.length})</span>
+            <Network className="w-3 h-3 text-emerald-400" />
+            <span>グラフ ({allParts.length})</span>
           </button>
           <button
             type="button"
@@ -321,19 +276,17 @@ export function LeftSidebar() {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-0.5 pr-1">
+        <div className="flex-1 min-h-0">
           {browserTab === 'components' ? (
-            rootParts.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center">パーツがありません</p>
-            ) : (
-              rootParts.map((root) => renderTreeNode(root, 0))
-            )
-          ) : jointItems.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4 text-center">
-              ジョイントがありません
-            </p>
+            <AssemblyGraphView />
           ) : (
-            jointItems.map((j) => (
+            <div className="h-full overflow-y-auto space-y-0.5 pr-1">
+              {jointItems.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  ジョイントがありません
+                </p>
+              ) : (
+                jointItems.map((j) => (
               <div
                 key={j.key}
                 onClick={() => selectPart(j.instanceId)}
@@ -407,6 +360,8 @@ export function LeftSidebar() {
                 </div>
               </div>
             ))
+              )}
+            </div>
           )}
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { STUD_PITCH } from './catalog/partsCatalog';
+import { snapSlideOffsetMm } from './engine/kinematicsSolver';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LeftSidebar } from './components/LeftSidebar';
 import { MotionTimeline } from './components/MotionTimeline';
@@ -42,6 +43,12 @@ export function App() {
         return;
       }
 
+      if ((e.metaKey || e.ctrlKey) && key === 'a') {
+        e.preventDefault();
+        state.setSelectedParts(Object.keys(state.parts));
+        return;
+      }
+
       if (e.key === ' ') {
         e.preventDefault();
         state.togglePlay();
@@ -51,6 +58,8 @@ export function App() {
       if (e.key === 'Escape') {
         if (state.dragTarget) {
           state.cancelKinematicDrag();
+        } else if (state.groupDrag) {
+          state.cancelGroupDrag();
         } else if (state.contextMenu) {
           state.closeContextMenu();
         } else if (state.movingInstanceId) {
@@ -59,13 +68,21 @@ export function App() {
           state.cancelJoint();
         } else {
           state.setToolMode('select');
+          state.selectPart(null);
         }
         return;
       }
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedInstanceId) {
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        (state.selectedInstanceIds.length > 0 || state.selectedInstanceId)
+      ) {
         e.preventDefault();
-        state.deletePart(state.selectedInstanceId);
+        if (state.selectedInstanceIds.length > 1) {
+          state.deleteSelectedParts();
+        } else if (state.selectedInstanceId) {
+          state.deletePart(state.selectedInstanceId);
+        }
         return;
       }
 
@@ -138,15 +155,26 @@ export function App() {
 
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        const deltaMm = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 4 : STUD_PITCH);
+        const dir = e.key === 'ArrowUp' ? 1 : -1;
+        const stepMm = e.altKey ? 0.5 : e.shiftKey ? 4 : STUD_PITCH;
+        const fine = e.altKey;
+        const notch: 4 | 8 = e.shiftKey ? 4 : 8;
         if (isGhostActive) {
-          state.slidePlacement(deltaMm);
+          const targetSlide = snapSlideOffsetMm(state.placeSlideOffset + dir * stepMm, {
+            stepMm: notch,
+            fine,
+          });
+          state.slidePlacement(targetSlide - state.placeSlideOffset);
         } else if (state.selectedInstanceId) {
           const sel = state.parts[state.selectedInstanceId];
           if (sel?.parentConnection) {
+            const targetSlide = snapSlideOffsetMm(
+              sel.parentConnection.slideOffset + dir * stepMm,
+              { stepMm: notch, fine },
+            );
             state.updateParentConnection(
               sel.instanceId,
-              { slideOffset: sel.parentConnection.slideOffset + deltaMm },
+              { slideOffset: targetSlide },
               true,
             );
           }

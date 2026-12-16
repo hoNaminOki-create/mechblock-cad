@@ -98,7 +98,7 @@ function StudioFloor() {
   ];
   return (
     <group>
-      {/* Infinite-feel matte studio stage floor */}
+      {/* Infinite-feel semi-transparent studio stage floor */}
       <mesh
         position={[0, -24.12, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -106,10 +106,18 @@ function StudioFloor() {
         raycast={() => null}
       >
         <planeGeometry args={[1800, 1800]} />
-        <meshStandardMaterial color="#131d2e" roughness={0.92} metalness={0.05} />
+        <meshStandardMaterial
+          color="#131d2e"
+          roughness={0.92}
+          metalness={0.05}
+          transparent
+          opacity={0.34}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
       </mesh>
 
-      {/* BrickLink Studio-style build mat */}
+      {/* BrickLink Studio-style semi-transparent build mat */}
       <mesh
         position={[0, -24.06, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -117,12 +125,184 @@ function StudioFloor() {
         raycast={() => null}
       >
         <planeGeometry args={[320, 320]} />
-        <meshStandardMaterial color="#1b283f" roughness={0.84} metalness={0.08} />
+        <meshStandardMaterial
+          color="#1b283f"
+          roughness={0.84}
+          metalness={0.08}
+          transparent
+          opacity={0.46}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
       </mesh>
 
-      <Line points={borderPoints} color="#334155" lineWidth={1.2} />
+      <Line points={borderPoints} color="#334155" lineWidth={1.2} transparent opacity={0.55} />
     </group>
   );
+}
+
+interface MarqueeRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+function MarqueeSelectionController({
+  partsGroupRef,
+  onMarqueeChange,
+  justFinishedMarqueeRef,
+}: {
+  partsGroupRef: React.RefObject<THREE.Group | null>;
+  onMarqueeChange: (rect: MarqueeRect | null) => void;
+  justFinishedMarqueeRef: React.MutableRefObject<boolean>;
+}) {
+  const { camera, gl } = useThree();
+
+  useEffect(() => {
+    const dom = gl.domElement;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const box = new THREE.Box3();
+    const corner = new THREE.Vector3();
+
+    const handlePointerDown = (downEv: PointerEvent) => {
+      if (downEv.button !== 0) return;
+      const store = useCadStore.getState();
+      if (
+        store.toolMode !== 'select' ||
+        store.movingInstanceId !== null ||
+        store.groupDrag !== null ||
+        store.dragTarget !== null
+      ) {
+        return;
+      }
+
+      const canvasRect = dom.getBoundingClientRect();
+      ndc.set(
+        ((downEv.clientX - canvasRect.left) / Math.max(1, canvasRect.width)) * 2 - 1,
+        -((downEv.clientY - canvasRect.top) / Math.max(1, canvasRect.height)) * 2 + 1,
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const children = partsGroupRef.current?.children ?? [];
+      if (raycaster.intersectObjects(children, true).length > 0) {
+        return;
+      }
+
+      const startX = downEv.clientX;
+      const startY = downEv.clientY;
+      let isMarquee = false;
+
+      const buildScreenRect = (curX: number, curY: number): MarqueeRect => {
+        const r = dom.getBoundingClientRect();
+        const x1 = Math.max(0, Math.min(r.width, startX - r.left));
+        const y1 = Math.max(0, Math.min(r.height, startY - r.top));
+        const x2 = Math.max(0, Math.min(r.width, curX - r.left));
+        const y2 = Math.max(0, Math.min(r.height, curY - r.top));
+        return {
+          left: Math.min(x1, x2),
+          top: Math.min(y1, y2),
+          width: Math.abs(x2 - x1),
+          height: Math.abs(y2 - y1),
+        };
+      };
+
+      const onMove = (moveEv: PointerEvent) => {
+        if (!isMarquee) {
+          if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) < 6) return;
+          isMarquee = true;
+        }
+        onMarqueeChange(buildScreenRect(moveEv.clientX, moveEv.clientY));
+      };
+
+      const onUp = (upEv: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        if (!isMarquee) {
+          onMarqueeChange(null);
+          return;
+        }
+
+        const finalRect = buildScreenRect(upEv.clientX, upEv.clientY);
+        onMarqueeChange(null);
+        justFinishedMarqueeRef.current = true;
+        window.setTimeout(() => {
+          justFinishedMarqueeRef.current = false;
+        }, 120);
+
+        const r = dom.getBoundingClientRect();
+        const minX = finalRect.left;
+        const maxX = finalRect.left + finalRect.width;
+        const minY = finalRect.top;
+        const maxY = finalRect.top + finalRect.height;
+        const matched: string[] = [];
+
+        if (partsGroupRef.current) {
+          partsGroupRef.current.updateMatrixWorld(true);
+          for (const child of partsGroupRef.current.children) {
+            const instanceId = child.userData?.instanceId as string | undefined;
+            if (!instanceId) continue;
+
+            box.setFromObject(child);
+            if (box.isEmpty()) continue;
+
+            let pMinX = Infinity;
+            let pMaxX = -Infinity;
+            let pMinY = Infinity;
+            let pMaxY = -Infinity;
+            let hasInFront = false;
+
+            const xs = [box.min.x, box.max.x, (box.min.x + box.max.x) * 0.5];
+            const ys = [box.min.y, box.max.y, (box.min.y + box.max.y) * 0.5];
+            const zs = [box.min.z, box.max.z, (box.min.z + box.max.z) * 0.5];
+
+            for (const bx of xs) {
+              for (const by of ys) {
+                for (const bz of zs) {
+                  corner.set(bx, by, bz).project(camera);
+                  if (corner.z <= 1) hasInFront = true;
+                  const sx = ((corner.x + 1) * 0.5) * r.width;
+                  const sy = ((-corner.y + 1) * 0.5) * r.height;
+                  if (sx < pMinX) pMinX = sx;
+                  if (sx > pMaxX) pMaxX = sx;
+                  if (sy < pMinY) pMinY = sy;
+                  if (sy > pMaxY) pMaxY = sy;
+                }
+              }
+            }
+
+            if (
+              hasInFront &&
+              pMaxX >= minX &&
+              pMinX <= maxX &&
+              pMaxY >= minY &&
+              pMinY <= maxY
+            ) {
+              matched.push(instanceId);
+            }
+          }
+        }
+
+        const current = useCadStore.getState();
+        if (upEv.shiftKey) {
+          const merged = Array.from(new Set([...current.selectedInstanceIds, ...matched]));
+          current.setSelectedParts(merged);
+        } else {
+          current.setSelectedParts(matched);
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    dom.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      dom.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [camera, gl, partsGroupRef, onMarqueeChange, justFinishedMarqueeRef]);
+
+  return null;
 }
 
 function RootGizmo({
@@ -182,6 +362,9 @@ function RootGizmo({
 
 export function CadViewport() {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const partsGroupRef = useRef<THREE.Group | null>(null);
+  const justFinishedMarqueeRef = useRef(false);
+  const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
 
   const parts = useCadStore((s) => s.parts);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
@@ -433,11 +616,24 @@ export function CadViewport() {
         </div>
       )}
 
+      {marqueeRect && (
+        <div
+          className="pointer-events-none absolute z-30 border-2 border-dashed border-sky-400 bg-sky-400/15 rounded-xs"
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+          }}
+        />
+      )}
+
       <Canvas
         shadows
         camera={{ position: [55, 45, 125], fov: 38, near: 0.5, far: 4000 }}
         onPointerMissed={() => {
           closeContextMenu();
+          if (justFinishedMarqueeRef.current) return;
           if (toolMode === 'select' && !movingInstanceId) {
             selectPart(null);
           }
@@ -480,8 +676,13 @@ export function CadViewport() {
 
         <CameraPresetController controlsRef={controlsRef} />
         <MotionRunner onJointAnimTick={setJointAnimTime} />
+        <MarqueeSelectionController
+          partsGroupRef={partsGroupRef}
+          onMarqueeChange={setMarqueeRect}
+          justFinishedMarqueeRef={justFinishedMarqueeRef}
+        />
 
-        <group>
+        <group ref={partsGroupRef}>
           {Object.values(activeParts).map((part) => {
             const solved = solvedScene[part.instanceId];
             if (!solved) return null;
