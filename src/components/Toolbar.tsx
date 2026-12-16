@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import {
   Box,
   Copy,
+  Crosshair,
   Download,
   FilePlus2,
   GitCommitHorizontal,
@@ -34,10 +35,12 @@ export function Toolbar() {
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
   const showEdges = useCadStore((s) => s.showEdges);
+  const showJointOrigins = useCadStore((s) => s.showJointOrigins);
 
   const setToolMode = useCadStore((s) => s.setToolMode);
   const toggleInterference = useCadStore((s) => s.toggleInterference);
   const toggleShowEdges = useCadStore((s) => s.toggleShowEdges);
+  const toggleShowJointOrigins = useCadStore((s) => s.toggleShowJointOrigins);
   const setCameraPreset = useCadStore((s) => s.setCameraPreset);
   const undo = useCadStore((s) => s.undo);
   const redo = useCadStore((s) => s.redo);
@@ -176,6 +179,20 @@ export function Toolbar() {
           }`}
         >
           輪郭線
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleShowJointOrigins}
+          title="デバッグ用 JointOrigin 位置・Z軸挿入方向矢印の表示切替"
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
+            showJointOrigins
+              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/30'
+              : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
+          }`}
+        >
+          <Crosshair className="w-3.5 h-3.5" />
+          <span>原点軸</span>
         </button>
       </div>
 

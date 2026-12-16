@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PARTS_CATALOG, STUD_PITCH } from '../catalog/partsCatalog';
+import { computeConnectorSnapDelta } from '../engine/groupTransform';
+import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
 import {
   findCollisionFreeConnectorOffset,
   findCollisionFreeRootPosition,
@@ -9,7 +11,7 @@ import {
 import { areConnectorsCompatible } from '../solver/mateSolver';
 import { solveSceneGraph } from '../solver/sceneGraph';
 import {
-  collectSubtreeIds,
+  getMovingGroupIdsForMoveTool,
   pickCompatibleConnector,
   useCadStore,
 } from '../store/useCadStore';
@@ -48,6 +50,18 @@ const tmpHit = new THREE.Vector3();
 const tmpAxis = new THREE.Vector3();
 const tmpNdc = new THREE.Vector2();
 const zAxis = new THREE.Vector3(0, 0, 1);
+const tmpMat = new THREE.Matrix4();
+const tmpPos = new THREE.Vector3();
+const tmpQuat = new THREE.Quaternion();
+const tmpScale = new THREE.Vector3();
+
+function applyMatrixToGroup(group: THREE.Group, mat: THREE.Matrix4): void {
+  mat.decompose(tmpPos, tmpQuat, tmpScale);
+  tmpQuat.normalize();
+  group.position.copy(tmpPos);
+  group.quaternion.copy(tmpQuat);
+  group.visible = true;
+}
 
 export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
   const { gl, camera, raycaster, pointer } = useThree();
@@ -77,6 +91,8 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
 
   const ghostGroupRef = useRef<THREE.Group>(null);
   const ghostMatRef = useRef<THREE.MeshLambertMaterial>(null);
+  const memberGroupRefs = useRef<Record<string, THREE.Group | null>>({});
+  const memberMatRefs = useRef<Record<string, THREE.MeshLambertMaterial | null>>({});
   const snapRingRef = useRef<THREE.Mesh>(null);
   const snapTargetRef = useRef<SnapTarget | null>(null);
   const pointerDownPos = useRef<{ x: number; y: number; button: number } | null>(null);
@@ -98,8 +114,37 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
 
   const excludedIds = useMemo(() => {
     if (!movingInstanceId) return new Set<string>();
-    return collectSubtreeIds(parts, movingInstanceId);
-  }, [movingInstanceId, parts]);
+    return getMovingGroupIdsForMoveTool(parts, movingInstanceId, solvedScene).movingGroupIds;
+  }, [movingInstanceId, parts, solvedScene]);
+
+  const movingGroupMembers = useMemo(() => {
+    if (!movingInstanceId) return [];
+    const list: {
+      instanceId: string;
+      color: string;
+      geometry: THREE.BufferGeometry;
+    }[] = [];
+    for (const id of excludedIds) {
+      const p = parts[id];
+      if (!p) continue;
+      list.push({
+        instanceId: id,
+        color: p.color,
+        geometry: getPartGeometry(p.partTypeId),
+      });
+    }
+    return list;
+  }, [movingInstanceId, excludedIds, parts]);
+
+  const initialWorldMatrices = useMemo(() => {
+    const map = new Map<string, THREE.Matrix4>();
+    if (!movingInstanceId) return map;
+    for (const id of excludedIds) {
+      const m = solvedScene[id]?.worldMatrix;
+      if (m) map.set(id, m.clone());
+    }
+    return map;
+  }, [movingInstanceId, excludedIds, solvedScene]);
 
   const nonExcludedParts = useMemo(() => {
     if (excludedIds.size === 0) return parts;
@@ -117,14 +162,28 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
   }, [nonExcludedParts, ghostPartTypeId, interferenceEnabled, placeAngleOffset, placeSlideOffset, placeFlipped]);
 
   useFrame(() => {
-    if (!isActive || !ghostGroupRef.current) return;
+    if (!isActive) return;
+
+    const hideAllGhosts = () => {
+      if (ghostGroupRef.current) ghostGroupRef.current.visible = false;
+      for (const g of Object.values(memberGroupRefs.current)) {
+        if (g) g.visible = false;
+      }
+    };
+
+    const setAllEmissive = (hex: string) => {
+      if (ghostMatRef.current) ghostMatRef.current.emissive.set(hex);
+      for (const m of Object.values(memberMatRefs.current)) {
+        if (m) m.emissive.set(hex);
+      }
+    };
 
     const ghostDef = PARTS_CATALOG[ghostPartTypeId];
     if (!ghostDef) return;
 
     const cursor = cursorNdcRef.current;
     if (cursor.hasMoved && !cursor.inside) {
-      ghostGroupRef.current.visible = false;
+      hideAllGhosts();
       if (snapRingRef.current) snapRingRef.current.visible = false;
       snapTargetRef.current = null;
       return;
@@ -244,13 +303,46 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         if (solvedGhost) {
           const wp = solvedGhost.worldTransform.position;
           const wq = solvedGhost.worldTransform.quaternion;
-          ghostGroupRef.current.visible = true;
-          ghostGroupRef.current.position.set(wp[0], wp[1], wp[2]);
-          ghostGroupRef.current.quaternion.set(wq[0], wq[1], wq[2], wq[3]);
 
-          if (ghostMatRef.current) {
-            ghostMatRef.current.emissive.set(resolved.hasCollision ? '#ef4444' : '#38bdf8');
+          if (movingInstanceId) {
+            const parentConnWorld =
+              solvedScene[bestConnector.parentInstanceId]?.connectors[
+                bestConnector.parentConnectorId
+              ]?.worldMatrix;
+            const myConnDef = ghostDef.connectors.find(
+              (c) => c.id === bestConnector.myConnectorId,
+            );
+            const movingInitMat = initialWorldMatrices.get(movingInstanceId);
+            if (parentConnWorld && myConnDef && movingInitMat) {
+              const myConnInitMat = new THREE.Matrix4().multiplyMatrices(
+                movingInitMat,
+                buildJointOriginMatrix(myConnDef),
+              );
+              const deltaMatrix = computeConnectorSnapDelta(
+                parentConnWorld,
+                myConnInitMat,
+                placeAngleOffset,
+                {
+                  slideOffsetMm: resolved.slideOffset,
+                  flipZ: Boolean(resolved.flipped),
+                  order: 'rollThenFlip',
+                },
+              );
+              for (const m of movingGroupMembers) {
+                const grp = memberGroupRefs.current[m.instanceId];
+                const initMat = initialWorldMatrices.get(m.instanceId);
+                if (!grp || !initMat) continue;
+                tmpMat.multiplyMatrices(deltaMatrix, initMat);
+                applyMatrixToGroup(grp, tmpMat);
+              }
+            }
+          } else if (ghostGroupRef.current) {
+            ghostGroupRef.current.visible = true;
+            ghostGroupRef.current.position.set(wp[0], wp[1], wp[2]);
+            ghostGroupRef.current.quaternion.set(wq[0], wq[1], wq[2], wq[3]);
           }
+
+          setAllEmissive(resolved.hasCollision ? '#ef4444' : '#38bdf8');
 
           if (snapRingRef.current) {
             snapRingRef.current.visible = true;
@@ -307,13 +399,30 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         rootPosCacheRef.current = { key: cacheKey, result: resolvedRoot };
       }
 
-      ghostGroupRef.current.visible = true;
-      ghostGroupRef.current.position.set(...resolvedRoot.position);
-      ghostGroupRef.current.quaternion.set(0, 0, qz, qw);
-
-      if (ghostMatRef.current) {
-        ghostMatRef.current.emissive.set(resolvedRoot.hasCollision ? '#ef4444' : '#38bdf8');
+      if (movingInstanceId) {
+        const targetMovingMat = new THREE.Matrix4().compose(
+          new THREE.Vector3(...resolvedRoot.position),
+          new THREE.Quaternion(0, 0, qz, qw).normalize(),
+          new THREE.Vector3(1, 1, 1),
+        );
+        const movingInitMat = initialWorldMatrices.get(movingInstanceId);
+        if (movingInitMat) {
+          const deltaMatrix = targetMovingMat.multiply(movingInitMat.clone().invert());
+          for (const m of movingGroupMembers) {
+            const grp = memberGroupRefs.current[m.instanceId];
+            const initMat = initialWorldMatrices.get(m.instanceId);
+            if (!grp || !initMat) continue;
+            tmpMat.multiplyMatrices(deltaMatrix, initMat);
+            applyMatrixToGroup(grp, tmpMat);
+          }
+        }
+      } else if (ghostGroupRef.current) {
+        ghostGroupRef.current.visible = true;
+        ghostGroupRef.current.position.set(...resolvedRoot.position);
+        ghostGroupRef.current.quaternion.set(0, 0, qz, qw);
       }
+
+      setAllEmissive(resolvedRoot.hasCollision ? '#ef4444' : '#38bdf8');
 
       snapTargetRef.current = {
         kind: 'free',
@@ -322,7 +431,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         worldQuat: [0, 0, qz, qw],
       };
     } else {
-      ghostGroupRef.current.visible = false;
+      hideAllGhosts();
       snapTargetRef.current = null;
     }
   });
@@ -453,19 +562,45 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
 
   return (
     <>
-      <group ref={ghostGroupRef} visible={false}>
-        <mesh geometry={geometry}>
-          <meshLambertMaterial
-            ref={ghostMatRef}
-            color={ghostColor}
-            transparent
-            opacity={0.55}
-            depthWrite={false}
-            emissive="#38bdf8"
-            emissiveIntensity={0.3}
-          />
-        </mesh>
-      </group>
+      {movingInstanceId && movingGroupMembers.length > 0 ? (
+        movingGroupMembers.map((member) => (
+          <group
+            key={`ghost_${member.instanceId}`}
+            ref={(el) => {
+              memberGroupRefs.current[member.instanceId] = el;
+            }}
+            visible={false}
+          >
+            <mesh geometry={member.geometry}>
+              <meshLambertMaterial
+                ref={(el) => {
+                  memberMatRefs.current[member.instanceId] = el;
+                }}
+                color={member.color}
+                transparent
+                opacity={0.55}
+                depthWrite={false}
+                emissive="#38bdf8"
+                emissiveIntensity={0.3}
+              />
+            </mesh>
+          </group>
+        ))
+      ) : (
+        <group ref={ghostGroupRef} visible={false}>
+          <mesh geometry={geometry}>
+            <meshLambertMaterial
+              ref={ghostMatRef}
+              color={ghostColor}
+              transparent
+              opacity={0.55}
+              depthWrite={false}
+              emissive="#38bdf8"
+              emissiveIntensity={0.3}
+            />
+          </mesh>
+        </group>
+      )}
 
       <mesh ref={snapRingRef} visible={false}>
         <torusGeometry args={[3.4, 0.45, 12, 32]} />

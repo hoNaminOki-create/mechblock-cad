@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
+  Anchor,
   Copy,
   GitCommitHorizontal,
   Move,
@@ -21,6 +22,7 @@ export function PartContextMenu() {
   const editExistingJoint = useCadStore((s) => s.editExistingJoint);
   const detachJoint = useCadStore((s) => s.detachJoint);
   const updatePartDriver = useCadStore((s) => s.updatePartDriver);
+  const togglePartGrounded = useCadStore((s) => s.togglePartGrounded);
   const startMovingPart = useCadStore((s) => s.startMovingPart);
   const duplicateSelectedPart = useCadStore((s) => s.duplicateSelectedPart);
   const deletePart = useCadStore((s) => s.deletePart);
@@ -103,6 +105,24 @@ export function PartContextMenu() {
             <span>ジョイントを解除 (ルート化)</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => togglePartGrounded(part.instanceId)}
+          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-amber-500/15 hover:text-amber-200 text-left cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <Anchor className="w-3.5 h-3.5 text-amber-400" />
+            <span>{part.grounded ? '空間固定を解除' : '空間固定 (Ground)'}</span>
+          </span>
+          <span
+            className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+              part.grounded ? 'bg-amber-500/25 text-amber-300' : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            {part.grounded ? 'FIXED' : 'FREE'}
+          </span>
+        </button>
 
         {canDrive && (
           <button

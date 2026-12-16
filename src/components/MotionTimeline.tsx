@@ -8,7 +8,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
-import { computeDriverDeltaRad, solveMotionFrame } from '../solver/motionSolver';
+import { computeDriverDeltaRad } from '../engine/kinematicsSolver';
 import { useCadStore } from '../store/useCadStore';
 
 export function MotionTimeline() {
@@ -16,6 +16,7 @@ export function MotionTimeline() {
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
   const isPlaying = useCadStore((s) => s.isPlaying);
   const motionTimeSec = useCadStore((s) => s.motionTimeSec);
+  const computedAssembly = useCadStore((s) => s.computedAssembly);
 
   const togglePlay = useCadStore((s) => s.togglePlay);
   const setMotionTimeSec = useCadStore((s) => s.setMotionTimeSec);
@@ -32,10 +33,7 @@ export function MotionTimeline() {
     return Object.values(parts).find((p) => p.driver?.enabled);
   }, [parts, selectedInstanceId]);
 
-  const frame = useMemo(
-    () => solveMotionFrame(parts, PARTS_CATALOG, motionTimeSec),
-    [parts, motionTimeSec],
-  );
+  const frameWarnings = computedAssembly.warnings;
 
   const primaryDriver = primaryDriverEntry?.driver;
   const driverRpm = primaryDriver && primaryDriver.rpm > 0 ? primaryDriver.rpm : 30;
@@ -194,9 +192,9 @@ export function MotionTimeline() {
         </span>
       )}
 
-      {frame.warnings.length > 0 && (
+      {frameWarnings.length > 0 && (
         <span className="text-[11px] px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 truncate max-w-44">
-          {frame.warnings[0]}
+          {frameWarnings[0]}
         </span>
       )}
     </section>

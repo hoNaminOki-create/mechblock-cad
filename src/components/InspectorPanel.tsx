@@ -1,4 +1,5 @@
 import {
+  Anchor,
   Copy,
   FlipHorizontal2,
   GitCommitHorizontal,
@@ -8,7 +9,7 @@ import {
   Sliders,
   Trash2,
 } from 'lucide-react';
-import { quat } from 'gl-matrix';
+import * as THREE from 'three';
 import {
   COLOR_BY_HEX,
   PART_COLORS,
@@ -40,6 +41,7 @@ export function InspectorPanel() {
   const updateParentConnection = useCadStore((s) => s.updateParentConnection);
   const updateRootTransform = useCadStore((s) => s.updateRootTransform);
   const toggleTransformGizmo = useCadStore((s) => s.toggleTransformGizmo);
+  const togglePartGrounded = useCadStore((s) => s.togglePartGrounded);
   const updatePartDriver = useCadStore((s) => s.updatePartDriver);
   const updatePartColor = useCadStore((s) => s.updatePartColor);
   const flipMateSolution = useCadStore((s) => s.flipMateSolution);
@@ -136,6 +138,29 @@ export function InspectorPanel() {
           <span>複製</span>
         </button>
       </div>
+
+      {/* Grounded (Spatial Anchor) Toggle */}
+      <button
+        type="button"
+        onClick={() => togglePartGrounded(selected.instanceId)}
+        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+          selected.grounded
+            ? 'bg-amber-500/20 text-amber-200 border-amber-500/50 hover:bg-amber-500/30'
+            : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800'
+        }`}
+      >
+        <span className="flex items-center gap-1.5">
+          <Anchor className="w-3.5 h-3.5 text-amber-400" />
+          <span>空間固定 (Grounded)</span>
+        </span>
+        <span
+          className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+            selected.grounded ? 'bg-amber-500/30 text-amber-100' : 'bg-slate-800 text-slate-400'
+          }`}
+        >
+          {selected.grounded ? 'FIXED' : 'FREE'}
+        </span>
+      </button>
 
       {/* Authentic Color Swatches */}
       <div>
@@ -241,14 +266,15 @@ export function InspectorPanel() {
                   type="button"
                   onClick={() => {
                     const curQ = selected.rootTransform?.quaternion ?? [0, 0, 0, 1];
-                    const q = quat.fromValues(curQ[0], curQ[1], curQ[2], curQ[3]);
-                    if (ax === 'X') quat.rotateX(q, q, Math.PI / 2);
-                    else if (ax === 'Y') quat.rotateY(q, q, Math.PI / 2);
-                    else quat.rotateZ(q, q, Math.PI / 2);
-                    quat.normalize(q, q);
+                    const q = new THREE.Quaternion(curQ[0], curQ[1], curQ[2], curQ[3]);
+                    const delta = new THREE.Quaternion();
+                    if (ax === 'X') delta.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+                    else if (ax === 'Y') delta.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+                    else delta.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+                    q.multiply(delta).normalize();
                     updateRootTransform(
                       selected.instanceId,
-                      { quaternion: [q[0], q[1], q[2], q[3]] },
+                      { quaternion: [q.x, q.y, q.z, q.w] },
                       true,
                     );
                   }}

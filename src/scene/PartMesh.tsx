@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
-import type { ThreeEvent } from '@react-three/fiber';
+import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
 import { areConnectorsCompatible } from '../solver/mateSolver';
-import { useCadStore } from '../store/useCadStore';
+import {
+  getMovingGroupIdsForMoveTool,
+  useCadStore,
+} from '../store/useCadStore';
 import type { ConnectorDef, PlacedPart, SolvedPart } from '../types/cad';
 import { getPartGeometry } from './partGeometries';
 
@@ -16,6 +20,24 @@ interface PartMeshProps {
 
 const zAxis = new THREE.Vector3(0, 0, 1);
 
+const ORIGIN_SPHERE_GEOM = new THREE.SphereGeometry(0.85, 10, 10);
+const Z_SHAFT_GEOM = new THREE.CylinderGeometry(0.32, 0.32, 6.0, 8);
+Z_SHAFT_GEOM.rotateX(Math.PI / 2);
+Z_SHAFT_GEOM.translate(0, 0, 3.0);
+const Z_CONE_GEOM = new THREE.ConeGeometry(0.95, 2.4, 10);
+Z_CONE_GEOM.rotateX(Math.PI / 2);
+Z_CONE_GEOM.translate(0, 0, 7.2);
+const X_TICK_GEOM = new THREE.CylinderGeometry(0.16, 0.16, 3.0, 6);
+X_TICK_GEOM.rotateZ(-Math.PI / 2);
+X_TICK_GEOM.translate(1.5, 0, 0);
+const Y_TICK_GEOM = new THREE.CylinderGeometry(0.16, 0.16, 3.0, 6);
+Y_TICK_GEOM.translate(0, 1.5, 0);
+
+const ORIGIN_MAT = new THREE.MeshBasicMaterial({ color: '#facc15', depthTest: false });
+const Z_ARROW_MAT = new THREE.MeshBasicMaterial({ color: '#38bdf8', depthTest: false });
+const X_TICK_MAT = new THREE.MeshBasicMaterial({ color: '#ef4444', depthTest: false });
+const Y_TICK_MAT = new THREE.MeshBasicMaterial({ color: '#22c55e', depthTest: false });
+
 function computeConnectorOrientation(
   dir: [number, number, number],
 ): [number, number, number, number] {
@@ -24,20 +46,46 @@ function computeConnectorOrientation(
   return [q.x, q.y, q.z, q.w];
 }
 
+function getConnectorOriginPose(conn: ConnectorDef): {
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+} {
+  const mat = buildJointOriginMatrix(conn);
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  mat.decompose(pos, quat, scale);
+  quat.normalize();
+  return {
+    position: [pos.x, pos.y, pos.z],
+    quaternion: [quat.x, quat.y, quat.z, quat.w],
+  };
+}
+
 export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
+  const { camera, gl, raycaster } = useThree();
   const [hoveredPart, setHoveredPart] = useState(false);
   const [hoveredConnectorId, setHoveredConnectorId] = useState<string | null>(null);
 
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
+  const parts = useCadStore((s) => s.parts);
+  const computedAssembly = useCadStore((s) => s.computedAssembly);
   const toolMode = useCadStore((s) => s.toolMode);
   const activePartTypeId = useCadStore((s) => s.activePartTypeId);
   const mateFirstSelection = useCadStore((s) => s.mateFirstSelection);
   const jointDraft = useCadStore((s) => s.jointDraft);
   const showEdges = useCadStore((s) => s.showEdges);
+  const showJointOrigins = useCadStore((s) => s.showJointOrigins);
 
   const selectPart = useCadStore((s) => s.selectPart);
   const startMovingPart = useCadStore((s) => s.startMovingPart);
+  const startKinematicDrag = useCadStore((s) => s.startKinematicDrag);
+  const updateKinematicDragTarget = useCadStore((s) => s.updateKinematicDragTarget);
+  const endKinematicDrag = useCadStore((s) => s.endKinematicDrag);
+  const startGroupDrag = useCadStore((s) => s.startGroupDrag);
+  const updateGroupDrag = useCadStore((s) => s.updateGroupDrag);
+  const endGroupDrag = useCadStore((s) => s.endGroupDrag);
   const openContextMenu = useCadStore((s) => s.openContextMenu);
   const closeContextMenu = useCadStore((s) => s.closeContextMenu);
   const attachPartToConnector = useCadStore((s) => s.attachPartToConnector);
@@ -48,7 +96,16 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const activeDef = PARTS_CATALOG[activePartTypeId];
   const geometry = useMemo(() => getPartGeometry(part.partTypeId), [part.partTypeId]);
   const isSelected = selectedInstanceId === part.instanceId;
-  const isBeingMoved = movingInstanceId === part.instanceId;
+  const isBeingMoved = useMemo(() => {
+    if (!movingInstanceId) return false;
+    if (movingInstanceId === part.instanceId) return true;
+    const { movingGroupIds } = getMovingGroupIdsForMoveTool(
+      parts,
+      movingInstanceId,
+      computedAssembly.solvedScene,
+    );
+    return movingGroupIds.has(part.instanceId);
+  }, [movingInstanceId, part.instanceId, parts, computedAssembly.solvedScene]);
 
   const visibleConnectors = useMemo(() => {
     if (!def || isBeingMoved) return [];
@@ -62,6 +119,8 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
         (c) =>
           c.type === 'PIN_HOLE' ||
           c.type === 'AXLE_HOLE' ||
+          c.type === 'PIN' ||
+          c.type === 'AXLE' ||
           c.type === 'SLIDER_CARRIAGE',
       );
     }
@@ -86,6 +145,16 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
 
       const startX = e.clientX;
       const startY = e.clientY;
+      const hitWorld = e.point.clone();
+      const invWorld = solved.worldMatrix.clone().invert();
+      const localGrab = hitWorld.clone().applyMatrix4(invWorld);
+
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+      const dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, hitWorld);
+      const ndc = new THREE.Vector2();
+      const hitPoint = new THREE.Vector3();
+      let dragKind: 'none' | 'kinematic' | 'group' = 'none';
 
       const cleanup = () => {
         window.removeEventListener('pointermove', onMove);
@@ -93,14 +162,55 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
       };
 
       const onMove = (ev: PointerEvent) => {
-        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
-          cleanup();
-          startMovingPart(part.instanceId, 'drag');
+        if (dragKind === 'none') {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
+          if (part.grounded) {
+            cleanup();
+            startKinematicDrag(
+              part.instanceId,
+              [localGrab.x, localGrab.y, localGrab.z],
+              [hitWorld.x, hitWorld.y, hitWorld.z],
+            );
+            return;
+          }
+          if (startGroupDrag(part.instanceId)) {
+            dragKind = 'group';
+          } else {
+            dragKind = 'kinematic';
+            startKinematicDrag(
+              part.instanceId,
+              [localGrab.x, localGrab.y, localGrab.z],
+              [hitWorld.x, hitWorld.y, hitWorld.z],
+            );
+          }
+        }
+
+        const rect = gl.domElement.getBoundingClientRect();
+        ndc.set(
+          ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+          -((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+        );
+        raycaster.setFromCamera(ndc, camera);
+        if (raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
+          if (dragKind === 'group') {
+            updateGroupDrag([
+              hitPoint.x - hitWorld.x,
+              hitPoint.y - hitWorld.y,
+              hitPoint.z - hitWorld.z,
+            ]);
+          } else if (dragKind === 'kinematic') {
+            updateKinematicDragTarget([hitPoint.x, hitPoint.y, hitPoint.z]);
+          }
         }
       };
 
       const onUp = () => {
         cleanup();
+        if (dragKind === 'group') {
+          endGroupDrag();
+        } else if (dragKind === 'kinematic') {
+          endKinematicDrag();
+        }
       };
 
       window.addEventListener('pointermove', onMove);
@@ -209,6 +319,25 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
       )}
 
       {/* Connector & Joint Origin Markers */}
+      {showJointOrigins &&
+        !isBeingMoved &&
+        def.connectors.map((conn) => {
+          const pose = getConnectorOriginPose(conn);
+          return (
+            <group
+              key={`jo_${conn.id}`}
+              position={pose.position}
+              quaternion={pose.quaternion}
+            >
+              <mesh geometry={ORIGIN_SPHERE_GEOM} material={ORIGIN_MAT} renderOrder={20} />
+              <mesh geometry={Z_SHAFT_GEOM} material={Z_ARROW_MAT} renderOrder={20} />
+              <mesh geometry={Z_CONE_GEOM} material={Z_ARROW_MAT} renderOrder={20} />
+              <mesh geometry={X_TICK_GEOM} material={X_TICK_MAT} renderOrder={20} />
+              <mesh geometry={Y_TICK_GEOM} material={Y_TICK_MAT} renderOrder={20} />
+            </group>
+          );
+        })}
+
       {visibleConnectors.map((conn) => {
         const isMateFirst =
           mateFirstSelection?.instanceId === part.instanceId &&

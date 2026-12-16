@@ -1,9 +1,16 @@
-import { vec3 } from 'gl-matrix';
+import * as THREE from 'three';
 import { STUD_PITCH } from '../catalog/partsCatalog';
+import {
+  evaluateForwardKinematics,
+  normalizeAngle,
+  solveKinematicsDLS,
+  solveMultiJoint,
+} from '../engine/kinematicsSolver';
 import type {
   ConnectorRef,
   ConnectorType,
   DistanceMeasurement,
+  MateAngleUpdate,
   MateResult,
   PartDefinition,
   PlacedPart,
@@ -13,6 +20,9 @@ import { solveSceneGraph } from './sceneGraph';
 
 const STANDARD_BEAM_LENGTHS = [3, 5, 7, 9, 11, 13, 15];
 const EPS = 1e-4;
+const CONVERGENCE_TOL_MM = 0.05;
+
+export { normalizeAngle, solveMultiJoint };
 
 export function areConnectorsCompatible(a: ConnectorType, b: ConnectorType): boolean {
   const pair = [a, b].sort().join('+');
@@ -26,12 +36,6 @@ export function areConnectorsCompatible(a: ConnectorType, b: ConnectorType): boo
     pair === 'SLIDER_CARRIAGE+SLIDER_RAIL' ||
     pair === 'GEAR+GEAR'
   );
-}
-
-export function normalizeAngle(rad: number): number {
-  let a = (rad + Math.PI) % (2 * Math.PI);
-  if (a < 0) a += 2 * Math.PI;
-  return a - Math.PI;
 }
 
 export function measureConnectorDistance(
@@ -70,41 +74,19 @@ function isAncestor(
   return false;
 }
 
-function buildPlaneBasis(normal: vec3): { u: vec3; v: vec3; n: vec3 } {
-  const n = vec3.normalize(vec3.create(), normal);
-  const hint = Math.abs(n[0]) < 0.9 ? vec3.fromValues(1, 0, 0) : vec3.fromValues(0, 1, 0);
-  const v = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), n, hint));
-  const u = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), v, n));
-  return { u, v, n };
-}
-
-function projectToPlane(point: vec3, u: vec3, v: vec3): [number, number] {
-  return [vec3.dot(point, u), vec3.dot(point, v)];
-}
-
-function computeDeltaAngleForTarget(
-  pivot: vec3,
-  currentTip: vec3,
-  targetTip: vec3,
-  partPivotAxis: vec3,
-  planeBasis: { u: vec3; v: vec3; n: vec3 },
+function perpendicularDistance(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  axis: THREE.Vector3,
 ): number {
-  const curVec = vec3.sub(vec3.create(), currentTip, pivot);
-  const tgtVec = vec3.sub(vec3.create(), targetTip, pivot);
-  const [cx, cy] = projectToPlane(curVec, planeBasis.u, planeBasis.v);
-  const [tx, ty] = projectToPlane(tgtVec, planeBasis.u, planeBasis.v);
-
-  const thetaCur = Math.atan2(cy, cx);
-  const thetaTgt = Math.atan2(ty, tx);
-  const deltaPlane = normalizeAngle(thetaTgt - thetaCur);
-
-  const axisSign = vec3.dot(partPivotAxis, planeBasis.n) >= 0 ? 1 : -1;
-  return deltaPlane * axisSign;
+  const diff = a.clone().sub(b);
+  diff.addScaledVector(axis, -diff.dot(axis));
+  return diff.length();
 }
 
 /**
- * Solves a 2-link closed-loop mate (Law of Cosines) or 1-link target alignment.
- * Computes exact `angleOffset` updates so `selA` and `selB` coincide coaxially.
+ * Solves a 2-link closed-loop mate or 1-link target alignment via unified DLS/LM IK.
+ * Replaces Law of Cosines with full 3D THREE.Matrix4 numerical Jacobian DLS.
  */
 export function solveTwoLinkMate(
   parts: Record<string, PlacedPart>,
@@ -156,81 +138,99 @@ export function solveTwoLinkMate(
     };
   }
 
+  const catA = catalog[partA.partTypeId]?.category;
+  const catB = catalog[partB.partTypeId]?.category;
+  const isFastenerA = catA === 'pin' || catA === 'axle';
+  const isFastenerB = catB === 'pin' || catB === 'axle';
+
+  const delegateToMultiJoint = (): MateResult => {
+    const multi = solveMultiJoint(parts, catalog, selA, selB, { solutionIndex });
+    if (multi.ok) {
+      return {
+        ok: true,
+        updates: multi.moves
+          .filter((m) => m.angleOffset !== undefined)
+          .map((m) => ({ instanceId: m.instanceId, angleOffset: m.angleOffset! })),
+        residualErrorMm: multi.residualErrorMm,
+        hasAlternateSolution: multi.hasAlternateSolution,
+        measurement: multi.measurement,
+      };
+    }
+    return {
+      ok: false,
+      reason: multi.reason,
+      measurement: multi.measurement,
+      closestUpdates: multi.closestMoves
+        ?.filter((m) => m.angleOffset !== undefined)
+        .map((m) => ({ instanceId: m.instanceId, angleOffset: m.angleOffset! })),
+      residualErrorMm: multi.residualErrorMm,
+    };
+  };
+
+  if (isFastenerA || isFastenerB) {
+    return delegateToMultiJoint();
+  }
+
   // Case B: One revolute link + one fixed/root part
   if (!hasPivotA || !hasPivotB) {
     const movingPart = hasPivotA ? partA : partB;
-    const movingSel = hasPivotA ? selA : selB;
-    const movingSolved = hasPivotA ? solvedA : solvedB;
+    const movingConn = hasPivotA ? connA : connB;
     const fixedConn = hasPivotA ? connB : connA;
 
     const pc = movingPart.parentConnection!;
-    const parentSolved = solved[pc.parentInstanceId];
-    const pivotConn = parentSolved?.connectors[pc.parentConnectorId];
-    const movingConn = movingSolved.connectors[movingSel.connectorId];
-
-    if (!pivotConn || !movingConn) {
+    const pivotConn = solved[pc.parentInstanceId]?.connectors[pc.parentConnectorId];
+    if (!pivotConn) {
       return { ok: false, reason: '親ピボット情報が取得できませんでした。', measurement };
     }
 
-    const pivot = vec3.fromValues(...pivotConn.worldPosition);
-    const axis = vec3.fromValues(...pivotConn.worldAxis);
-    const tip = vec3.fromValues(...movingConn.worldPosition);
-    const target = vec3.fromValues(...fixedConn.worldPosition);
-    const basis = buildPlaneBasis(axis);
+    const pivot = new THREE.Vector3(...pivotConn.worldPosition);
+    const axis = new THREE.Vector3(...pivotConn.worldAxis).normalize();
+    const tip = new THREE.Vector3(...movingConn.worldPosition);
+    const target = new THREE.Vector3(...fixedConn.worldPosition);
 
-    const [px, py] = projectToPlane(pivot, basis.u, basis.v);
-    const [tx, ty] = projectToPlane(tip, basis.u, basis.v);
-    const [fx, fy] = projectToPlane(target, basis.u, basis.v);
-
-    const r = Math.hypot(tx - px, ty - py);
-    const d = Math.hypot(fx - px, fy - py);
+    const r = perpendicularDistance(tip, pivot, axis);
+    const d = perpendicularDistance(target, pivot, axis);
     if (r < EPS || d < EPS) {
-      return { ok: false, reason: 'ピボットと同軸の穴は回転合致できません。', measurement };
+      return delegateToMultiJoint();
     }
 
-    const delta = computeDeltaAngleForTarget(pivot, tip, target, axis, basis);
-    const newAngle = normalizeAngle(pc.angleOffset + delta);
-    const updatedParts: Record<string, PlacedPart> = {
-      ...parts,
-      [movingPart.instanceId]: {
-        ...movingPart,
-        parentConnection: { ...pc, angleOffset: newAngle },
-      },
-    };
-    const verified = solveSceneGraph(updatedParts, catalog);
-    const vMoving = verified[movingPart.instanceId].connectors[movingSel.connectorId].worldPosition;
-    const diff = vec3.sub(
-      vec3.create(),
-      vec3.fromValues(...vMoving),
-      vec3.fromValues(...fixedConn.worldPosition),
-    );
-    const perpDiff = vec3.scaleAndAdd(
-      vec3.create(),
-      diff,
-      basis.n,
-      -vec3.dot(diff, basis.n),
-    );
-    const residualErrorMm = vec3.length(perpDiff);
+    const dls = solveKinematicsDLS(parts, catalog, {
+      extraConstraints: [
+        {
+          instanceIdA: selA.instanceId,
+          connectorIdA: selA.connectorId,
+          instanceIdB: selB.instanceId,
+          connectorIdB: selB.connectorId,
+          kind: 'revolute_mate',
+          solutionIndex,
+        },
+      ],
+      activeDofInstanceIds: new Set([movingPart.instanceId]),
+      seedBranches: true,
+    });
 
-    if (residualErrorMm > 0.05) {
+    const newAngle = dls.angles[movingPart.instanceId] ?? pc.angleOffset;
+    if (dls.residualErrorMm > CONVERGENCE_TOL_MM) {
       const distInfo = measureConnectorDistance(pivotConn.worldPosition, fixedConn.worldPosition);
       return {
         ok: false,
-        reason: `リンク半径 (${r.toFixed(2)} mm) と目標距離 (${d.toFixed(2)} mm) が一致しないため完全合致できません。`,
+        reason: `リンク半径 (${r.toFixed(2)} mm) と目標距離 (${d.toFixed(2)} mm) が一致しないため完全合致できません（最近接誤差 ${dls.residualErrorMm.toFixed(2)} mm）。`,
         measurement: distInfo,
+        closestUpdates: [{ instanceId: movingPart.instanceId, angleOffset: newAngle }],
+        residualErrorMm: dls.residualErrorMm,
       };
     }
 
     return {
       ok: true,
       updates: [{ instanceId: movingPart.instanceId, angleOffset: newAngle }],
-      residualErrorMm,
+      residualErrorMm: dls.residualErrorMm,
       hasAlternateSolution: false,
       measurement,
     };
   }
 
-  // Case A: Both parts are revolute links -> 2-link intersection via Law of Cosines
+  // Case A: Both parts are links -> unified DLS/LM solver
   const pcA = partA.parentConnection!;
   const pcB = partB.parentConnection!;
   const pivotConnA = solved[pcA.parentInstanceId]?.connectors[pcA.parentConnectorId];
@@ -240,45 +240,27 @@ export function solveTwoLinkMate(
     return { ok: false, reason: '親ピボットの解決に失敗しました。', measurement };
   }
 
-  const axisA = vec3.fromValues(...pivotConnA.worldAxis);
-  const axisB = vec3.fromValues(...pivotConnB.worldAxis);
-  if (Math.abs(vec3.dot(axisA, axisB)) < 0.999) {
-    return {
-      ok: false,
-      reason: '2つの回転軸が平行ではないため、平面2リンク合致ソルバーを適用できません。',
-      measurement,
-    };
-  }
+  const axisA = new THREE.Vector3(...pivotConnA.worldAxis).normalize();
+  const P1 = new THREE.Vector3(...pivotConnA.worldPosition);
+  const P2 = new THREE.Vector3(...pivotConnB.worldPosition);
+  const A = new THREE.Vector3(...connA.worldPosition);
+  const B = new THREE.Vector3(...connB.worldPosition);
 
-  const basis = buildPlaneBasis(axisA);
-  const P1 = vec3.fromValues(...pivotConnA.worldPosition);
-  const P2 = vec3.fromValues(...pivotConnB.worldPosition);
-  const A = vec3.fromValues(...connA.worldPosition);
-  const B = vec3.fromValues(...connB.worldPosition);
+  const r1 = perpendicularDistance(A, P1, axisA);
+  const r2 = perpendicularDistance(B, P2, axisA);
+  const d = perpendicularDistance(P2, P1, axisA);
 
-  const [p1x, p1y] = projectToPlane(P1, basis.u, basis.v);
-  const [p2x, p2y] = projectToPlane(P2, basis.u, basis.v);
-  const [ax, ay] = projectToPlane(A, basis.u, basis.v);
-  const [bx, by] = projectToPlane(B, basis.u, basis.v);
-
-  const r1 = Math.hypot(ax - p1x, ay - p1y);
-  const r2 = Math.hypot(bx - p2x, by - p2y);
-  const d = Math.hypot(p2x - p1x, p2y - p1y);
-
+  const P2Proj = P2.clone().addScaledVector(axisA, -P2.clone().sub(P1).dot(axisA));
   const pivotMeasurement = measureConnectorDistance(
-    [p1x, p1y, 0],
-    [p2x, p2y, 0],
+    [P1.x, P1.y, P1.z],
+    [P2Proj.x, P2Proj.y, P2Proj.z],
   );
 
   if (r1 < EPS || r2 < EPS) {
-    return {
-      ok: false,
-      reason: 'ピボット中心と同じ穴が選択されています（アーム長が 0 mm です）。',
-      measurement: pivotMeasurement,
-    };
+    return delegateToMultiJoint();
   }
 
-  if (d < EPS) {
+  if (d < EPS && Math.abs(axisA.dot(new THREE.Vector3(...pivotConnB.worldAxis))) > 0.99) {
     return {
       ok: false,
       reason: '2つのリンクの支点が同軸上にあるため交点を一意に決定できません。',
@@ -286,71 +268,64 @@ export function solveTwoLinkMate(
     };
   }
 
-  if (d > r1 + r2 + 1e-6 || d < Math.abs(r1 - r2) - 1e-6) {
+  const dls = solveKinematicsDLS(parts, catalog, {
+    extraConstraints: [
+      {
+        instanceIdA: selA.instanceId,
+        connectorIdA: selA.connectorId,
+        instanceIdB: selB.instanceId,
+        connectorIdB: selB.connectorId,
+        kind: 'revolute_mate',
+        solutionIndex,
+      },
+    ],
+    activeDofInstanceIds: new Set([partA.instanceId, partB.instanceId]),
+    seedBranches: true,
+    maxIterations: 60,
+  });
+
+  const newAngleA = dls.angles[partA.instanceId] ?? pcA.angleOffset;
+  const newAngleB = dls.angles[partB.instanceId] ?? pcB.angleOffset;
+  const updates: MateAngleUpdate[] = [
+    { instanceId: partA.instanceId, angleOffset: newAngleA },
+    { instanceId: partB.instanceId, angleOffset: newAngleB },
+  ];
+
+  if (dls.residualErrorMm > CONVERGENCE_TOL_MM) {
     return {
       ok: false,
       reason: `リンクが届きません (支点間距離 ${d.toFixed(2)} mm / 有効範囲 ${Math.abs(r1 - r2).toFixed(2)}〜${(r1 + r2).toFixed(2)} mm)。`,
       measurement: pivotMeasurement,
+      closestUpdates: updates,
+      residualErrorMm: dls.residualErrorMm,
     };
   }
 
-  const cosAlphaRaw = (r1 * r1 + d * d - r2 * r2) / (2 * r1 * d);
-  const cosAlpha = Math.max(-1, Math.min(1, cosAlphaRaw));
-  const alpha = Math.acos(cosAlpha);
-  const phi = Math.atan2(p2y - p1y, p2x - p1x);
-
-  const sign = solutionIndex === 0 ? 1 : -1;
-  const targetAngleFromP1 = phi + sign * alpha;
-
-  const ix = p1x + r1 * Math.cos(targetAngleFromP1);
-  const iy = p1y + r1 * Math.sin(targetAngleFromP1);
-
-  // Reconstruct 3D target point in plane (offset along n doesn't affect in-plane projection)
-  const intersectionPoint = vec3.create();
-  vec3.scaleAndAdd(intersectionPoint, intersectionPoint, basis.u, ix);
-  vec3.scaleAndAdd(intersectionPoint, intersectionPoint, basis.v, iy);
-
-  const deltaA = computeDeltaAngleForTarget(P1, A, intersectionPoint, axisA, basis);
-  const deltaB = computeDeltaAngleForTarget(P2, B, intersectionPoint, axisB, basis);
-
-  const newAngleA = normalizeAngle(pcA.angleOffset + deltaA);
-  const newAngleB = normalizeAngle(pcB.angleOffset + deltaB);
-
-  // Verify against full SceneGraph
-  const candidateParts: Record<string, PlacedPart> = {
-    ...parts,
-    [partA.instanceId]: {
-      ...partA,
-      parentConnection: { ...pcA, angleOffset: newAngleA },
-    },
-    [partB.instanceId]: {
-      ...partB,
-      parentConnection: { ...pcB, angleOffset: newAngleB },
-    },
-  };
-
-  const verified = solveSceneGraph(candidateParts, catalog);
-  const vPosA = vec3.fromValues(...verified[partA.instanceId].connectors[selA.connectorId].worldPosition);
-  const vPosB = vec3.fromValues(...verified[partB.instanceId].connectors[selB.connectorId].worldPosition);
-  const diff = vec3.sub(vec3.create(), vPosB, vPosA);
-  const perpDiff = vec3.scaleAndAdd(vec3.create(), diff, basis.n, -vec3.dot(diff, basis.n));
-  const residualErrorMm = vec3.length(perpDiff);
+  // Check alternate solution without Law of Cosines: non-collinearity of intersection relative to P1-P2
+  const verified = evaluateForwardKinematics(parts, catalog, {
+    [partA.instanceId]: { angleOffset: newAngleA },
+    [partB.instanceId]: { angleOffset: newAngleB },
+  }).solvedScene;
+  const interPos = new THREE.Vector3(...verified[partA.instanceId].connectors[selA.connectorId].worldPosition);
+  const v1 = interPos.clone().sub(P1);
+  v1.addScaledVector(axisA, -v1.dot(axisA));
+  const v2 = P2.clone().sub(P1);
+  v2.addScaledVector(axisA, -v2.dot(axisA));
+  const crossLen = new THREE.Vector3().crossVectors(v1, v2).length();
+  const hasAlternateSolution = crossLen > 1e-3 * v1.length() * v2.length();
 
   return {
     ok: true,
-    updates: [
-      { instanceId: partA.instanceId, angleOffset: newAngleA },
-      { instanceId: partB.instanceId, angleOffset: newAngleB },
-    ],
-    residualErrorMm,
-    hasAlternateSolution: alpha > 1e-4 && Math.abs(Math.PI - alpha) > 1e-4,
+    updates,
+    residualErrorMm: dls.residualErrorMm,
+    hasAlternateSolution,
     measurement: pivotMeasurement,
   };
 }
 
 /**
  * Solves a slider-crank closed loop between a rotating connecting rod (`rodSel`)
- * and a sliding carriage/piston (`pistonSel`) constrained to a SLIDER_RAIL.
+ * and a sliding carriage/piston (`pistonSel`) via unified DLS/LM IK.
  */
 export function solveSliderCrank(
   parts: Record<string, PlacedPart>,
@@ -368,105 +343,70 @@ export function solveSliderCrank(
     };
   }
 
-  // Evaluate scene with piston at slideOffset = 0 to establish rail origin P_s0
-  const zeroSlideParts: Record<string, PlacedPart> = {
-    ...parts,
-    [piston.instanceId]: {
-      ...piston,
-      parentConnection: { ...piston.parentConnection, slideOffset: 0 },
-    },
-  };
-
-  const solved = solveSceneGraph(zeroSlideParts, catalog);
+  const solved = solveSceneGraph(parts, catalog);
   const rodPc = rod.parentConnection;
   const pistonPc = piston.parentConnection;
-
   const pivotConn = solved[rodPc.parentInstanceId]?.connectors[rodPc.parentConnectorId];
   const rodTipConn = solved[rod.instanceId]?.connectors[rodSel.connectorId];
   const railConn = solved[pistonPc.parentInstanceId]?.connectors[pistonPc.parentConnectorId];
-  const pistonConn0 = solved[piston.instanceId]?.connectors[pistonSel.connectorId];
+  const pistonConn = solved[piston.instanceId]?.connectors[pistonSel.connectorId];
 
-  if (!pivotConn || !rodTipConn || !railConn || !pistonConn0) {
+  if (!pivotConn || !rodTipConn || !railConn || !pistonConn) {
     return { ok: false, reason: 'スライダ・クランクのコネクタ参照が無効です。' };
   }
 
-  const axis = vec3.fromValues(...pivotConn.worldAxis);
-  const basis = buildPlaneBasis(axis);
+  const axis = new THREE.Vector3(...pivotConn.worldAxis).normalize();
+  const P1 = new THREE.Vector3(...pivotConn.worldPosition);
+  const A = new THREE.Vector3(...rodTipConn.worldPosition);
+  const railAxis = new THREE.Vector3(...railConn.worldAxis).normalize();
 
-  const P1 = vec3.fromValues(...pivotConn.worldPosition);
-  const A = vec3.fromValues(...rodTipConn.worldPosition);
-  const Ps0 = vec3.fromValues(...pistonConn0.worldPosition);
-  const railAxis = vec3.fromValues(...railConn.worldAxis);
-
-  const [p1x, p1y] = projectToPlane(P1, basis.u, basis.v);
-  const [ax, ay] = projectToPlane(A, basis.u, basis.v);
-  const [psx, psy] = projectToPlane(Ps0, basis.u, basis.v);
-  const [dx, dy] = projectToPlane(railAxis, basis.u, basis.v);
-
-  const L = Math.hypot(ax - p1x, ay - p1y);
+  const L = perpendicularDistance(A, P1, axis);
   if (L < EPS) {
     return { ok: false, reason: 'コンロッドの有効長が 0 mm です。' };
   }
 
-  const aCoeff = dx * dx + dy * dy;
-  if (aCoeff < EPS) {
+  const railInPlane = railAxis.clone().addScaledVector(axis, -railAxis.dot(axis));
+  if (railInPlane.lengthSq() < EPS) {
     return { ok: false, reason: 'スライダ軌道が回転平面と直交しています。' };
   }
 
-  const wx = psx - p1x;
-  const wy = psy - p1y;
-  const bCoeff = wx * dx + wy * dy;
-  const cCoeff = wx * wx + wy * wy - L * L;
-  const disc = bCoeff * bCoeff - aCoeff * cCoeff;
+  const dls = solveKinematicsDLS(parts, catalog, {
+    extraConstraints: [
+      {
+        instanceIdA: rodSel.instanceId,
+        connectorIdA: rodSel.connectorId,
+        instanceIdB: pistonSel.instanceId,
+        connectorIdB: pistonSel.connectorId,
+        kind: 'slider_mate',
+        solutionIndex,
+      },
+    ],
+    activeDofInstanceIds: new Set([rod.instanceId, piston.instanceId]),
+    seedBranches: true,
+    maxIterations: 60,
+  });
 
-  if (disc < -1e-6) {
+  if (dls.residualErrorMm > CONVERGENCE_TOL_MM) {
     return {
       ok: false,
       reason: `コンロッド長 (${L.toFixed(1)} mm) が不足しておりピストンに届きません。`,
     };
   }
 
-  const sqrtDisc = Math.sqrt(Math.max(0, disc));
-  const s = (-bCoeff + (solutionIndex === 0 ? sqrtDisc : -sqrtDisc)) / aCoeff;
-
-  const targetPoint = vec3.scaleAndAdd(vec3.create(), Ps0, railAxis, s);
-  const deltaRod = computeDeltaAngleForTarget(P1, A, targetPoint, axis, basis);
-  const rodAngleOffset = normalizeAngle(rodPc.angleOffset + deltaRod);
-
-  const verifyParts: Record<string, PlacedPart> = {
-    ...parts,
-    [rod.instanceId]: {
-      ...rod,
-      parentConnection: { ...rodPc, angleOffset: rodAngleOffset },
-    },
-    [piston.instanceId]: {
-      ...piston,
-      parentConnection: { ...pistonPc, slideOffset: s },
-    },
-  };
-  const verified = solveSceneGraph(verifyParts, catalog);
-  const vRod = vec3.fromValues(...verified[rod.instanceId].connectors[rodSel.connectorId].worldPosition);
-  const vPiston = vec3.fromValues(
-    ...verified[piston.instanceId].connectors[pistonSel.connectorId].worldPosition,
-  );
-  const diff = vec3.sub(vec3.create(), vPiston, vRod);
-  const perpDiff = vec3.scaleAndAdd(vec3.create(), diff, basis.n, -vec3.dot(diff, basis.n));
-  const residualErrorMm = vec3.length(perpDiff);
-
   return {
     ok: true,
     rodInstanceId: rod.instanceId,
-    rodAngleOffset,
+    rodAngleOffset: dls.angles[rod.instanceId] ?? rodPc.angleOffset,
     pistonInstanceId: piston.instanceId,
-    pistonSlideOffset: s,
-    residualErrorMm,
+    pistonSlideOffset: dls.slides[piston.instanceId] ?? pistonPc.slideOffset,
+    residualErrorMm: dls.residualErrorMm,
   };
 }
 
 /**
  * Attempts `solveTwoLinkMate` directly; if the two links cannot reach from their current
- * upstream joint configuration, sweeps revolute ancestors (e.g., crank arm) to move
- * related parts into a valid closed-loop configuration.
+ * upstream joint configuration, includes revolute ancestors in the unified DLS solver
+ * so upstream joints (e.g., crank arm) adjust naturally into a valid closed-loop configuration.
  */
 export function solveClosedLoopWithAncestors(
   parts: Record<string, PlacedPart>,
@@ -475,73 +415,27 @@ export function solveClosedLoopWithAncestors(
   selB: ConnectorRef,
   solutionIndex: 0 | 1 = 0,
 ): MateResult {
-  const direct = solveTwoLinkMate(parts, catalog, selA, selB, solutionIndex);
-  if (direct.ok) return direct;
+  const multi = solveMultiJoint(parts, catalog, selA, selB, { solutionIndex });
+  if (multi.ok) {
+    const updates: MateAngleUpdate[] = multi.moves
+      .filter((m) => m.angleOffset !== undefined)
+      .map((m) => ({ instanceId: m.instanceId, angleOffset: m.angleOffset! }));
+    return {
+      ok: true,
+      updates,
+      residualErrorMm: multi.residualErrorMm,
+      hasAlternateSolution: multi.hasAlternateSolution,
+      measurement: multi.measurement,
+    };
+  }
 
-  // Collect ancestors of selA and selB (excluding the two tips themselves)
-  const getAncestors = (startId: string): string[] => {
-    const res: string[] = [];
-    let cur = parts[startId]?.parentConnection?.parentInstanceId;
-    const seen = new Set<string>([startId]);
-    while (cur && parts[cur] && !seen.has(cur) && res.length < 4) {
-      seen.add(cur);
-      res.push(cur);
-      cur = parts[cur].parentConnection?.parentInstanceId;
-    }
-    return res;
+  return {
+    ok: false,
+    reason: multi.reason,
+    measurement: multi.measurement,
+    closestUpdates: multi.closestMoves
+      ?.filter((m) => m.angleOffset !== undefined)
+      .map((m) => ({ instanceId: m.instanceId, angleOffset: m.angleOffset! })),
+    residualErrorMm: multi.residualErrorMm,
   };
-
-  const ancA = getAncestors(selA.instanceId);
-  const ancB = getAncestors(selB.instanceId);
-  const setA = new Set(ancA);
-  const setB = new Set(ancB);
-
-  // Prefer non-common revolute ancestors closest to the link
-  const candidates = [
-    ...ancA.filter((id) => !setB.has(id)),
-    ...ancB.filter((id) => !setA.has(id)),
-  ].filter((id) => {
-    const pc = parts[id]?.parentConnection;
-    if (!pc) return false;
-    const jt = pc.jointType ?? 'revolute';
-    return jt === 'revolute' || jt === 'cylindrical';
-  });
-
-  if (candidates.length === 0) return direct;
-
-  // Order angle deltas by smallest magnitude first
-  const deltas: number[] = [];
-  for (let step = 1; step <= 18; step++) {
-    const rad = (step * 10 * Math.PI) / 180;
-    deltas.push(rad, -rad);
-  }
-
-  for (const ancId of candidates) {
-    const ancPart = parts[ancId];
-    const origAngle = ancPart.parentConnection!.angleOffset;
-
-    for (const d of deltas) {
-      const testedAngle = normalizeAngle(origAngle + d);
-      const testParts: Record<string, PlacedPart> = {
-        ...parts,
-        [ancId]: {
-          ...ancPart,
-          parentConnection: {
-            ...ancPart.parentConnection!,
-            angleOffset: testedAngle,
-          },
-        },
-      };
-
-      const res = solveTwoLinkMate(testParts, catalog, selA, selB, solutionIndex);
-      if (res.ok && res.residualErrorMm < 1e-4) {
-        return {
-          ...res,
-          updates: [{ instanceId: ancId, angleOffset: testedAngle }, ...res.updates],
-        };
-      }
-    }
-  }
-
-  return direct;
 }

@@ -4,6 +4,7 @@ import {
   GizmoHelper,
   GizmoViewport,
   Grid,
+  Line,
   OrbitControls,
   TransformControls,
 } from '@react-three/drei';
@@ -11,14 +12,15 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { AlertTriangle } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import {
+  analyzeJointConnection,
+  applyDeltaToExtraRoots,
+  applyPreviewMatricesToSolvedScene,
+  snapGroupToConnector,
+} from '../engine/groupTransform';
+import { solveMultiJoint } from '../engine/kinematicsSolver';
 import { detectInterferences } from '../solver/interferenceSolver';
 import {
-  solveClosedLoopWithAncestors,
-  solveSliderCrank,
-} from '../solver/mateSolver';
-import { solveMotionFrame } from '../solver/motionSolver';
-import {
-  getRootInstanceId,
   rerootSubtreeAt,
   solveSceneGraph,
 } from '../solver/sceneGraph';
@@ -67,14 +69,16 @@ function MotionRunner({
 }: {
   onJointAnimTick: (t: number) => void;
 }) {
-  const isPlaying = useCadStore((s) => s.isPlaying);
-  const advanceMotion = useCadStore((s) => s.advanceMotion);
   const toolMode = useCadStore((s) => s.toolMode);
   const isJointAnimating = useCadStore((s) => s.jointDraft.isPreviewAnimating);
 
   useFrame((state, delta) => {
-    if (isPlaying) {
-      advanceMotion(delta);
+    const store = useCadStore.getState();
+    if (store.isPlaying) {
+      store.advanceMotion(delta);
+    }
+    if (useCadStore.getState().isDirty) {
+      useCadStore.getState().computeAssemblyNow();
     }
     if (toolMode === 'joint' && isJointAnimating) {
       onJointAnimTick(state.clock.elapsedTime);
@@ -144,7 +148,9 @@ export function CadViewport() {
 
   const parts = useCadStore((s) => s.parts);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
-  const motionTimeSec = useCadStore((s) => s.motionTimeSec);
+  const computedAssembly = useCadStore((s) => s.computedAssembly);
+  const dragTarget = useCadStore((s) => s.dragTarget);
+  const groupDrag = useCadStore((s) => s.groupDrag);
   const selectPart = useCadStore((s) => s.selectPart);
   const closeContextMenu = useCadStore((s) => s.closeContextMenu);
   const toolMode = useCadStore((s) => s.toolMode);
@@ -169,53 +175,43 @@ export function CadViewport() {
       parts[jointDraft.component1.instanceId] &&
       parts[jointDraft.component2.instanceId]
     ) {
-      const comp1 = parts[jointDraft.component1.instanceId];
-      const root1 = getRootInstanceId(parts, jointDraft.component1.instanceId);
-      const root2 = getRootInstanceId(parts, jointDraft.component2.instanceId);
-
-      if (root1 === root2 && jointDraft.mode === 'add' && comp1.parentConnection) {
+      if (jointDraft.mode === 'add') {
         const previewParts: Record<string, PlacedPart> = {};
         for (const [id, p] of Object.entries(parts)) {
           previewParts[id] = {
             ...p,
             parentConnection: p.parentConnection ? { ...p.parentConnection } : null,
+            rootTransform: p.rootTransform
+              ? {
+                  position: [...p.rootTransform.position],
+                  quaternion: [...p.rootTransform.quaternion],
+                }
+              : undefined,
           };
         }
 
-        const comp2 = previewParts[jointDraft.component2.instanceId];
-        const isFirstSlider =
-          PARTS_CATALOG[
-            previewParts[comp1.parentConnection.parentInstanceId]?.partTypeId ?? ''
-          ]?.connectors.find((c) => c.id === comp1.parentConnection?.parentConnectorId)
-            ?.type === 'SLIDER_RAIL';
-        const isSecondSlider =
-          PARTS_CATALOG[
-            previewParts[comp2.parentConnection?.parentInstanceId ?? '']?.partTypeId ?? ''
-          ]?.connectors.find((c) => c.id === comp2.parentConnection?.parentConnectorId)
-            ?.type === 'SLIDER_RAIL';
-
-        if (jointDraft.jointType === 'slider' || isFirstSlider || isSecondSlider) {
-          const rodRef = isFirstSlider ? jointDraft.component2 : jointDraft.component1;
-          const pistonRef = isFirstSlider ? jointDraft.component1 : jointDraft.component2;
-          const res = solveSliderCrank(previewParts, PARTS_CATALOG, rodRef, pistonRef, 0);
-          if (res.ok) {
-            previewParts[res.rodInstanceId].parentConnection!.angleOffset = res.rodAngleOffset;
-            previewParts[res.pistonInstanceId].parentConnection!.slideOffset = res.pistonSlideOffset;
-          }
-        } else {
-          const res = solveClosedLoopWithAncestors(
-            previewParts,
-            PARTS_CATALOG,
-            jointDraft.component1,
-            jointDraft.component2,
-            0,
-          );
-          if (res.ok) {
-            for (const u of res.updates) {
-              if (previewParts[u.instanceId]?.parentConnection) {
-                previewParts[u.instanceId].parentConnection!.angleOffset = u.angleOffset;
-              }
-            }
+        const res = solveMultiJoint(
+          previewParts,
+          PARTS_CATALOG,
+          jointDraft.component1,
+          jointDraft.component2,
+          {
+            jointType: jointDraft.jointType,
+            solutionIndex: jointDraft.solutionIndex,
+          },
+        );
+        const moves = res.ok ? res.moves : res.closestMoves ?? [];
+        for (const mv of moves) {
+          const p = previewParts[mv.instanceId];
+          if (!p) continue;
+          if (p.parentConnection) {
+            if (mv.angleOffset !== undefined) p.parentConnection.angleOffset = mv.angleOffset;
+            if (mv.slideOffset !== undefined) p.parentConnection.slideOffset = mv.slideOffset;
+          } else if (mv.rootTransform) {
+            p.rootTransform = {
+              position: [...mv.rootTransform.position],
+              quaternion: [...mv.rootTransform.quaternion],
+            };
           }
         }
 
@@ -238,36 +234,106 @@ export function CadViewport() {
         }
       }
 
-      const basePreview =
-        root1 !== root2 && comp1.parentConnection
-          ? rerootSubtreeAt(parts, PARTS_CATALOG, jointDraft.component1.instanceId)
-          : { ...parts };
+      const analysis = analyzeJointConnection(
+        jointDraft.component1.instanceId,
+        jointDraft.component2.instanceId,
+        parts,
+        PARTS_CATALOG,
+        computedAssembly.solvedScene,
+      );
+      const moveComp2Instead = !analysis.sameGroup && analysis.movingSide === 2;
+      const movingRef = moveComp2Instead ? jointDraft.component2 : jointDraft.component1;
+      const fixedRef = moveComp2Instead ? jointDraft.component1 : jointDraft.component2;
+      const movingGroupIds =
+        analysis.movingSide === 2 ? analysis.group2 : analysis.group1;
 
-      const previewParts: Record<string, PlacedPart> = {
-        ...basePreview,
-        [jointDraft.component1.instanceId]: {
-          ...basePreview[jointDraft.component1.instanceId],
-          rootTransform: undefined,
-          parentConnection: {
-            parentInstanceId: jointDraft.component2.instanceId,
-            parentConnectorId: jointDraft.component2.connectorId,
-            myConnectorId: jointDraft.component1.connectorId,
-            jointType: jointDraft.jointType,
-            angleOffset: ((jointDraft.angleOffsetDeg + animAngleDeg) * Math.PI) / 180,
-            slideOffset: jointDraft.slideOffsetMm + animSlideMm,
-            flipped: jointDraft.flipped,
-          },
+      const angleRad = ((jointDraft.angleOffsetDeg + animAngleDeg) * Math.PI) / 180;
+      const slideMm = jointDraft.slideOffsetMm + animSlideMm;
+
+      let rigidDeltaMatrix: THREE.Matrix4 | null = null;
+      if (!analysis.sameGroup) {
+        const fixedConnWorld =
+          analysis.solvedScene[fixedRef.instanceId]?.connectors[fixedRef.connectorId]?.worldMatrix;
+        const movingConnWorld =
+          analysis.solvedScene[movingRef.instanceId]?.connectors[movingRef.connectorId]?.worldMatrix;
+        if (fixedConnWorld && movingConnWorld) {
+          rigidDeltaMatrix = snapGroupToConnector(
+            fixedConnWorld,
+            movingConnWorld,
+            movingGroupIds,
+            analysis.partNodes,
+            angleRad,
+            {
+              slideOffsetMm: slideMm,
+              flipZ: Boolean(jointDraft.flipped),
+              order: 'rollThenFlip',
+            },
+          );
+        }
+      }
+
+      let previewParts: Record<string, PlacedPart>;
+      if (!analysis.sameGroup && parts[movingRef.instanceId]?.parentConnection) {
+        previewParts = rerootSubtreeAt(parts, PARTS_CATALOG, movingRef.instanceId);
+      } else {
+        previewParts = {};
+        for (const [id, p] of Object.entries(parts)) {
+          previewParts[id] = {
+            ...p,
+            parentConnection: p.parentConnection ? { ...p.parentConnection } : null,
+            rootTransform: p.rootTransform
+              ? {
+                  position: [...p.rootTransform.position],
+                  quaternion: [...p.rootTransform.quaternion],
+                }
+              : undefined,
+          };
+        }
+      }
+
+      previewParts[movingRef.instanceId] = {
+        ...previewParts[movingRef.instanceId],
+        grounded: false,
+        rootTransform: undefined,
+        parentConnection: {
+          parentInstanceId: fixedRef.instanceId,
+          parentConnectorId: fixedRef.connectorId,
+          myConnectorId: movingRef.connectorId,
+          jointType: jointDraft.jointType,
+          angleOffset: angleRad,
+          slideOffset: slideMm,
+          flipped: jointDraft.flipped,
         },
       };
+      if (!analysis.sameGroup && rigidDeltaMatrix) {
+        applyDeltaToExtraRoots(
+          previewParts,
+          movingGroupIds,
+          movingRef.instanceId,
+          rigidDeltaMatrix,
+          analysis.solvedScene,
+        );
+      }
       return {
         activeParts: previewParts,
         solvedScene: solveSceneGraph(previewParts, PARTS_CATALOG),
       };
     }
 
-    const frame = solveMotionFrame(parts, PARTS_CATALOG, motionTimeSec);
-    return { activeParts: parts, solvedScene: frame.solvedScene };
-  }, [parts, motionTimeSec, toolMode, jointDraft, jointAnimTime]);
+    if (groupDrag) {
+      return {
+        activeParts: parts,
+        solvedScene: applyPreviewMatricesToSolvedScene(
+          computedAssembly.solvedScene,
+          groupDrag.previewMatrices,
+          parts,
+          PARTS_CATALOG,
+        ),
+      };
+    }
+
+    return { activeParts: parts, solvedScene: computedAssembly.solvedScene };
+  }, [parts, computedAssembly, toolMode, jointDraft, jointAnimTime, groupDrag]);
 
   const collisions = useMemo(() => {
     if (!interferenceEnabled) return [];
@@ -289,9 +355,33 @@ export function CadViewport() {
     !movingInstanceId &&
     selectedInstanceId &&
     activeParts[selectedInstanceId] &&
-    !activeParts[selectedInstanceId].parentConnection
+    !activeParts[selectedInstanceId].parentConnection &&
+    !activeParts[selectedInstanceId].grounded
       ? activeParts[selectedInstanceId]
       : null;
+
+  const dragLinePoints = useMemo(() => {
+    if (!dragTarget) return null;
+    const solved = solvedScene[dragTarget.instanceId];
+    if (!solved) return null;
+    const grabWorld = new THREE.Vector3(...dragTarget.localPoint).applyMatrix4(solved.worldMatrix);
+    return {
+      start: [grabWorld.x, grabWorld.y, grabWorld.z] as [number, number, number],
+      end: dragTarget.targetWorldPosition,
+    };
+  }, [dragTarget, solvedScene]);
+
+  const groupSnapRing = useMemo(() => {
+    const st = groupDrag?.snapTarget;
+    if (!st) return null;
+    const zAxis = new THREE.Vector3(0, 0, 1);
+    const axis = new THREE.Vector3(...st.snapAxis).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(zAxis, axis);
+    return {
+      position: st.snapPos,
+      quaternion: [q.x, q.y, q.z, q.w] as [number, number, number, number],
+    };
+  }, [groupDrag]);
 
   return (
     <div
@@ -356,7 +446,31 @@ export function CadViewport() {
           <RootGizmo part={selectedRootPart} controlsRef={controlsRef} />
         )}
 
+        {dragLinePoints && (
+          <group>
+            <mesh position={dragLinePoints.end}>
+              <sphereGeometry args={[1.6, 14, 14]} />
+              <meshBasicMaterial color="#38bdf8" transparent opacity={0.85} depthTest={false} />
+            </mesh>
+            <Line
+              points={[dragLinePoints.start, dragLinePoints.end]}
+              color="#38bdf8"
+              lineWidth={1.5}
+              dashed
+              dashSize={2}
+              gapSize={1.5}
+            />
+          </group>
+        )}
+
         <GhostPartMesh solvedScene={solvedScene} />
+
+        {groupSnapRing && (
+          <mesh position={groupSnapRing.position} quaternion={groupSnapRing.quaternion}>
+            <torusGeometry args={[3.4, 0.45, 12, 32]} />
+            <meshBasicMaterial color="#22d3ee" transparent opacity={0.9} depthTest={false} />
+          </mesh>
+        )}
 
         <OrbitControls
           ref={controlsRef}

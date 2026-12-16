@@ -1,6 +1,12 @@
 import type { ConnectorDef, PartDefinition } from '../types/cad';
+import {
+  createPartsFromSpecs,
+  ensurePartJointOriginMatrices,
+  STUD_PITCH,
+  type ParametricPartSpec,
+} from './partFactory';
 
-export const STUD_PITCH = 8.0;
+export { STUD_PITCH };
 export const BEAM_THICKNESS = 7.6;
 export const THIN_BEAM_THICKNESS = 3.8;
 export const HOLE_RADIUS = 2.4;
@@ -43,110 +49,7 @@ function unitVec(x: number, y: number, z: number): [number, number, number] {
   return [x / len, y / len, z / len];
 }
 
-// ---------- Beams ----------
-
-function createBeamDefinition(lengthStuds: number, thin = false): PartDefinition {
-  const connectors: ConnectorDef[] = [];
-  const halfSpan = (lengthStuds - 1) / 2;
-
-  for (let i = 0; i < lengthStuds; i++) {
-    const x = (i - halfSpan) * STUD_PITCH;
-    connectors.push({
-      id: `hole_${i}`,
-      label: `穴 #${i + 1}`,
-      type: 'PIN_HOLE',
-      localPosition: [x, 0, 0],
-      localDirection: [0, 0, 1],
-      localUp: [0, 1, 0],
-    });
-  }
-
-  return {
-    id: thin ? `beam_${lengthStuds}L_thin` : `beam_${lengthStuds}L`,
-    name: thin ? `薄型ビーム ${lengthStuds}L` : `ビーム ${lengthStuds}L`,
-    category: 'beam',
-    lengthStuds,
-    connectors,
-    geometrySpec: { kind: 'straight_beam', thin },
-  };
-}
-
-function createBentBeamDefinition(
-  id: string,
-  name: string,
-  armAStuds: number,
-  armBStuds: number,
-  angleDeg: number,
-  thin = false,
-): PartDefinition {
-  const connectors: ConnectorDef[] = [];
-  // Corner/bend at [0, 0, 0], armA extends along -X (when angle != 90) or +X (when 90)
-  const rad = (angleDeg * Math.PI) / 180;
-  let idx = 0;
-
-  if (Math.abs(angleDeg - 90) < 0.01) {
-    // Classic L-beam: [0,0] corner, armA along +X, armB along +Y
-    for (let i = 0; i < armAStuds; i++) {
-      connectors.push({
-        id: `hole_${idx++}`,
-        label: i === 0 ? 'コーナー穴 #1' : `横穴 #${idx}`,
-        type: 'PIN_HOLE',
-        localPosition: [i * STUD_PITCH, 0, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      });
-    }
-    for (let j = 1; j < armBStuds; j++) {
-      connectors.push({
-        id: `hole_${idx++}`,
-        label: `縦穴 #${idx}`,
-        type: 'PIN_HOLE',
-        localPosition: [0, j * STUD_PITCH, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      });
-    }
-  } else {
-    // Bent liftarm: armA goes along -X from 0, armB goes along angleDeg from +X
-    for (let i = armAStuds - 1; i >= 0; i--) {
-      connectors.push({
-        id: `hole_${idx++}`,
-        label: i === 0 ? 'ベント中央穴' : `左腕穴 #${idx}`,
-        type: 'PIN_HOLE',
-        localPosition: [-i * STUD_PITCH, 0, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      });
-    }
-    const dirX = Math.cos(rad);
-    const dirY = Math.sin(rad);
-    for (let j = 1; j < armBStuds; j++) {
-      connectors.push({
-        id: `hole_${idx++}`,
-        label: `右腕穴 #${idx}`,
-        type: 'PIN_HOLE',
-        localPosition: [j * STUD_PITCH * dirX, j * STUD_PITCH * dirY, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      });
-    }
-  }
-
-  return {
-    id,
-    name,
-    category: 'beam',
-    lengthStuds: armAStuds + armBStuds - 1,
-    connectors,
-    geometrySpec: {
-      kind: 'bent_beam',
-      armAStuds,
-      armBStuds,
-      angleDeg,
-      thin,
-    },
-  };
-}
+// ---------- Custom Non-Parametric Beams ----------
 
 function createTBeam3x3Definition(): PartDefinition {
   const coords: [number, number, string][] = [
@@ -200,43 +103,7 @@ function createTriangleLiftarmDefinition(): PartDefinition {
   };
 }
 
-// ---------- Frames & Holed Bricks ----------
-
-function createOpenFrameDefinition(
-  id: string,
-  name: string,
-  cols: number,
-  rows: number,
-): PartDefinition {
-  const connectors: ConnectorDef[] = [];
-  const halfX = (cols - 1) / 2;
-  const halfY = (rows - 1) / 2;
-  let idx = 0;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const isEdge = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
-      if (!isEdge) continue;
-      connectors.push({
-        id: `hole_${idx++}`,
-        label: `枠穴 (${c + 1},${r + 1})`,
-        type: 'PIN_HOLE',
-        localPosition: [(c - halfX) * STUD_PITCH, (r - halfY) * STUD_PITCH, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      });
-    }
-  }
-
-  return {
-    id,
-    name,
-    category: 'frame',
-    lengthStuds: Math.max(cols, rows),
-    connectors,
-    geometrySpec: { kind: 'open_frame', cols, rows },
-  };
-}
+// ---------- Custom Frames ----------
 
 function createHFrame3x5Definition(): PartDefinition {
   const coords: [number, number][] = [];
@@ -260,250 +127,6 @@ function createHFrame3x5Definition(): PartDefinition {
       localUp: [0, 1, 0],
     })),
     geometrySpec: { kind: 'h_frame' },
-  };
-}
-
-function createHoledBrickDefinition(lengthStuds: number): PartDefinition {
-  const connectors: ConnectorDef[] = [];
-  const halfSpan = (lengthStuds - 1) / 2;
-  const holeCount = Math.max(1, lengthStuds - 1);
-  const holeOffset = (holeCount - 1) / 2;
-
-  for (let i = 0; i < holeCount; i++) {
-    connectors.push({
-      id: `hole_${i}`,
-      label: `側面穴 #${i + 1}`,
-      type: 'PIN_HOLE',
-      localPosition: [(i - holeOffset) * STUD_PITCH, 0, 0],
-      localDirection: [0, 0, 1],
-      localUp: [0, 1, 0],
-    });
-  }
-  for (let s = 0; s < lengthStuds; s++) {
-    connectors.push({
-      id: `stud_${s}`,
-      label: `ポッチ #${s + 1}`,
-      type: 'STUD',
-      localPosition: [(s - halfSpan) * STUD_PITCH, 4.8, 0],
-      localDirection: [0, 1, 0],
-      localUp: [0, 0, 1],
-    });
-  }
-
-  return {
-    id: lengthStuds === 2 ? 'brick_1x2_hole' : `brick_1x${lengthStuds}_holes`,
-    name: `穴あきブロック 1×${lengthStuds}`,
-    category: 'frame',
-    lengthStuds,
-    connectors,
-    geometrySpec: { kind: 'holed_brick' },
-  };
-}
-
-// ---------- Pins & Bushes ----------
-
-function createPin2LDefinition(): PartDefinition {
-  return {
-    id: 'pin_2L',
-    name: 'コネクタピン 2L',
-    category: 'pin',
-    lengthStuds: 2,
-    connectors: [
-      {
-        id: 'pin_a',
-        label: 'ピン側 A',
-        type: 'PIN',
-        localPosition: [0, 0, -STUD_PITCH / 2],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: STUD_PITCH,
-      },
-      {
-        id: 'pin_b',
-        label: 'ピン側 B',
-        type: 'PIN',
-        localPosition: [0, 0, STUD_PITCH / 2],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: STUD_PITCH,
-      },
-    ],
-    geometrySpec: { kind: 'pin_standard' },
-  };
-}
-
-function createPin3LDefinition(withStop = false): PartDefinition {
-  return {
-    id: withStop ? 'pin_3L_stop' : 'pin_3L',
-    name: withStop ? 'ストップ付ピン 3L' : 'コネクタピン 3L',
-    category: 'pin',
-    lengthStuds: 3,
-    connectors: [
-      {
-        id: 'pin_a',
-        label: 'ピン側 A (-8mm)',
-        type: 'PIN',
-        localPosition: [0, 0, -STUD_PITCH],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: STUD_PITCH,
-      },
-      {
-        id: 'pin_mid',
-        label: 'ピン中央 (0mm)',
-        type: 'PIN',
-        localPosition: [0, 0, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: STUD_PITCH,
-      },
-      {
-        id: 'pin_b',
-        label: 'ピン側 B (+8mm)',
-        type: 'PIN',
-        localPosition: [0, 0, STUD_PITCH],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: STUD_PITCH,
-      },
-    ],
-    geometrySpec: { kind: 'pin_standard', hasStop: withStop },
-  };
-}
-
-function createPinHalfDefinition(): PartDefinition {
-  return {
-    id: 'pin_half',
-    name: 'ハーフピン 1.5L',
-    category: 'pin',
-    lengthStuds: 1.5,
-    connectors: [
-      {
-        id: 'pin_a',
-        label: 'ピン側',
-        type: 'PIN',
-        localPosition: [0, 0, -2.0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: 8.0,
-      },
-      {
-        id: 'stud_b',
-        label: 'ポッチ側',
-        type: 'STUD',
-        localPosition: [0, 0, 3.0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      },
-    ],
-    geometrySpec: { kind: 'pin_half' },
-  };
-}
-
-function createPinWithAxleDefinition(): PartDefinition {
-  return {
-    id: 'pin_with_axle',
-    name: 'アクスルピン 2L',
-    category: 'pin',
-    lengthStuds: 2,
-    connectors: [
-      {
-        id: 'pin_a',
-        label: 'ピン側 (-4mm)',
-        type: 'PIN',
-        localPosition: [0, 0, -STUD_PITCH / 2],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: STUD_PITCH,
-      },
-      {
-        id: 'axle_b',
-        label: 'アクスル側 (+4mm)',
-        type: 'AXLE',
-        localPosition: [0, 0, STUD_PITCH / 2],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        length: STUD_PITCH,
-      },
-    ],
-    geometrySpec: { kind: 'pin_with_axle' },
-  };
-}
-
-function createPinTowballDefinition(): PartDefinition {
-  return {
-    id: 'pin_towball',
-    name: 'ボールジョイントピン',
-    category: 'pin',
-    lengthStuds: 2,
-    connectors: [
-      {
-        id: 'pin_a',
-        label: 'ピン側 (-4mm)',
-        type: 'PIN',
-        localPosition: [0, 0, -STUD_PITCH / 2],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      },
-      {
-        id: 'ball_b',
-        label: 'ボール先端 (+5mm)',
-        type: 'PIN',
-        localPosition: [0, 0, 5.0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      },
-    ],
-    geometrySpec: { kind: 'pin_towball' },
-  };
-}
-
-function createBushDefinition(half = false): PartDefinition {
-  return {
-    id: half ? 'bush_half' : 'bush_1L',
-    name: half ? 'ハーフブッシュ 0.5L' : 'ブッシュ 1L',
-    category: 'pin',
-    lengthStuds: half ? 0.5 : 1,
-    connectors: [
-      {
-        id: 'center',
-        label: '中心アクスル穴',
-        type: 'AXLE_HOLE',
-        localPosition: [0, 0, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      },
-    ],
-    geometrySpec: { kind: 'bush', thin: half },
-  };
-}
-
-// ---------- Axles ----------
-
-function createAxleDefinition(lengthStuds: number, hasStop = false): PartDefinition {
-  const connectors: ConnectorDef[] = [];
-  const halfSpan = (lengthStuds - 1) / 2;
-
-  for (let i = 0; i < lengthStuds; i++) {
-    const z = (i - halfSpan) * STUD_PITCH;
-    connectors.push({
-      id: `axle_${i}`,
-      label: `軸ポイント #${i + 1}`,
-      type: 'AXLE',
-      localPosition: [0, 0, z],
-      localDirection: [0, 0, 1],
-      localUp: [0, 1, 0],
-      length: lengthStuds * STUD_PITCH,
-    });
-  }
-
-  return {
-    id: hasStop ? `axle_${lengthStuds}L_stop` : `axle_${lengthStuds}L`,
-    name: hasStop ? `ストップ付アクスル ${lengthStuds}L` : `アクスル ${lengthStuds}L`,
-    category: 'axle',
-    lengthStuds,
-    connectors,
-    geometrySpec: { kind: 'axle', hasStop },
   };
 }
 
@@ -722,92 +345,7 @@ function createPerpConnectorDefinition(
   };
 }
 
-// ---------- Gears & Transmission ----------
-
-function createGearDefinition(teeth: number, clutch = false): PartDefinition {
-  const pitchRadius = teeth / 2;
-  const connectors: ConnectorDef[] = [
-    {
-      id: 'center',
-      label: clutch ? 'クラッチ丸穴' : '中心アクスル穴',
-      type: clutch ? 'PIN_HOLE' : 'AXLE_HOLE',
-      localPosition: [0, 0, 0],
-      localDirection: [0, 0, 1],
-      localUp: [0, 1, 0],
-    },
-    {
-      id: 'teeth',
-      label: `歯車 (${teeth}T)`,
-      type: 'GEAR',
-      localPosition: [0, 0, 0],
-      localDirection: [0, 0, 1],
-      localUp: [0, 1, 0],
-      gearParams: {
-        teeth,
-        pitchRadius,
-        module: 1.0,
-      },
-    },
-  ];
-
-  if (teeth >= 24) {
-    const radialOffsets: [number, number, string][] = [
-      [STUD_PITCH, 0, '右穴 (r=8mm)'],
-      [0, STUD_PITCH, '上穴 (r=8mm)'],
-      [-STUD_PITCH, 0, '左穴 (r=8mm)'],
-      [0, -STUD_PITCH, '下穴 (r=8mm)'],
-    ];
-    radialOffsets.forEach(([x, y, label], idx) => {
-      connectors.push({
-        id: `radial_${idx}`,
-        label,
-        type: 'PIN_HOLE',
-        localPosition: [x, y, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      });
-    });
-  }
-
-  return {
-    id: clutch ? `gear_clutch_${teeth}T` : `gear_${teeth}T`,
-    name: clutch ? `クラッチギア ${teeth}T` : `ギア ${teeth}T`,
-    category: 'gear',
-    lengthStuds: Math.max(1, Math.round(teeth / 8)),
-    connectors,
-    geometrySpec: { kind: 'spur_gear', teeth },
-  };
-}
-
-function createBevelGearDefinition(teeth: number): PartDefinition {
-  const pitchRadius = teeth / 2;
-  return {
-    id: `bevel_${teeth}T`,
-    name: `かさ歯車 ${teeth}T`,
-    category: 'gear',
-    lengthStuds: Math.max(1, Math.round(teeth / 8)),
-    connectors: [
-      {
-        id: 'center',
-        label: '中心アクスル穴',
-        type: 'AXLE_HOLE',
-        localPosition: [0, 0, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-      },
-      {
-        id: 'teeth',
-        label: `かさ歯車 (${teeth}T)`,
-        type: 'GEAR',
-        localPosition: [0, 0, 0],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        gearParams: { teeth, pitchRadius, module: 1.0 },
-      },
-    ],
-    geometrySpec: { kind: 'bevel_gear', teeth },
-  };
-}
+// ---------- Custom Gears & Transmission ----------
 
 function createWormGearDefinition(): PartDefinition {
   return {
@@ -1205,65 +743,65 @@ function createWheelHubDefinition(): PartDefinition {
   };
 }
 
-export const PARTS_LIST: PartDefinition[] = [
-  // Beams (Thick, Thin, Angled/L/T/Triangle)
-  createBeamDefinition(2),
-  createBeamDefinition(3),
-  createBeamDefinition(4),
-  createBeamDefinition(5),
-  createBeamDefinition(6),
-  createBeamDefinition(7),
-  createBeamDefinition(9),
-  createBeamDefinition(11),
-  createBeamDefinition(13),
-  createBeamDefinition(15),
-  createBeamDefinition(2, true),
-  createBeamDefinition(3, true),
-  createBeamDefinition(4, true),
-  createBeamDefinition(5, true),
-  createBeamDefinition(6, true),
-  createBeamDefinition(7, true),
-  createBentBeamDefinition('beam_2x4_L', 'L字ビーム 2×4L', 4, 2, 90),
-  createBentBeamDefinition('beam_3x5_L', 'L字ビーム 3×5L', 5, 3, 90),
-  createBentBeamDefinition('beam_3x3_thin_L', '薄型L字ビーム 3×3L', 3, 3, 90, true),
-  createBentBeamDefinition('beam_3x7_bent', 'ベントビーム 3×7L (53°)', 3, 5, 53.13),
-  createBentBeamDefinition('beam_4x6_bent', 'ベントビーム 4×6L (53°)', 4, 3, 53.13),
-  createTBeam3x3Definition(),
-  createTriangleLiftarmDefinition(),
+export const PARAMETRIC_PART_SPECS: ParametricPartSpec[] = [
+  // Thick straight beams
+  ...[2, 3, 4, 5, 6, 7, 9, 11, 13, 15].map(
+    (lengthStuds): ParametricPartSpec => ({ kind: 'straight_beam', lengthStuds }),
+  ),
+  // Thin straight beams
+  ...[2, 3, 4, 5, 6, 7].map(
+    (lengthStuds): ParametricPartSpec => ({ kind: 'straight_beam', lengthStuds, thin: true }),
+  ),
+  // L-beams & bent beams
+  { kind: 'bent_beam', id: 'beam_2x3_L', name: 'L字ビーム 2×3L', armAStuds: 3, armBStuds: 2, angleDeg: 90 },
+  { kind: 'bent_beam', id: 'beam_2x4_L', name: 'L字ビーム 2×4L', armAStuds: 4, armBStuds: 2, angleDeg: 90 },
+  { kind: 'bent_beam', id: 'beam_3x5_L', name: 'L字ビーム 3×5L', armAStuds: 5, armBStuds: 3, angleDeg: 90 },
+  { kind: 'bent_beam', id: 'beam_4x4_L', name: 'L字ビーム 4×4L', armAStuds: 4, armBStuds: 4, angleDeg: 90 },
+  { kind: 'bent_beam', id: 'beam_3x3_thin_L', name: '薄型L字ビーム 3×3L', armAStuds: 3, armBStuds: 3, angleDeg: 90, thin: true },
+  { kind: 'bent_beam', id: 'beam_3x7_bent', name: 'ベントビーム 3×7L (53°)', armAStuds: 3, armBStuds: 5, angleDeg: 53.13 },
+  { kind: 'bent_beam', id: 'beam_4x6_bent', name: 'ベントビーム 4×6L (53°)', armAStuds: 4, armBStuds: 3, angleDeg: 53.13 },
 
-  // Frames & Holed Bricks
-  createOpenFrameDefinition('frame_5x7', 'フレーム 5×7', 7, 5),
-  createOpenFrameDefinition('frame_5x11', 'フレーム 5×11', 11, 5),
-  createHFrame3x5Definition(),
-  createHoledBrickDefinition(2),
-  createHoledBrickDefinition(4),
-  createHoledBrickDefinition(6),
-  createHoledBrickDefinition(8),
+  // Open frames & holed bricks
+  { kind: 'open_frame', id: 'frame_5x7', name: 'フレーム 5×7', cols: 7, rows: 5 },
+  { kind: 'open_frame', id: 'frame_5x11', name: 'フレーム 5×11', cols: 11, rows: 5 },
+  ...[2, 4, 6, 8].map((lengthStuds): ParametricPartSpec => ({ kind: 'holed_brick', lengthStuds })),
 
-  // Pins & Bushes
-  createPin2LDefinition(),
-  createPin3LDefinition(false),
-  createPin3LDefinition(true),
-  createPinHalfDefinition(),
-  createPinWithAxleDefinition(),
-  createPinTowballDefinition(),
-  createBushDefinition(false),
-  createBushDefinition(true),
+  // Pins, bushes & spacers
+  { kind: 'pin', id: 'pin_2L', name: 'コネクタピン 2L', lengthStuds: 2, variant: 'standard', friction: true },
+  { kind: 'pin', id: 'pin_2L_smooth', name: '低摩擦ピン 2L', lengthStuds: 2, variant: 'standard', friction: false },
+  { kind: 'pin', id: 'pin_3L', name: 'コネクタピン 3L', lengthStuds: 3, variant: 'standard', hasStop: false },
+  { kind: 'pin', id: 'pin_3L_stop', name: 'ストップ付ピン 3L', lengthStuds: 3, variant: 'standard', hasStop: true },
+  { kind: 'pin', id: 'pin_3L_bush', name: 'ブッシュ付ピン 3L', lengthStuds: 3, variant: 'long_bush', hasStop: true },
+  { kind: 'pin', id: 'pin_half', name: 'ハーフピン 1.5L', lengthStuds: 1.5, variant: 'half' },
+  { kind: 'pin', id: 'pin_with_axle', name: 'アクスルピン 2L', lengthStuds: 2, variant: 'axle_pin' },
+  { kind: 'pin', id: 'pin_towball', name: 'ボールジョイントピン', lengthStuds: 2, variant: 'towball' },
+  { kind: 'bush', id: 'bush_1L', name: 'ブッシュ 1L', lengthStuds: 1, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE' },
+  { kind: 'bush', id: 'bush_half', name: 'ハーフブッシュ 0.5L', lengthStuds: 0.5, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE' },
+  { kind: 'bush', id: 'spacer_half', name: 'スペーサー 0.5L', lengthStuds: 0.5, outerDiameterStuds: 0.9, holeType: 'PIN_HOLE', isSpacer: true },
+  { kind: 'bush', id: 'spacer_1L', name: 'スペーサー 1L', lengthStuds: 1, outerDiameterStuds: 0.9, holeType: 'PIN_HOLE', isSpacer: true },
+  { kind: 'bush', id: 'spacer_2L', name: 'スペーサー 2L', lengthStuds: 2, outerDiameterStuds: 0.9, holeType: 'PIN_HOLE', isSpacer: true },
 
   // Axles
-  createAxleDefinition(2),
-  createAxleDefinition(3),
-  createAxleDefinition(4),
-  createAxleDefinition(5),
-  createAxleDefinition(6),
-  createAxleDefinition(7),
-  createAxleDefinition(8),
-  createAxleDefinition(10),
-  createAxleDefinition(12),
-  createAxleDefinition(3, true),
-  createAxleDefinition(4, true),
+  ...[2, 3, 4, 5, 6, 7, 8, 10, 12].map(
+    (lengthStuds): ParametricPartSpec => ({ kind: 'axle', lengthStuds }),
+  ),
+  { kind: 'axle', lengthStuds: 3, hasStop: true },
+  { kind: 'axle', lengthStuds: 4, hasStop: true },
 
-  // Connectors
+  // Spur, bevel & clutch gears
+  ...[8, 12, 16, 20, 24, 28, 36, 40].map(
+    (teeth): ParametricPartSpec => ({ kind: 'gear', teeth }),
+  ),
+  ...[12, 20, 36].map(
+    (teeth): ParametricPartSpec => ({ kind: 'gear', teeth, bevel: true }),
+  ),
+  { kind: 'gear', teeth: 16, clutch: true },
+];
+
+const CUSTOM_PART_DEFINITIONS: PartDefinition[] = [
+  createTBeam3x3Definition(),
+  createTriangleLiftarmDefinition(),
+  createHFrame3x5Definition(),
   createAxleJoinerDefinition(2),
   createAxleJoinerDefinition(3),
   createAngleConnectorDefinition(1, 0),
@@ -1276,26 +814,11 @@ export const PARTS_LIST: PartDefinition[] = [
   createPerpConnectorDefinition('conn_perp_3L', '直交ピンブロック 3L', 'perp_3L'),
   createPerpConnectorDefinition('conn_cross_block', 'クロス穴ブロック 2L', 'cross_block'),
   createPerpConnectorDefinition('conn_double_pin_3L', 'ダブルピンコネクタ 3L', 'double_pin_3L'),
-
-  // Gears & Transmission
-  createGearDefinition(8),
-  createGearDefinition(12),
-  createGearDefinition(16),
-  createGearDefinition(20),
-  createGearDefinition(24),
-  createGearDefinition(36),
-  createGearDefinition(40),
-  createBevelGearDefinition(12),
-  createBevelGearDefinition(20),
-  createBevelGearDefinition(36),
-  createGearDefinition(16, true),
   createWormGearDefinition(),
   createGearRackDefinition(4),
   createGearRackDefinition(10),
   createKnobWheelDefinition(),
   createTurntableDefinition(),
-
-  // Mechanisms, Sliders & Panels
   createSliderRail11LDefinition(),
   createPistonBlockDefinition(),
   createUniversalJointDefinition(),
@@ -1306,6 +829,11 @@ export const PARTS_LIST: PartDefinition[] = [
   createPanelDefinition(5, 3),
   createPanelDefinition(11, 3),
   createWheelHubDefinition(),
+];
+
+export const PARTS_LIST: PartDefinition[] = [
+  ...createPartsFromSpecs(PARAMETRIC_PART_SPECS),
+  ...CUSTOM_PART_DEFINITIONS.map(ensurePartJointOriginMatrices),
 ];
 
 export const PARTS_CATALOG: Record<string, PartDefinition> = Object.fromEntries(

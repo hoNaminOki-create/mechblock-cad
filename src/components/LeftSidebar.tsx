@@ -159,6 +159,11 @@ export function LeftSidebar() {
             style={{ backgroundColor: part.color }}
           />
           <span className="truncate font-medium">{def?.name ?? part.partTypeId}</span>
+          {part.grounded && (
+            <span className="ml-auto text-[10px] px-1 rounded bg-amber-500/20 text-amber-300 shrink-0">
+              固定
+            </span>
+          )}
           {part.driver?.enabled && (
             <span className="ml-auto text-[10px] px-1 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
               回転軸

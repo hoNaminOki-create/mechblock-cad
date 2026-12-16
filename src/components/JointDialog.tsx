@@ -1,6 +1,8 @@
+import { useMemo } from 'react';
 import {
   Check,
   FlipHorizontal2,
+  Link2,
   Lock,
   MoveVertical,
   Play,
@@ -9,7 +11,9 @@ import {
   X,
 } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
-import { useCadStore } from '../store/useCadStore';
+import { solveMultiJoint } from '../engine/kinematicsSolver';
+import { getRootInstanceId } from '../solver/sceneGraph';
+import { hasGroundedInComponent, useCadStore } from '../store/useCadStore';
 import type { JointType } from '../types/cad';
 
 const JOINT_TYPES: { id: JointType; label: string; icon: typeof Lock; desc: string }[] = [
@@ -46,8 +50,36 @@ export function JointDialog() {
   );
 
   const comp1HasParent = Boolean(comp1Part?.parentConnection);
-  const isAddMode = jointDraft.mode === 'add' && comp1HasParent;
   const ready = Boolean(jointDraft.component1 && jointDraft.component2);
+  const sameTree = Boolean(
+    jointDraft.component1 &&
+      jointDraft.component2 &&
+      getRootInstanceId(parts, jointDraft.component1.instanceId) ===
+        getRootInstanceId(parts, jointDraft.component2.instanceId),
+  );
+  const bothTreesGrounded = Boolean(
+    jointDraft.component1 &&
+      jointDraft.component2 &&
+      hasGroundedInComponent(parts, jointDraft.component1.instanceId) &&
+      hasGroundedInComponent(parts, jointDraft.component2.instanceId),
+  );
+  const canUseAddMode = comp1HasParent || sameTree || bothTreesGrounded;
+  const isAddMode = jointDraft.mode === 'add' && canUseAddMode;
+
+  const multiPreview = useMemo(() => {
+    if (!isAddMode || !jointDraft.component1 || !jointDraft.component2) return null;
+    return solveMultiJoint(parts, PARTS_CATALOG, jointDraft.component1, jointDraft.component2, {
+      jointType: jointDraft.jointType,
+      solutionIndex: jointDraft.solutionIndex,
+    });
+  }, [
+    isAddMode,
+    parts,
+    jointDraft.component1,
+    jointDraft.component2,
+    jointDraft.jointType,
+    jointDraft.solutionIndex,
+  ]);
 
   return (
     <div className="p-3 flex flex-col gap-3 text-xs h-full overflow-y-auto">
@@ -65,8 +97,8 @@ export function JointDialog() {
         </button>
       </div>
 
-      {/* Multi-joint mode switcher when component1 already has a parent joint */}
-      {comp1HasParent && (
+      {/* Multi-joint mode switcher when component1 already has a parent joint or shares tree/grounded */}
+      {canUseAddMode && (
         <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
           <button
             type="button"
@@ -183,8 +215,49 @@ export function JointDialog() {
 
       {/* Alignment Controls (only for replace/initial joint; add mode auto-solves closed loop) */}
       {isAddMode ? (
-        <div className="p-2.5 rounded bg-violet-500/10 border border-violet-500/30 text-[11px] text-violet-200 leading-relaxed">
-          既存の親ジョイントを保ったまま、2つの穴を幾何学ソルバーで閉ループ結合します。
+        <div className="space-y-2">
+          <div
+            className={`p-2.5 rounded border text-[11px] leading-relaxed ${
+              multiPreview && !multiPreview.ok
+                ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+                : 'bg-violet-500/10 border-violet-500/30 text-violet-200'
+            }`}
+          >
+            {multiPreview ? (
+              multiPreview.ok ? (
+                <>
+                  既存ジョイントを保ったまま <strong>{multiPreview.movedPartCount} 個</strong>{' '}
+                  のパーツ（
+                  {multiPreview.moves
+                    .map((m) => {
+                      const p = parts[m.instanceId];
+                      return p ? (PARTS_CATALOG[p.partTypeId]?.name ?? m.instanceId) : m.instanceId;
+                    })
+                    .join('、')}
+                  ）を協調移動して結合できます（残差誤差:{' '}
+                  {multiPreview.residualErrorMm.toExponential(2)} mm）。
+                </>
+              ) : (
+                multiPreview.reason
+              )
+            ) : (
+              '既存の親ジョイントを保ったまま、可動パーツを協調移動して閉ループ結合します。'
+            )}
+          </div>
+          {ready && (
+            <button
+              type="button"
+              onClick={() =>
+                updateJointDraft({
+                  solutionIndex: jointDraft.solutionIndex === 0 ? 1 : 0,
+                })
+              }
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded text-[11px] font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 cursor-pointer"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>別解へ切替 (現在: 解 #{jointDraft.solutionIndex + 1})</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2 pt-1 border-t border-slate-800">

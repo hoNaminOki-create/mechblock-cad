@@ -573,31 +573,42 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
     return mergeNormalized([stem, ball]);
   }
 
-  // Standard 2L / 3L / 3L-stop pins
+  // Standard 2L / 3L / 3L-stop / 3L-bush pins
   const lengthStuds = def.lengthStuds;
+  const variant = def.geometrySpec?.variant;
   const halfLen = Math.max(2, (lengthStuds * STUD_PITCH) / 2 - insetMm);
   const shaftR = Math.max(1.2, 2.34 - insetMm);
   const lipR = Math.max(1.3, 2.48 - insetMm);
   const grooveR = Math.max(1.1, 2.12 - insetMm);
   const collarR = Math.max(1.5, 3.0 - insetMm);
-  const endStopR = hasStop ? Math.max(1.8, 3.6 - insetMm) : shaftR - 0.45;
+  const endStopR =
+    variant === 'long_bush'
+      ? Math.max(2.0, 3.6 - insetMm)
+      : hasStop
+        ? Math.max(1.8, 3.6 - insetMm)
+        : shaftR - 0.45;
 
   let points: THREE.Vector2[];
   if (lengthStuds >= 3) {
     points = [
       new THREE.Vector2(0, -halfLen),
       new THREE.Vector2(endStopR, -halfLen),
-      ...(hasStop
+      ...(variant === 'long_bush'
         ? [
-            new THREE.Vector2(endStopR, -halfLen + 1.2),
-            new THREE.Vector2(shaftR, -halfLen + 1.2),
+            new THREE.Vector2(endStopR, -halfLen + 7.2),
+            new THREE.Vector2(shaftR, -halfLen + 7.2),
           ]
-        : [
-            new THREE.Vector2(lipR, -halfLen + 0.6),
-            new THREE.Vector2(lipR, -halfLen + 1.3),
-            new THREE.Vector2(grooveR, -halfLen + 1.5),
-            new THREE.Vector2(shaftR, -halfLen + 2.2),
-          ]),
+        : hasStop
+          ? [
+              new THREE.Vector2(endStopR, -halfLen + 1.2),
+              new THREE.Vector2(shaftR, -halfLen + 1.2),
+            ]
+          : [
+              new THREE.Vector2(lipR, -halfLen + 0.6),
+              new THREE.Vector2(lipR, -halfLen + 1.3),
+              new THREE.Vector2(grooveR, -halfLen + 1.5),
+              new THREE.Vector2(shaftR, -halfLen + 2.2),
+            ]),
       new THREE.Vector2(shaftR, -4.4),
       new THREE.Vector2(collarR, -4.4),
       new THREE.Vector2(collarR, -3.5),
@@ -641,17 +652,26 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
 }
 
 function createBushGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
-  const thin = Boolean(def.geometrySpec?.thin);
-  const halfLen = Math.max(1.2, (thin ? 2.0 : 4.0) - insetMm);
-  const outerR = Math.max(2.6, 3.6 - insetMm);
-  const waistR = Math.max(2.4, 3.1 - insetMm);
+  const isSpacer = Boolean(def.geometrySpec?.isSpacer) || def.geometrySpec?.holeType === 'PIN_HOLE';
+  const lengthStuds = def.lengthStuds || 1;
+  const thin = Boolean(def.geometrySpec?.thin) || lengthStuds <= 0.6;
+  const halfLen = Math.max(1.2, (lengthStuds * STUD_PITCH) / 2 - insetMm);
+  const defaultOuterR = ((def.geometrySpec?.outerDiameterStuds ?? 0.9) * STUD_PITCH) / 2;
+  const outerR = Math.max(2.6, defaultOuterR - insetMm);
+  const waistR = Math.max(2.4, outerR - 0.5);
 
   const outerShape = new THREE.Shape();
   outerShape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
-  outerShape.holes.push(createCrossAxlePath(insetMm));
+  if (isSpacer) {
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, HOLE_RADIUS + insetMm * 0.55, 0, Math.PI * 2, true);
+    outerShape.holes.push(hole);
+  } else {
+    outerShape.holes.push(createCrossAxlePath(insetMm));
+  }
 
   const bevel = insetMm > 0 ? 0.05 : 0.22;
-  const depth = halfLen * 2 - bevel * 2;
+  const depth = Math.max(0.8, halfLen * 2 - bevel * 2);
   const endFlange = new THREE.ExtrudeGeometry(outerShape, {
     depth,
     bevelEnabled: true,
@@ -662,7 +682,7 @@ function createBushGeometry(def: PartDefinition, insetMm: number): THREE.BufferG
   });
   endFlange.translate(0, 0, -depth / 2);
 
-  if (insetMm > 0 || thin) return endFlange;
+  if (insetMm > 0 || thin || isSpacer) return endFlange;
 
   const waistShape = new THREE.Shape();
   waistShape.absarc(0, 0, waistR, 0, Math.PI * 2, false);

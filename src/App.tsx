@@ -49,7 +49,9 @@ export function App() {
       }
 
       if (e.key === 'Escape') {
-        if (state.contextMenu) {
+        if (state.dragTarget) {
+          state.cancelKinematicDrag();
+        } else if (state.contextMenu) {
           state.closeContextMenu();
         } else if (state.movingInstanceId) {
           state.cancelMovingPart();

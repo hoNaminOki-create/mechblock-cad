@@ -1,3 +1,5 @@
+import type * as THREE from 'three';
+
 export type ConnectorType =
   | 'PIN_HOLE'
   | 'AXLE_HOLE'
@@ -19,6 +21,8 @@ export interface ConnectorDef {
   localDirection: [number, number, number];
   /** Reference up vector for deterministic 0-radian orientation */
   localUp?: [number, number, number];
+  /** Column-major 4x4 local JointOrigin matrix (16 elements, THREE.Matrix4.elements) */
+  localMatrix?: number[];
   /** Effective length for pins / axles (mm) */
   length?: number;
   gearParams?: {
@@ -56,6 +60,9 @@ export interface PartDefinition {
     variant?: string;
     widthStuds?: number;
     heightStuds?: number;
+    holeType?: 'AXLE_HOLE' | 'PIN_HOLE';
+    isSpacer?: boolean;
+    outerDiameterStuds?: number;
   };
 }
 
@@ -101,6 +108,7 @@ export interface PlacedPart {
   instanceId: string;
   partTypeId: string;
   color: string;
+  grounded?: boolean;
   rootTransform?: RootTransform;
   parentConnection: ParentConnection | null;
   secondaryConstraints: SecondaryConstraint[];
@@ -120,15 +128,70 @@ export interface SolvedConnector {
   worldPosition: [number, number, number];
   worldAxis: [number, number, number];
   worldUp: [number, number, number];
+  worldMatrix: THREE.Matrix4;
 }
 
 export interface SolvedPart {
   instanceId: string;
   worldTransform: WorldTransform;
+  worldMatrix: THREE.Matrix4;
   connectors: Record<string, SolvedConnector>;
 }
 
 export type SolvedScene = Record<string, SolvedPart>;
+
+export interface ClosedLoopConstraint {
+  instanceIdA: string;
+  connectorIdA: string;
+  instanceIdB: string;
+  connectorIdB: string;
+  kind?: 'revolute_mate' | 'slider_mate';
+  solutionIndex?: 0 | 1;
+  weight?: number;
+}
+
+export interface SoftTargetConstraint {
+  instanceId: string;
+  /** Grab point in part local coordinates (mm) */
+  localPoint: [number, number, number];
+  /** Target world position (mm) */
+  targetWorldPosition: [number, number, number];
+  /** Soft constraint weight (default 0.2; hard closed-loop constraints use 10.0) */
+  weight?: number;
+}
+
+export interface ComputeAssemblyOptions {
+  timeSec?: number;
+  softTargets?: SoftTargetConstraint[];
+  extraConstraints?: ClosedLoopConstraint[];
+  lockedInstanceIds?: Set<string>;
+  /** Explicit set of instance IDs whose DOFs are allowed to move */
+  activeDofInstanceIds?: Set<string>;
+  /** Enable initial branch seeding for closed-loop mates (false for warm-start dragging) */
+  seedBranches?: boolean;
+  /** Warm-start initial values (e.g., previous frame solution) */
+  initialStateOverrides?: Record<
+    string,
+    { angleOffset?: number; slideOffset?: number; rootTransform?: RootTransform }
+  >;
+  /** Minimal-motion regularization weight for redundant DOFs */
+  regularizationWeight?: number;
+  maxIterations?: number;
+  initialDamping?: number;
+}
+
+export interface AssemblyComputeResult {
+  solvedScene: SolvedScene;
+  partMatrices: Record<string, THREE.Matrix4>;
+  activeAnglesRad: Record<string, number>;
+  activeSlidesMm: Record<string, number>;
+  activeRootTransforms: Record<string, RootTransform>;
+  converged: boolean;
+  iterations: number;
+  residualErrorMm: number;
+  constraintErrorsMm: number[];
+  warnings: string[];
+}
 
 export interface MotionFrameResult {
   solvedScene: SolvedScene;
@@ -149,6 +212,7 @@ export interface JointDraft {
   angleOffsetDeg: number;
   slideOffsetMm: number;
   flipped: boolean;
+  solutionIndex: 0 | 1;
   isPreviewAnimating: boolean;
 }
 
@@ -187,6 +251,34 @@ export type MateResult =
       ok: false;
       reason: string;
       measurement?: DistanceMeasurement;
+      closestUpdates?: MateAngleUpdate[];
+      residualErrorMm?: number;
+    };
+
+export interface MultiJointMove {
+  instanceId: string;
+  angleOffset?: number;
+  slideOffset?: number;
+  rootTransform?: RootTransform;
+}
+
+export type MultiJointResult =
+  | {
+      ok: true;
+      moves: MultiJointMove[];
+      constraintOwnerId: string;
+      constraint: SecondaryConstraint;
+      residualErrorMm: number;
+      hasAlternateSolution: boolean;
+      movedPartCount: number;
+      measurement: DistanceMeasurement;
+    }
+  | {
+      ok: false;
+      reason: string;
+      measurement?: DistanceMeasurement;
+      closestMoves?: MultiJointMove[];
+      residualErrorMm?: number;
     };
 
 export type SliderMateResult =
