@@ -364,12 +364,19 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
       });
       const rockerId = useCadStore.getState().selectedInstanceId!;
 
+      store.attachPartToConnector(baseId, 'hole_8', 'pin_2L', '#1B2A34', {
+        myConnectorId: 'pin_a',
+        jointType: 'rigid',
+        slideOffset: 0,
+      });
+      const pinBase8Id = useCadStore.getState().selectedInstanceId!;
+
       useCadStore.getState().openJointTool();
       if (order === 'rocker_to_base') {
         useCadStore.getState().selectConnectorForJoint({ instanceId: rockerId, connectorId: 'hole_0' });
-        useCadStore.getState().selectConnectorForJoint({ instanceId: baseId, connectorId: 'hole_8' });
+        useCadStore.getState().selectConnectorForJoint({ instanceId: pinBase8Id, connectorId: 'pin_b' });
       } else {
-        useCadStore.getState().selectConnectorForJoint({ instanceId: baseId, connectorId: 'hole_8' });
+        useCadStore.getState().selectConnectorForJoint({ instanceId: pinBase8Id, connectorId: 'pin_b' });
         useCadStore.getState().selectConnectorForJoint({ instanceId: rockerId, connectorId: 'hole_0' });
       }
       expect(useCadStore.getState().jointDraft.mode).toBe('add');
@@ -614,15 +621,22 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     });
     const pistonId = useCadStore.getState().selectedInstanceId!;
 
+    store.attachPartToConnector(pistonId, 'pin_hole', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const pinPistonId = useCadStore.getState().selectedInstanceId!;
+
     useCadStore.getState().openJointTool();
     useCadStore.getState().selectConnectorForJoint({ instanceId: conrodId, connectorId: 'hole_6' });
-    useCadStore.getState().selectConnectorForJoint({ instanceId: pistonId, connectorId: 'pin_hole' });
+    useCadStore.getState().selectConnectorForJoint({ instanceId: pinPistonId, connectorId: 'pin_b' });
     useCadStore.getState().commitJoint();
 
     const finalState = useCadStore.getState();
     expect(finalState.computedAssembly.residualErrorMm).toBeLessThan(1e-4);
     const pRod = finalState.computedAssembly.solvedScene[conrodId].connectors.hole_6.worldPosition;
-    const pPist = finalState.computedAssembly.solvedScene[pistonId].connectors.pin_hole.worldPosition;
+    const pPist = finalState.computedAssembly.solvedScene[pinPistonId].connectors.pin_b.worldPosition;
     expect(Math.hypot(pRod[0] - pPist[0], pRod[1] - pPist[1])).toBeLessThan(1e-4);
     expect(finalState.parts[pistonId].parentConnection?.slideOffset).not.toBe(0);
   });
@@ -656,9 +670,16 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     });
     const conrod2Id = useCadStore.getState().selectedInstanceId!;
 
+    store.attachPartToConnector(piston2Id, 'pin_hole', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const pinPiston2Id = useCadStore.getState().selectedInstanceId!;
+
     useCadStore.getState().openJointTool();
     useCadStore.getState().selectConnectorForJoint({ instanceId: conrod2Id, connectorId: 'hole_4' });
-    useCadStore.getState().selectConnectorForJoint({ instanceId: piston2Id, connectorId: 'pin_hole' });
+    useCadStore.getState().selectConnectorForJoint({ instanceId: pinPiston2Id, connectorId: 'pin_b' });
     useCadStore.getState().commitJoint();
 
     const s = useCadStore.getState();
@@ -668,7 +689,7 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     expect(Math.hypot(p1a[0] - p1b[0], p1a[1] - p1b[1])).toBeLessThan(1e-4);
 
     const p2a = s.computedAssembly.solvedScene[conrod2Id].connectors.hole_4.worldPosition;
-    const p2b = s.computedAssembly.solvedScene[piston2Id].connectors.pin_hole.worldPosition;
+    const p2b = s.computedAssembly.solvedScene[pinPiston2Id].connectors.pin_b.worldPosition;
     expect(Math.hypot(p2a[0] - p2b[0], p2a[1] - p2b[1])).toBeLessThan(1e-4);
   });
 
@@ -688,8 +709,14 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     });
     const floatChildId = useCadStore.getState().selectedInstanceId!;
 
+    store.attachPartToConnector(groundedId, 'hole_0', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const groundedPinId = useCadStore.getState().selectedInstanceId!;
+
     useCadStore.getState().openJointTool();
-    useCadStore.getState().selectConnectorForJoint({ instanceId: groundedId, connectorId: 'hole_0' });
+    useCadStore.getState().selectConnectorForJoint({ instanceId: groundedPinId, connectorId: 'pin_b' });
     useCadStore.getState().selectConnectorForJoint({ instanceId: floatChildId, connectorId: 'hole_2' });
     useCadStore.getState().commitJoint();
 

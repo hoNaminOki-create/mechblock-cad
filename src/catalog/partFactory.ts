@@ -127,6 +127,8 @@ export type ParametricPartSpec =
       kind: 'straight_beam';
       lengthStuds: number;
       thin?: boolean;
+      axleHoleIndices?: number[];
+      flipFlop?: boolean;
       id?: string;
       name?: string;
     }
@@ -138,6 +140,7 @@ export type ParametricPartSpec =
       armBStuds: number;
       angleDeg: number;
       thin?: boolean;
+      axleHoleIndices?: number[];
     }
   | {
       kind: 'open_frame';
@@ -149,6 +152,16 @@ export type ParametricPartSpec =
   | {
       kind: 'holed_brick';
       lengthStuds: number;
+      widthStuds?: number;
+      holeLayout?: 'between' | 'on_studs' | 'center_axle' | 'side_pin' | 'open_frame';
+      id?: string;
+      name?: string;
+    }
+  | {
+      kind: 'holed_plate';
+      widthStuds: number;
+      lengthStuds: number;
+      axleEndHoles?: boolean;
       id?: string;
       name?: string;
     }
@@ -157,7 +170,16 @@ export type ParametricPartSpec =
       id: string;
       name: string;
       lengthStuds: number;
-      variant?: 'standard' | 'half' | 'axle_pin' | 'towball' | 'long_bush';
+      variant?:
+        | 'standard'
+        | 'half'
+        | 'axle_pin'
+        | 'axle_pin_3L_1a'
+        | 'axle_pin_3L_2a'
+        | 'pin_bar_holder'
+        | 'towball'
+        | 'towball_axle'
+        | 'long_bush';
       hasStop?: boolean;
       friction?: boolean;
     }
@@ -174,6 +196,8 @@ export type ParametricPartSpec =
       kind: 'axle';
       lengthStuds: number;
       hasStop?: boolean;
+      hasStudEnd?: boolean;
+      centerStop?: boolean;
       id?: string;
       name?: string;
     }
@@ -181,6 +205,8 @@ export type ParametricPartSpec =
       kind: 'gear';
       teeth: number;
       bevel?: boolean;
+      doubleBevel?: boolean;
+      crown?: boolean;
       clutch?: boolean;
       id?: string;
       name?: string;
@@ -194,61 +220,102 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
   switch (spec.kind) {
     case 'straight_beam': {
       const thin = Boolean(spec.thin);
+      const flipFlop = Boolean(spec.flipFlop);
+      const axleSet = new Set(spec.axleHoleIndices ?? []);
       const halfSpan = (spec.lengthStuds - 1) / 2;
       const connectors: ConnectorDef[] = [];
       for (let i = 0; i < spec.lengthStuds; i++) {
+        const isAxle = axleSet.has(i);
+        const dir: [number, number, number] =
+          flipFlop && i % 2 === 1 ? [0, 1, 0] : [0, 0, 1];
+        const up: [number, number, number] =
+          flipFlop && i % 2 === 1 ? [0, 0, 1] : [0, 1, 0];
         connectors.push(
           createConnectorFromStuds({
             id: `hole_${i}`,
-            label: `穴 #${i + 1}`,
-            type: 'PIN_HOLE',
+            label: isAxle ? `アクスル穴 #${i + 1}` : `穴 #${i + 1}`,
+            type: isAxle ? 'AXLE_HOLE' : 'PIN_HOLE',
             posStuds: [i - halfSpan, 0, 0],
+            direction: dir,
+            up,
           }),
         );
       }
       return {
-        id: spec.id ?? (thin ? `beam_${spec.lengthStuds}L_thin` : `beam_${spec.lengthStuds}L`),
-        name: spec.name ?? (thin ? `薄型ビーム ${spec.lengthStuds}L` : `ビーム ${spec.lengthStuds}L`),
+        id:
+          spec.id ??
+          (flipFlop
+            ? `beam_flipflop_${spec.lengthStuds}L`
+            : thin
+              ? `beam_${spec.lengthStuds}L_thin`
+              : `beam_${spec.lengthStuds}L`),
+        name:
+          spec.name ??
+          (flipFlop
+            ? `フリップフロップビーム ${spec.lengthStuds}L`
+            : thin
+              ? `薄型ビーム ${spec.lengthStuds}L`
+              : `ビーム ${spec.lengthStuds}L`),
         category: 'beam',
         lengthStuds: spec.lengthStuds,
         connectors,
-        geometrySpec: { kind: 'straight_beam', thin },
+        geometrySpec: {
+          kind: flipFlop ? 'flipflop_beam' : 'straight_beam',
+          thin,
+          flipFlop,
+          axleHoleIndices: spec.axleHoleIndices,
+        },
       };
     }
 
     case 'bent_beam': {
       const connectors: ConnectorDef[] = [];
+      const axleSet = new Set(spec.axleHoleIndices ?? []);
       const rad = (spec.angleDeg * Math.PI) / 180;
       let idx = 0;
 
       if (Math.abs(spec.angleDeg - 90) < 0.01) {
         for (let i = 0; i < spec.armAStuds; i++) {
+          const holeIdx = idx++;
+          const isAxle = axleSet.has(holeIdx);
           connectors.push(
             createConnectorFromStuds({
-              id: `hole_${idx++}`,
-              label: i === 0 ? 'コーナー穴 #1' : `横穴 #${idx}`,
-              type: 'PIN_HOLE',
+              id: `hole_${holeIdx}`,
+              label: isAxle
+                ? `アクスル穴 #${holeIdx + 1}`
+                : i === 0
+                  ? 'コーナー穴 #1'
+                  : `横穴 #${holeIdx + 1}`,
+              type: isAxle ? 'AXLE_HOLE' : 'PIN_HOLE',
               posStuds: [i, 0, 0],
             }),
           );
         }
         for (let j = 1; j < spec.armBStuds; j++) {
+          const holeIdx = idx++;
+          const isAxle = axleSet.has(holeIdx);
           connectors.push(
             createConnectorFromStuds({
-              id: `hole_${idx++}`,
-              label: `縦穴 #${idx}`,
-              type: 'PIN_HOLE',
+              id: `hole_${holeIdx}`,
+              label: isAxle ? `アクスル穴 #${holeIdx + 1}` : `縦穴 #${holeIdx + 1}`,
+              type: isAxle ? 'AXLE_HOLE' : 'PIN_HOLE',
               posStuds: [0, j, 0],
             }),
           );
         }
       } else {
         for (let i = spec.armAStuds - 1; i >= 0; i--) {
+          const holeIdx = idx++;
+          const isAxle = axleSet.has(holeIdx);
           connectors.push(
             createConnectorFromStuds({
-              id: `hole_${idx++}`,
-              label: i === 0 ? 'ベント中央穴' : `左腕穴 #${idx}`,
-              type: 'PIN_HOLE',
+              id: `hole_${holeIdx}`,
+              label: isAxle
+                ? `アクスル穴 #${holeIdx + 1}`
+                : i === 0
+                  ? 'ベント中央穴'
+                  : `左腕穴 #${holeIdx + 1}`,
+              type: isAxle ? 'AXLE_HOLE' : 'PIN_HOLE',
               posStuds: [-i, 0, 0],
             }),
           );
@@ -256,11 +323,13 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
         const dirX = Math.cos(rad);
         const dirY = Math.sin(rad);
         for (let j = 1; j < spec.armBStuds; j++) {
+          const holeIdx = idx++;
+          const isAxle = axleSet.has(holeIdx);
           connectors.push(
             createConnectorFromStuds({
-              id: `hole_${idx++}`,
-              label: `右腕穴 #${idx}`,
-              type: 'PIN_HOLE',
+              id: `hole_${holeIdx}`,
+              label: isAxle ? `アクスル穴 #${holeIdx + 1}` : `右腕穴 #${holeIdx + 1}`,
+              type: isAxle ? 'AXLE_HOLE' : 'PIN_HOLE',
               posStuds: [j * dirX, j * dirY, 0],
             }),
           );
@@ -279,6 +348,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           armBStuds: spec.armBStuds,
           angleDeg: spec.angleDeg,
           thin: Boolean(spec.thin),
+          axleHoleIndices: spec.axleHoleIndices,
         },
       };
     }
@@ -315,42 +385,270 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
     }
 
     case 'holed_brick': {
+      const widthStuds = spec.widthStuds ?? 1;
+      const holeLayout = spec.holeLayout ?? 'between';
       const connectors: ConnectorDef[] = [];
-      const halfSpan = (spec.lengthStuds - 1) / 2;
-      const holeCount = Math.max(1, spec.lengthStuds - 1);
-      const holeOffset = (holeCount - 1) / 2;
+      const halfX = (spec.lengthStuds - 1) / 2;
+      const halfZ = (widthStuds - 1) / 2;
 
-      for (let i = 0; i < holeCount; i++) {
-        connectors.push(
-          createConnectorFromStuds({
-            id: `hole_${i}`,
-            label: `側面穴 #${i + 1}`,
-            type: 'PIN_HOLE',
-            posStuds: [i - holeOffset, 0, 0],
-          }),
-        );
-      }
-      for (let s = 0; s < spec.lengthStuds; s++) {
-        connectors.push(
-          createConnectorFromStuds({
-            id: `stud_${s}`,
-            label: `ポッチ #${s + 1}`,
-            type: 'STUD',
-            posStuds: [s - halfSpan, 0, 0],
-            offsetMm: [0, 4.8, 0],
-            direction: [0, 1, 0],
-            up: [0, 0, 1],
-          }),
-        );
+      if (holeLayout === 'open_frame') {
+        const holeCount = Math.max(1, spec.lengthStuds - 1);
+        const holeOffset = (holeCount - 1) / 2;
+        let holeIdx = 0;
+        for (const zSide of [-widthStuds / 2, widthStuds / 2]) {
+          for (let i = 0; i < holeCount; i++) {
+            connectors.push(
+              createConnectorFromStuds({
+                id: `hole_${holeIdx++}`,
+                label: `長辺穴 #${holeIdx}`,
+                type: 'PIN_HOLE',
+                posStuds: [i - holeOffset, 0, zSide],
+              }),
+            );
+          }
+        }
+        const endHoleCount = Math.max(1, widthStuds - 1);
+        const endHoleOffset = (endHoleCount - 1) / 2;
+        for (const xSide of [-spec.lengthStuds / 2, spec.lengthStuds / 2]) {
+          for (let j = 0; j < endHoleCount; j++) {
+            connectors.push(
+              createConnectorFromStuds({
+                id: `hole_${holeIdx++}`,
+                label: `短辺穴 #${holeIdx}`,
+                type: 'PIN_HOLE',
+                posStuds: [xSide, 0, j - endHoleOffset],
+                direction: [1, 0, 0],
+                up: [0, 1, 0],
+              }),
+            );
+          }
+        }
+        let studIdx = 0;
+        for (let r = 0; r < widthStuds; r++) {
+          for (let c = 0; c < spec.lengthStuds; c++) {
+            const isEdge =
+              r === 0 || r === widthStuds - 1 || c === 0 || c === spec.lengthStuds - 1;
+            if (!isEdge) continue;
+            const sx = c - halfX;
+            const sz = r - halfZ;
+            connectors.push(
+              createConnectorFromStuds({
+                id: `stud_${studIdx}`,
+                label: `ポッチ (${c + 1},${r + 1})`,
+                type: 'STUD',
+                posStuds: [sx, 0, sz],
+                offsetMm: [0, 4.8, 0],
+                direction: [0, 1, 0],
+                up: [0, 0, 1],
+              }),
+              createConnectorFromStuds({
+                id: `antistud_${studIdx}`,
+                label: `裏面 (${c + 1},${r + 1})`,
+                type: 'ANTI_STUD',
+                posStuds: [sx, 0, sz],
+                offsetMm: [0, -4.8, 0],
+                direction: [0, -1, 0],
+                up: [0, 0, 1],
+              }),
+            );
+            studIdx++;
+          }
+        }
+      } else {
+        if (holeLayout === 'center_axle') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'hole_0',
+              label: '側面アクスル穴',
+              type: 'AXLE_HOLE',
+              posStuds: [0, 0, 0],
+            }),
+          );
+        } else if (holeLayout === 'side_pin') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'pin_0',
+              label: '側面固定ピン',
+              type: 'PIN',
+              posStuds: [0, 0, 0.5],
+              lengthStuds: 1,
+            }),
+          );
+        } else if (holeLayout === 'on_studs') {
+          for (let i = 0; i < spec.lengthStuds; i++) {
+            connectors.push(
+              createConnectorFromStuds({
+                id: `hole_${i}`,
+                label: `側面穴 #${i + 1}`,
+                type: 'PIN_HOLE',
+                posStuds: [i - halfX, 0, 0],
+              }),
+            );
+          }
+        } else {
+          const holeCount = Math.max(1, spec.lengthStuds - 1);
+          const holeOffset = (holeCount - 1) / 2;
+          for (let i = 0; i < holeCount; i++) {
+            connectors.push(
+              createConnectorFromStuds({
+                id: `hole_${i}`,
+                label: `側面穴 #${i + 1}`,
+                type: 'PIN_HOLE',
+                posStuds: [i - holeOffset, 0, 0],
+              }),
+            );
+          }
+        }
+
+        let studIdx = 0;
+        for (let r = 0; r < widthStuds; r++) {
+          for (let c = 0; c < spec.lengthStuds; c++) {
+            const sx = c - halfX;
+            const sz = r - halfZ;
+            connectors.push(
+              createConnectorFromStuds({
+                id: `stud_${studIdx}`,
+                label: `ポッチ #${studIdx + 1}`,
+                type: 'STUD',
+                posStuds: [sx, 0, sz],
+                offsetMm: [0, 4.8, 0],
+                direction: [0, 1, 0],
+                up: [0, 0, 1],
+              }),
+              createConnectorFromStuds({
+                id: `antistud_${studIdx}`,
+                label: `裏面 #${studIdx + 1}`,
+                type: 'ANTI_STUD',
+                posStuds: [sx, 0, sz],
+                offsetMm: [0, -4.8, 0],
+                direction: [0, -1, 0],
+                up: [0, 0, 1],
+              }),
+            );
+            studIdx++;
+          }
+        }
       }
 
       return {
-        id: spec.id ?? (spec.lengthStuds === 2 ? 'brick_1x2_hole' : `brick_1x${spec.lengthStuds}_holes`),
-        name: spec.name ?? `穴あきブロック 1×${spec.lengthStuds}`,
-        category: 'frame',
+        id:
+          spec.id ??
+          (spec.lengthStuds <= 2 && widthStuds === 1
+            ? `brick_1x${spec.lengthStuds}_hole`
+            : `brick_${widthStuds}x${spec.lengthStuds}_holes`),
+        name:
+          spec.name ??
+          `穴あきブロック ${widthStuds}×${spec.lengthStuds}`,
+        category: 'brick',
         lengthStuds: spec.lengthStuds,
         connectors,
-        geometrySpec: { kind: 'holed_brick' },
+        geometrySpec: {
+          kind: holeLayout === 'open_frame' ? 'open_brick' : 'holed_brick',
+          widthStuds,
+          holeLayout,
+        },
+      };
+    }
+
+    case 'holed_plate': {
+      const connectors: ConnectorDef[] = [];
+      const halfX = (spec.lengthStuds - 1) / 2;
+      const halfZ = (spec.widthStuds - 1) / 2;
+
+      if (spec.axleEndHoles) {
+        for (let i = 0; i < spec.lengthStuds; i++) {
+          const isEnd = i === 0 || i === spec.lengthStuds - 1;
+          const x = i - halfX;
+          if (isEnd) {
+            connectors.push(
+              createConnectorFromStuds({
+                id: `hole_${i}`,
+                label: `端アクスル穴 #${i === 0 ? 1 : 2}`,
+                type: 'AXLE_HOLE',
+                posStuds: [x, 0, 0],
+                direction: [0, 1, 0],
+                up: [0, 0, 1],
+              }),
+            );
+          } else {
+            connectors.push(
+              createConnectorFromStuds({
+                id: `stud_${i}`,
+                label: `ポッチ #${i}`,
+                type: 'STUD',
+                posStuds: [x, 0, 0],
+                offsetMm: [0, 1.6, 0],
+                direction: [0, 1, 0],
+                up: [0, 0, 1],
+              }),
+              createConnectorFromStuds({
+                id: `antistud_${i}`,
+                label: `裏面 #${i}`,
+                type: 'ANTI_STUD',
+                posStuds: [x, 0, 0],
+                offsetMm: [0, -1.6, 0],
+                direction: [0, -1, 0],
+                up: [0, 0, 1],
+              }),
+            );
+          }
+        }
+      } else {
+        const holeCount = Math.max(1, spec.lengthStuds - 1);
+        const holeOffset = (holeCount - 1) / 2;
+        for (let i = 0; i < holeCount; i++) {
+          connectors.push(
+            createConnectorFromStuds({
+              id: `hole_${i}`,
+              label: `上面穴 #${i + 1}`,
+              type: 'PIN_HOLE',
+              posStuds: [i - holeOffset, 0, 0],
+              direction: [0, 1, 0],
+              up: [0, 0, 1],
+            }),
+          );
+        }
+        let studIdx = 0;
+        for (let r = 0; r < spec.widthStuds; r++) {
+          for (let c = 0; c < spec.lengthStuds; c++) {
+            const sx = c - halfX;
+            const sz = r - halfZ;
+            connectors.push(
+              createConnectorFromStuds({
+                id: `stud_${studIdx}`,
+                label: `ポッチ #${studIdx + 1}`,
+                type: 'STUD',
+                posStuds: [sx, 0, sz],
+                offsetMm: [0, 1.6, 0],
+                direction: [0, 1, 0],
+                up: [0, 0, 1],
+              }),
+              createConnectorFromStuds({
+                id: `antistud_${studIdx}`,
+                label: `裏面 #${studIdx + 1}`,
+                type: 'ANTI_STUD',
+                posStuds: [sx, 0, sz],
+                offsetMm: [0, -1.6, 0],
+                direction: [0, -1, 0],
+                up: [0, 0, 1],
+              }),
+            );
+            studIdx++;
+          }
+        }
+      }
+
+      return {
+        id: spec.id ?? `plate_${spec.widthStuds}x${spec.lengthStuds}_holes`,
+        name: spec.name ?? `穴あきプレート ${spec.widthStuds}×${spec.lengthStuds}`,
+        category: 'brick',
+        lengthStuds: spec.lengthStuds,
+        connectors,
+        geometrySpec: {
+          kind: 'holed_plate',
+          widthStuds: spec.widthStuds,
+          holeLayout: spec.axleEndHoles ? 'axle_ends' : 'center_holes',
+        },
       };
     }
 
@@ -403,6 +701,120 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
             }),
           ],
           geometrySpec: { kind: 'pin_with_axle', variant },
+        };
+      }
+      if (variant === 'axle_pin_3L_1a') {
+        return {
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          connectors: [
+            createConnectorFromStuds({
+              id: 'pin_a',
+              label: 'ピン側 A (-8mm)',
+              type: 'PIN',
+              posStuds: [0, 0, -1],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_mid',
+              label: 'ピン中央 (0mm)',
+              type: 'PIN',
+              posStuds: [0, 0, 0],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'axle_b',
+              label: 'アクスル側 (+8mm)',
+              type: 'AXLE',
+              posStuds: [0, 0, 1],
+              lengthStuds: 1,
+            }),
+          ],
+          geometrySpec: { kind: 'pin_with_axle', variant, lengthStuds: 3 },
+        };
+      }
+      if (variant === 'axle_pin_3L_2a') {
+        return {
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          connectors: [
+            createConnectorFromStuds({
+              id: 'pin_a',
+              label: 'ピン側 (-8mm)',
+              type: 'PIN',
+              posStuds: [0, 0, -1],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'axle_mid',
+              label: 'アクスル中央 (0mm)',
+              type: 'AXLE',
+              posStuds: [0, 0, 0],
+              lengthStuds: 2,
+            }),
+            createConnectorFromStuds({
+              id: 'axle_b',
+              label: 'アクスル側 (+8mm)',
+              type: 'AXLE',
+              posStuds: [0, 0, 1],
+              lengthStuds: 2,
+            }),
+          ],
+          geometrySpec: { kind: 'pin_with_axle', variant, lengthStuds: 3 },
+        };
+      }
+      if (variant === 'pin_bar_holder') {
+        return {
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          connectors: [
+            createConnectorFromStuds({
+              id: 'pin_a',
+              label: 'ピン側 (-4mm)',
+              type: 'PIN',
+              posStuds: [0, 0, -0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'hole_b',
+              label: 'バー/ピン垂直穴',
+              type: 'PIN_HOLE',
+              posStuds: [0, 0, 0.65],
+              direction: [0, 1, 0],
+              up: [0, 0, 1],
+            }),
+          ],
+          geometrySpec: { kind: 'pin_bar_holder', variant },
+        };
+      }
+      if (variant === 'towball_axle') {
+        return {
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          connectors: [
+            createConnectorFromStuds({
+              id: 'axle_a',
+              label: 'アクスル側 (-4mm)',
+              type: 'AXLE',
+              posStuds: [0, 0, -0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'ball_b',
+              label: 'ボール先端 (+5mm)',
+              type: 'PIN',
+              posStuds: [0, 0, 0.625],
+            }),
+          ],
+          geometrySpec: { kind: 'pin_towball', variant },
         };
       }
       if (variant === 'towball') {
@@ -548,26 +960,64 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           }),
         );
       }
+      if (spec.hasStudEnd) {
+        connectors.push(
+          createConnectorFromStuds({
+            id: 'stud_end',
+            label: 'ポッチ端',
+            type: 'STUD',
+            posStuds: [0, 0, -halfSpan - 0.5],
+            direction: [0, 0, -1],
+            up: [0, 1, 0],
+          }),
+        );
+      }
       return {
-        id: spec.id ?? (spec.hasStop ? `axle_${spec.lengthStuds}L_stop` : `axle_${spec.lengthStuds}L`),
+        id:
+          spec.id ??
+          (spec.hasStudEnd
+            ? `axle_${spec.lengthStuds}L_stud`
+            : spec.centerStop
+              ? `axle_${spec.lengthStuds}L_center_stop`
+              : spec.hasStop
+                ? `axle_${spec.lengthStuds}L_stop`
+                : `axle_${spec.lengthStuds}L`),
         name:
           spec.name ??
-          (spec.hasStop
-            ? `ストップ付アクスル ${spec.lengthStuds}L`
-            : `アクスル ${spec.lengthStuds}L`),
+          (spec.hasStudEnd
+            ? `ポッチ付アクスル ${spec.lengthStuds}L`
+            : spec.centerStop
+              ? `センターストップ付アクスル ${spec.lengthStuds}L`
+              : spec.hasStop
+                ? `ストップ付アクスル ${spec.lengthStuds}L`
+                : `アクスル ${spec.lengthStuds}L`),
         category: 'axle',
         lengthStuds: spec.lengthStuds,
         connectors,
-        geometrySpec: { kind: 'axle', hasStop: Boolean(spec.hasStop) },
+        geometrySpec: {
+          kind: 'axle',
+          hasStop: Boolean(spec.hasStop),
+          variant: spec.hasStudEnd
+            ? 'stud_end'
+            : spec.centerStop
+              ? 'center_stop'
+              : undefined,
+        },
       };
     }
 
     case 'gear': {
       const pitchRadius = spec.teeth / 2;
-      if (spec.bevel) {
+      if (spec.bevel || spec.doubleBevel || spec.crown) {
+        const prefix = spec.doubleBevel ? 'double_bevel' : spec.crown ? 'crown' : 'bevel';
+        const defaultName = spec.doubleBevel
+          ? `両面かさ歯車 ${spec.teeth}T`
+          : spec.crown
+            ? `クラウンギア ${spec.teeth}T`
+            : `かさ歯車 ${spec.teeth}T`;
         return {
-          id: spec.id ?? `bevel_${spec.teeth}T`,
-          name: spec.name ?? `かさ歯車 ${spec.teeth}T`,
+          id: spec.id ?? `${prefix}_${spec.teeth}T`,
+          name: spec.name ?? defaultName,
           category: 'gear',
           lengthStuds: Math.max(1, Math.round(spec.teeth / 8)),
           connectors: [
@@ -579,13 +1029,17 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
             }),
             createConnectorFromStuds({
               id: 'teeth',
-              label: `かさ歯車 (${spec.teeth}T)`,
+              label: `${defaultName}`,
               type: 'GEAR',
               posStuds: [0, 0, 0],
               gearParams: { teeth: spec.teeth, pitchRadius, module: 1.0 },
             }),
           ],
-          geometrySpec: { kind: 'bevel_gear', teeth: spec.teeth },
+          geometrySpec: {
+            kind: 'bevel_gear',
+            teeth: spec.teeth,
+            variant: prefix,
+          },
         };
       }
 

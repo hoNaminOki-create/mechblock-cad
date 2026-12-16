@@ -4,7 +4,10 @@ import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
 import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
-import { areConnectorsCompatible } from '../solver/mateSolver';
+import {
+  areConnectorsCompatible,
+  areJointConnectorsCompatible,
+} from '../solver/mateSolver';
 import {
   getMovingGroupIdsForMoveTool,
   useCadStore,
@@ -125,13 +128,30 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
       );
     }
     if (toolMode === 'joint') {
+      if (jointDraft.component1) {
+        const comp1Part = parts[jointDraft.component1.instanceId];
+        const comp1Def = comp1Part ? PARTS_CATALOG[comp1Part.partTypeId] : undefined;
+        const comp1Conn = comp1Def?.connectors.find(
+          (c) => c.id === jointDraft.component1?.connectorId,
+        );
+        if (comp1Conn) {
+          if (part.instanceId === jointDraft.component1.instanceId) {
+            return def.connectors.filter((c) => c.id === comp1Conn.id);
+          }
+          return def.connectors.filter(
+            (c) =>
+              c.type !== 'GEAR' &&
+              areJointConnectorsCompatible(comp1Conn.type, c.type),
+          );
+        }
+      }
       return def.connectors.filter((c) => c.type !== 'GEAR');
     }
     if (toolMode === 'select' && isSelected) {
       return def.connectors;
     }
     return [];
-  }, [toolMode, activeDef, def, isSelected, isBeingMoved]);
+  }, [toolMode, activeDef, def, isSelected, isBeingMoved, jointDraft.component1, parts, part.instanceId]);
 
   if (!def) return null;
 
@@ -282,6 +302,8 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     >
       <mesh
         geometry={geometry}
+        castShadow={!isBeingMoved}
+        receiveShadow
         onPointerDown={handleMeshPointerDown}
         onClick={handleMeshClick}
         onDoubleClick={handleDoubleClick}
@@ -352,14 +374,24 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
         const isHovered = hoveredConnectorId === conn.id;
         const isPinned = isMateFirst || isJoint1 || isJoint2;
 
+        const isJoint2Candidate =
+          toolMode === 'joint' &&
+          Boolean(jointDraft.component1) &&
+          !jointDraft.component2 &&
+          !isJoint1;
+
         const markerColor = isJoint1
           ? '#a855f7'
           : isJoint2 || isMateFirst
             ? '#22c55e'
             : toolMode === 'joint'
-              ? isHovered
-                ? '#c084fc'
-                : '#8b5cf6'
+              ? isJoint2Candidate
+                ? isHovered
+                  ? '#34d399'
+                  : '#10b981'
+                : isHovered
+                  ? '#c084fc'
+                  : '#8b5cf6'
               : toolMode === 'mate'
                 ? isHovered
                   ? '#4ade80'

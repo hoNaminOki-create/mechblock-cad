@@ -246,6 +246,34 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
         parentConnection: null,
         secondaryConstraints: [],
       },
+      pin_base: {
+        instanceId: 'pin_base',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'grounded_base',
+          parentConnectorId: 'hole_8',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      pin_left: {
+        instanceId: 'pin_left',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'grounded_base',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
       ...makeThreePartSubAssembly('sub', [60, 40, 0], 0.6),
     };
 
@@ -261,14 +289,14 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
       computedAssembly: computed,
     });
 
-    // Select child part's connector (sub_beamB.hole_4) and connect to grounded_base.hole_8 -> Case A
+    // Select child part's connector (sub_beamB.hole_4) and connect to pin_base.pin_b -> Case A
     useCadStore.getState().selectConnectorForJoint({
       instanceId: 'sub_beamB',
       connectorId: 'hole_4',
     });
     useCadStore.getState().selectConnectorForJoint({
-      instanceId: 'grounded_base',
-      connectorId: 'hole_8',
+      instanceId: 'pin_base',
+      connectorId: 'pin_b',
     });
 
     const draftAfterSelect = useCadStore.getState().jointDraft;
@@ -279,14 +307,10 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
     const afterState = useCadStore.getState();
     const afterSolved = afterState.computedAssembly.solvedScene;
 
-    // Connectors should coincide with slideOffsetMm = STUD_PITCH (both PIN_HOLE)
-    const targetHolePos = new THREE.Vector3(
-      ...afterSolved.grounded_base.connectors.hole_8.worldPosition,
+    // Connectors should coincide with pin_base.pin_b
+    const expectedPos = new THREE.Vector3(
+      ...afterSolved.pin_base.connectors.pin_b.worldPosition,
     );
-    const targetHoleZ = new THREE.Vector3(
-      ...afterSolved.grounded_base.connectors.hole_8.worldAxis,
-    );
-    const expectedPos = targetHolePos.clone().addScaledVector(targetHoleZ, STUD_PITCH);
     const actualBConnPos = new THREE.Vector3(
       ...afterSolved.sub_beamB.connectors.hole_4.worldPosition,
     );
@@ -317,8 +341,8 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
       connectorId: 'hole_0',
     });
     useCadStore.getState().selectConnectorForJoint({
-      instanceId: 'grounded_base',
-      connectorId: 'hole_0',
+      instanceId: 'pin_left',
+      connectorId: 'pin_b',
     });
     expect(useCadStore.getState().jointDraft.mode).toBe('add');
   });
@@ -337,7 +361,7 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
       },
       // Larger ungrounded group (3 parts)
       ...makeThreePartSubAssembly('big', [0, 0, 0], 0),
-      // Smaller ungrounded group (1 part)
+      // Smaller ungrounded group (2 parts)
       small_beam: {
         instanceId: 'small_beam',
         partTypeId: 'beam_5L',
@@ -345,6 +369,20 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
         grounded: false,
         rootTransform: { position: [80, 40, 0], quaternion: [0, 0, 0, 1] },
         parentConnection: null,
+        secondaryConstraints: [],
+      },
+      small_pin: {
+        instanceId: 'small_pin',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'small_beam',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
         secondaryConstraints: [],
       },
     };
@@ -359,14 +397,14 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
       computedAssembly: computed,
     });
 
-    // Even if user clicks big_beamA first and small_beam second, small_beam (size 1) moves to big (size 3)!
+    // Even if user clicks big_beamA first and small_pin second, small group (size 2) moves to big (size 3)!
     useCadStore.getState().selectConnectorForJoint({
       instanceId: 'big_beamA',
       connectorId: 'hole_0',
     });
     useCadStore.getState().selectConnectorForJoint({
-      instanceId: 'small_beam',
-      connectorId: 'hole_0',
+      instanceId: 'small_pin',
+      connectorId: 'pin_b',
     });
     expect(useCadStore.getState().jointDraft.mode).toBe('replace');
     useCadStore.getState().commitJoint();
@@ -374,7 +412,7 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
     const afterFK = useCadStore.getState().computedAssembly.solvedScene;
     const bigPosAfter = new THREE.Vector3(...afterFK.big_beamA.worldTransform.position);
     expect(bigPosBefore.distanceTo(bigPosAfter)).toBeLessThan(1e-4);
-    expect(useCadStore.getState().parts.small_beam.parentConnection?.parentInstanceId).toBe(
+    expect(useCadStore.getState().parts.small_pin.parentConnection?.parentInstanceId).toBe(
       'big_beamA',
     );
   });

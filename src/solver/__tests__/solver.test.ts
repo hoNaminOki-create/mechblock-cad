@@ -873,10 +873,17 @@ describe('Sub-assembly re-rooting, multi-part Joint, and collision-free auto-pla
     });
     const subChildId = useCadStore.getState().selectedInstanceId!;
 
-    // Join subChildId (hole_2) onto baseId (hole_0)
+    // Attach a pin to baseId.hole_0 so Joint connects opposite-gender hole <-> pin
+    store.attachPartToConnector(baseId, 'hole_0', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const basePinId = useCadStore.getState().selectedInstanceId!;
+
+    // Join subChildId (hole_2) onto basePinId (pin_b)
     useCadStore.getState().openJointTool();
     useCadStore.getState().selectConnectorForJoint({ instanceId: subChildId, connectorId: 'hole_2' });
-    useCadStore.getState().selectConnectorForJoint({ instanceId: baseId, connectorId: 'hole_0' });
+    useCadStore.getState().selectConnectorForJoint({ instanceId: basePinId, connectorId: 'pin_b' });
     useCadStore.getState().commitJoint();
 
     const finalParts = useCadStore.getState().parts;

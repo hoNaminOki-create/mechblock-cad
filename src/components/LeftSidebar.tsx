@@ -20,6 +20,7 @@ import { PartThumbnail } from './PartThumbnail';
 const CATEGORY_TABS: { id: 'all' | PartCategory; label: string }[] = [
   { id: 'all', label: 'すべて' },
   { id: 'beam', label: 'ビーム' },
+  { id: 'brick', label: 'ブリック' },
   { id: 'frame', label: 'フレーム' },
   { id: 'pin', label: 'ピン' },
   { id: 'axle', label: 'アクスル' },

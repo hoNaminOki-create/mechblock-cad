@@ -168,7 +168,15 @@ export function JointDialog() {
               {comp2Def
                 ? `${comp2Def.name} (${comp2Conn?.label ?? jointDraft.component2?.connectorId})`
                 : jointDraft.component1
-                  ? '3D上のコネクタを選択'
+                  ? comp1Conn?.type === 'PIN_HOLE'
+                    ? 'ピンまたはアクスルを選択'
+                    : comp1Conn?.type === 'AXLE_HOLE'
+                      ? 'アクスルを選択'
+                      : comp1Conn?.type === 'PIN'
+                        ? 'ビーム等の穴を選択'
+                        : comp1Conn?.type === 'AXLE'
+                          ? 'アクスル穴またはピン穴を選択'
+                          : '対応するコネクタを選択'
                   : '待機中'}
             </strong>
           </span>

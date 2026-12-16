@@ -25,6 +25,7 @@ import {
 } from '../solver/interferenceSolver';
 import {
   areConnectorsCompatible,
+  areJointConnectorsCompatible,
 } from '../solver/mateSolver';
 import {
   rerootSubtreeAt,
@@ -129,6 +130,7 @@ interface CadState {
   // BVH Interference toggle & CAD View options
   interferenceEnabled: boolean;
   showEdges: boolean;
+  showFloor: boolean;
   showTransformGizmo: boolean;
   showJointOrigins: boolean;
   cameraPreset: { preset: CameraPreset; seq: number };
@@ -160,6 +162,7 @@ interface CadState {
   clearStatus: () => void;
   toggleInterference: () => void;
   toggleShowEdges: () => void;
+  toggleShowFloor: () => void;
   toggleTransformGizmo: () => void;
   toggleShowJointOrigins: () => void;
   togglePartGrounded: (instanceId: string) => void;
@@ -790,6 +793,18 @@ function inferDefaultJointType(
   childCategory?: PlacedPart['partTypeId'] extends string ? string : never,
 ): JointType {
   if (conn1Type === 'SLIDER_CARRIAGE' || conn2Type === 'SLIDER_RAIL') return 'slider';
+  if (
+    (conn1Type === 'AXLE' && conn2Type === 'AXLE_HOLE') ||
+    (conn1Type === 'AXLE_HOLE' && conn2Type === 'AXLE')
+  ) {
+    return 'rigid';
+  }
+  if (
+    (conn1Type === 'STUD' && conn2Type === 'ANTI_STUD') ||
+    (conn1Type === 'ANTI_STUD' && conn2Type === 'STUD')
+  ) {
+    return 'rigid';
+  }
   if (conn1Type === 'AXLE' || conn2Type === 'AXLE') return 'cylindrical';
   if (childCategory === 'pin' && conn1Type === 'PIN' && conn2Type === 'PIN_HOLE') {
     return 'rigid';
@@ -881,6 +896,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   playbackSpeed: 1.0,
   interferenceEnabled: true,
   showEdges: true,
+  showFloor: true,
   showTransformGizmo: false,
   showJointOrigins: false,
   cameraPreset: { preset: 'iso', seq: 0 },
@@ -957,6 +973,15 @@ export const useCadStore = create<CadState>((set, get) => ({
     })),
 
   toggleShowEdges: () => set((s) => ({ showEdges: !s.showEdges })),
+
+  toggleShowFloor: () =>
+    set((s) => ({
+      showFloor: !s.showFloor,
+      statusMessage: {
+        type: 'info',
+        text: !s.showFloor ? 'Studio 床ステージを表示しました。' : 'Studio 床ステージを非表示にしました。',
+      },
+    })),
 
   toggleTransformGizmo: () => set((s) => ({ showTransformGizmo: !s.showTransformGizmo })),
 
@@ -2299,7 +2324,22 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     if (!component1) {
       const part1 = state.parts[ref.instanceId];
+      const conn1 = part1
+        ? PARTS_CATALOG[part1.partTypeId]?.connectors.find((c) => c.id === ref.connectorId)
+        : undefined;
       const hasParent = Boolean(part1?.parentConnection);
+      const nextHint =
+        conn1?.type === 'PIN_HOLE'
+          ? 'コンポーネント1（穴）を選択しました。次に接続するピンまたはアクスルをクリックしてください。'
+          : conn1?.type === 'AXLE_HOLE'
+            ? 'コンポーネント1（アクスル穴）を選択しました。次に接続するアクスルをクリックしてください。'
+            : conn1?.type === 'PIN'
+              ? 'コンポーネント1（ピン）を選択しました。次にビームやブロックの穴をクリックしてください。'
+              : conn1?.type === 'AXLE'
+                ? 'コンポーネント1（アクスル）を選択しました。次にアクスル穴またはピン穴をクリックしてください。'
+                : conn1?.type === 'STUD' || conn1?.type === 'ANTI_STUD'
+                  ? '対応するポッチ/裏面を選択してください。'
+                  : 'コンポーネント1を選択しました。次に接続先の対応コネクタをクリックしてください。';
       set({
         jointDraft: {
           ...state.jointDraft,
@@ -2308,7 +2348,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         },
         statusMessage: {
           type: 'info',
-          text: 'コンポーネント1を選択しました。次にコンポーネント2（固定・親側）のコネクタをクリックしてください。',
+          text: nextHint,
         },
       });
       return;
@@ -2332,6 +2372,24 @@ export const useCadStore = create<CadState>((set, get) => ({
     const conn2 = part2
       ? PARTS_CATALOG[part2.partTypeId]?.connectors.find((c) => c.id === ref.connectorId)
       : undefined;
+
+    if (!conn1 || !conn2 || !areJointConnectorsCompatible(conn1.type, conn2.type)) {
+      const mismatchReason =
+        conn1?.type === 'PIN_HOLE' && conn2?.type === 'PIN_HOLE'
+          ? 'ビーム等の穴同士は直接ジョイントできません。もう一方はピンまたはアクスルを選択してください。'
+          : conn1?.type === 'AXLE_HOLE' && conn2?.type !== 'AXLE'
+            ? 'アクスル穴（十字穴）にはアクスル（十字軸）を選択してください。'
+            : conn1?.type === 'PIN' && conn2?.type === 'PIN'
+              ? 'ピン同士は直接ジョイントできません。もう一方はビームやブロックの穴を選択してください。'
+              : 'このコネクタ同士はジョイントできません。対応するオス/メス（穴とピン・アクスル等）を選択してください。';
+      set({
+        statusMessage: {
+          type: 'error',
+          text: mismatchReason,
+        },
+      });
+      return;
+    }
 
     const childCat = part1 ? PARTS_CATALOG[part1.partTypeId]?.category : undefined;
     const jointType =

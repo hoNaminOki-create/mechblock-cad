@@ -38,6 +38,22 @@ export function areConnectorsCompatible(a: ConnectorType, b: ConnectorType): boo
   );
 }
 
+/**
+ * Joint (J) ツール用の厳密な凹凸・種別マッチング判定。
+ * ビーム等の穴 (PIN_HOLE) に対してはピン/アクスル (PIN/AXLE)、
+ * アクスル穴 (AXLE_HOLE) に対してはアクスル (AXLE) のように、必ず対応する相手側のみを許可する。
+ */
+export function areJointConnectorsCompatible(a: ConnectorType, b: ConnectorType): boolean {
+  const pair = [a, b].sort().join('+');
+  return (
+    pair === 'PIN+PIN_HOLE' ||
+    pair === 'AXLE+AXLE_HOLE' ||
+    pair === 'AXLE+PIN_HOLE' ||
+    pair === 'ANTI_STUD+STUD' ||
+    pair === 'SLIDER_CARRIAGE+SLIDER_RAIL'
+  );
+}
+
 export function measureConnectorDistance(
   posA: [number, number, number],
   posB: [number, number, number],

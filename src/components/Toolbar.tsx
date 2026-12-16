@@ -35,11 +35,13 @@ export function Toolbar() {
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
   const showEdges = useCadStore((s) => s.showEdges);
+  const showFloor = useCadStore((s) => s.showFloor);
   const showJointOrigins = useCadStore((s) => s.showJointOrigins);
 
   const setToolMode = useCadStore((s) => s.setToolMode);
   const toggleInterference = useCadStore((s) => s.toggleInterference);
   const toggleShowEdges = useCadStore((s) => s.toggleShowEdges);
+  const toggleShowFloor = useCadStore((s) => s.toggleShowFloor);
   const toggleShowJointOrigins = useCadStore((s) => s.toggleShowJointOrigins);
   const setCameraPreset = useCadStore((s) => s.setCameraPreset);
   const undo = useCadStore((s) => s.undo);
@@ -179,6 +181,19 @@ export function Toolbar() {
           }`}
         >
           輪郭線
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleShowFloor}
+          title="Studio風の床・影ステージの表示切替"
+          className={`px-2 py-1.5 rounded-md text-xs font-medium border cursor-pointer ${
+            showFloor
+              ? 'bg-slate-700/80 text-slate-100 border-slate-600'
+              : 'bg-slate-800 text-slate-400 border-slate-700'
+          }`}
+        >
+          床
         </button>
 
         <button

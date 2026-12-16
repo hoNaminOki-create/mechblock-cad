@@ -34,6 +34,7 @@ export interface ConnectorDef {
 
 export type PartCategory =
   | 'beam'
+  | 'brick'
   | 'frame'
   | 'pin'
   | 'axle'
@@ -60,9 +61,16 @@ export interface PartDefinition {
     variant?: string;
     widthStuds?: number;
     heightStuds?: number;
+    lengthStuds?: number;
     holeType?: 'AXLE_HOLE' | 'PIN_HOLE';
     isSpacer?: boolean;
     outerDiameterStuds?: number;
+    axleHoleIndices?: number[];
+    flipFlop?: boolean;
+    holeLayout?: string;
+    outerRadiusMm?: number;
+    innerRadiusMm?: number;
+    depthStuds?: number;
   };
 }
 

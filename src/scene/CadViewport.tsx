@@ -88,6 +88,43 @@ function MotionRunner({
   return null;
 }
 
+function StudioFloor() {
+  const borderPoints: [number, number, number][] = [
+    [-160, -24.02, -160],
+    [160, -24.02, -160],
+    [160, -24.02, 160],
+    [-160, -24.02, 160],
+    [-160, -24.02, -160],
+  ];
+  return (
+    <group>
+      {/* Infinite-feel matte studio stage floor */}
+      <mesh
+        position={[0, -24.12, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+        raycast={() => null}
+      >
+        <planeGeometry args={[1800, 1800]} />
+        <meshStandardMaterial color="#131d2e" roughness={0.92} metalness={0.05} />
+      </mesh>
+
+      {/* BrickLink Studio-style build mat */}
+      <mesh
+        position={[0, -24.06, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+        raycast={() => null}
+      >
+        <planeGeometry args={[320, 320]} />
+        <meshStandardMaterial color="#1b283f" roughness={0.84} metalness={0.08} />
+      </mesh>
+
+      <Line points={borderPoints} color="#334155" lineWidth={1.2} />
+    </group>
+  );
+}
+
 function RootGizmo({
   part,
   controlsRef,
@@ -157,6 +194,7 @@ export function CadViewport() {
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
   const showTransformGizmo = useCadStore((s) => s.showTransformGizmo);
+  const showFloor = useCadStore((s) => s.showFloor);
   const jointDraft = useCadStore((s) => s.jointDraft);
 
   const [jointAnimTime, setJointAnimTime] = useState(0);
@@ -396,6 +434,7 @@ export function CadViewport() {
       )}
 
       <Canvas
+        shadows
         camera={{ position: [55, 45, 125], fov: 38, near: 0.5, far: 4000 }}
         onPointerMissed={() => {
           closeContextMenu();
@@ -405,23 +444,38 @@ export function CadViewport() {
         }}
       >
         <color attach="background" args={['#0f172a']} />
-        <ambientLight intensity={0.85} />
-        <hemisphereLight args={['#f1f5f9', '#334155', 0.45]} />
-        <directionalLight position={[80, 120, 90]} intensity={0.9} />
-        <directionalLight position={[-60, -40, -70]} intensity={0.4} />
+        <fog attach="fog" args={['#0f172a', 340, 1100]} />
+        <ambientLight intensity={0.75} />
+        <hemisphereLight args={['#f1f5f9', '#1e293b', 0.45]} />
+        <directionalLight
+          position={[85, 140, 95]}
+          intensity={1.05}
+          castShadow
+          shadow-mapSize={[2048, 2048]}
+          shadow-bias={-0.0004}
+          shadow-camera-left={-180}
+          shadow-camera-right={180}
+          shadow-camera-top={180}
+          shadow-camera-bottom={-180}
+          shadow-camera-near={10}
+          shadow-camera-far={500}
+        />
+        <directionalLight position={[-60, -40, -70]} intensity={0.35} />
+
+        {showFloor && <StudioFloor />}
 
         <Grid
           position={[0, -24, 0]}
           args={[320, 320]}
           cellSize={8}
-          cellThickness={0.5}
-          cellColor="#1e293b"
+          cellThickness={0.55}
+          cellColor="#26354d"
           sectionSize={40}
-          sectionThickness={1}
-          sectionColor="#334155"
-          fadeDistance={280}
+          sectionThickness={1.1}
+          sectionColor="#475569"
+          fadeDistance={showFloor ? 480 : 280}
           fadeStrength={1}
-          infiniteGrid
+          infiniteGrid={!showFloor}
         />
 
         <CameraPresetController controlsRef={controlsRef} />
