@@ -22,19 +22,14 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
   { kind: 'holed_brick', id: 'brick_2x2_hole', name: 'テクニックブロック 2 x 2（ピン穴付き）', widthStuds: 2, lengthStuds: 2, catalogNumber: 75, subcategory: SUB_BRICK },
   { kind: 'holed_brick', id: 'brick_2x2_ball', name: 'テクニックブロック 2 x 2（ボールジョイント付き）', widthStuds: 2, lengthStuds: 2, holeLayout: 'ball', catalogNumber: 76, subcategory: SUB_BRICK },
   { kind: 'holed_brick', id: 'brick_2x2_socket', name: 'テクニックブロック 2 x 2（ソケット付き）', widthStuds: 2, lengthStuds: 2, holeLayout: 'socket', catalogNumber: 77, subcategory: SUB_BRICK },
-  { kind: 'holed_brick', id: 'brick_2x4_holes', name: 'テクニックブロック 2 x 4（丸穴×3）', widthStuds: 2, lengthStuds: 4, catalogNumber: 78, subcategory: SUB_BRICK },
-  { kind: 'holed_brick', id: 'brick_2x6_holes', name: 'テクニックブロック 2 x 6（丸穴×5）', widthStuds: 2, lengthStuds: 6, catalogNumber: 79, subcategory: SUB_BRICK },
   { kind: 'holed_brick', id: 'brick_1x2_pin', name: 'テクニックブロック 1 x 2（ピン付き・片側）', lengthStuds: 2, holeLayout: 'side_pin', catalogNumber: 80, subcategory: SUB_BRICK },
   { kind: 'holed_brick', id: 'brick_1x2_double_pin', name: 'テクニックブロック 1 x 2（ピン付き・両側）', lengthStuds: 2, holeLayout: 'double_side_pin', catalogNumber: 81, subcategory: SUB_BRICK },
   { kind: 'holed_brick', id: 'brick_1x2_vertical_axle', name: 'テクニックブロック 1 x 2（クロス穴・垂直）', lengthStuds: 2, holeLayout: 'vertical_axle', catalogNumber: 82, subcategory: SUB_BRICK },
   { kind: 'holed_brick', id: 'brick_2x2_turntable_base', name: 'テクニックブロック 2 x 2（ターンテーブルベース用）', widthStuds: 2, lengthStuds: 2, holeLayout: 'turntable_base', catalogNumber: 83, subcategory: SUB_BRICK },
   { kind: 'holed_brick', id: 'brick_4x6_open', name: 'テクニックブロック 4 x 6（オープンセンター）', widthStuds: 4, lengthStuds: 6, holeLayout: 'open_frame', catalogNumber: 84, subcategory: SUB_BRICK },
-  { kind: 'holed_plate', id: 'plate_1x2_holes', name: 'テクニックプレート 1 x 2（丸穴×1）', widthStuds: 1, lengthStuds: 2, catalogNumber: 85, subcategory: SUB_BRICK },
-  { kind: 'holed_plate', id: 'plate_1x3_holes', name: 'テクニックプレート 1 x 3（丸穴×2）', widthStuds: 1, lengthStuds: 3, catalogNumber: 86, subcategory: SUB_BRICK },
   { kind: 'holed_plate', id: 'plate_1x4_holes', name: 'テクニックプレート 1 x 4（丸穴×3）', widthStuds: 1, lengthStuds: 4, catalogNumber: 87, subcategory: SUB_BRICK },
   { kind: 'holed_plate', id: 'plate_1x6_holes', name: 'テクニックプレート 1 x 6（丸穴×5）', widthStuds: 1, lengthStuds: 6, catalogNumber: 88, subcategory: SUB_BRICK },
   { kind: 'holed_plate', id: 'plate_1x8_holes', name: 'テクニックプレート 1 x 8（丸穴×7）', widthStuds: 1, lengthStuds: 8, catalogNumber: 89, subcategory: SUB_BRICK },
-  { kind: 'holed_plate', id: 'plate_1x10_holes', name: 'テクニックプレート 1 x 10（丸穴×9）', widthStuds: 1, lengthStuds: 10, catalogNumber: 90, subcategory: SUB_BRICK },
   { kind: 'holed_plate', id: 'plate_2x4_holes', name: 'テクニックプレート 2 x 4（丸穴×3）', widthStuds: 2, lengthStuds: 4, catalogNumber: 91, subcategory: SUB_BRICK },
   { kind: 'holed_plate', id: 'plate_2x6_holes', name: 'テクニックプレート 2 x 6（丸穴×5）', widthStuds: 2, lengthStuds: 6, catalogNumber: 92, subcategory: SUB_BRICK },
   { kind: 'holed_plate', id: 'plate_2x8_holes', name: 'テクニックプレート 2 x 8（丸穴×7）', widthStuds: 2, lengthStuds: 8, catalogNumber: 93, subcategory: SUB_BRICK },
@@ -70,7 +65,6 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
   { kind: 'pin', id: 'pin_3L', name: 'ピン 3L（摩擦あり）', lengthStuds: 3, variant: 'standard', friction: true, catalogNumber: 119, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_3L_smooth', name: 'ピン 3L（摩擦なし）', lengthStuds: 3, variant: 'standard', friction: false, catalogNumber: 120, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_3L_bush', name: 'ピン 3L（ブッシュ付き・摩擦あり）', lengthStuds: 3, variant: 'long_bush', hasStop: true, friction: true, catalogNumber: 121, subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_3L_bush_smooth', name: 'ピン 3L（ブッシュ付き・摩擦なし）', lengthStuds: 3, variant: 'long_bush', hasStop: true, friction: false, catalogNumber: 122, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_3_4', name: 'ピン 3/4（摩擦なし）', lengthStuds: 1.5, variant: 'three_quarter', friction: false, catalogNumber: 123, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_half_smooth', name: 'ハーフピン（スタッド付き・摩擦なし）', lengthStuds: 1.5, variant: 'half', friction: false, catalogNumber: 124, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_half', name: 'スタッド付きピン（摩擦あり）', lengthStuds: 1.5, variant: 'half', friction: true, catalogNumber: 125, subcategory: SUB_PIN },
@@ -81,12 +75,9 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
   { kind: 'pin', id: 'pin_towball', name: 'ボール付きピン（摩擦あり）', lengthStuds: 2, variant: 'towball', friction: true, catalogNumber: 130, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_towball_smooth', name: 'ボール付きピン（摩擦なし）', lengthStuds: 2, variant: 'towball', friction: false, catalogNumber: 131, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_bar_3L', name: 'バー付きピン（3Lバー）', lengthStuds: 3, variant: 'bar_3L', catalogNumber: 132, subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_clip', name: 'クリップ付きピン', lengthStuds: 2, variant: 'clip', catalogNumber: 133, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_double_1x2_plate', name: 'ダブルピン（1x2 プレート状ベース）', lengthStuds: 2, variant: 'double_plate', catalogNumber: 134, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_double_3L_hole', name: 'ダブルピン（3L ピン穴付き）', lengthStuds: 3, variant: 'double_3L_hole', catalogNumber: 135, subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_axle_mid_hole', name: '十字軸付きピン（中央ピン穴付き）', lengthStuds: 2, variant: 'axle_mid_hole', catalogNumber: 136, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_rubber_axle', name: 'ラバーピン（アクスル付き）', lengthStuds: 2, variant: 'rubber_axle', catalogNumber: 137, subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_1_5L', name: 'ピン 1.5L（片側ハーフ）', lengthStuds: 1.5, variant: 'pin_1_5L', catalogNumber: 138, subcategory: SUB_PIN },
 
   // 8. ブッシュ・スペーサー #139 - #144
   { kind: 'bush', id: 'bush_1L', name: 'ブッシュ 1L', lengthStuds: 1, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE', catalogNumber: 139, subcategory: SUB_BUSH },
@@ -94,7 +85,6 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
   { kind: 'bush', id: 'bush_half_toothed', name: '歯付きハーフブッシュ', lengthStuds: 0.5, outerDiameterStuds: 0.95, holeType: 'AXLE_HOLE', toothed: true, catalogNumber: 141, subcategory: SUB_BUSH },
   { kind: 'bush', id: 'bush_axle_conn_pin_hole', name: 'アクスルコネクター・ブッシュ（ピン穴付き）', lengthStuds: 2, outerDiameterStuds: 0.95, holeType: 'AXLE_HOLE', pinHole: true, catalogNumber: 142, subcategory: SUB_BUSH },
   { kind: 'bush', id: 'bush_rubber', name: 'ラバーブッシュ（ダンパー用）', lengthStuds: 1, outerDiameterStuds: 1.0, holeType: 'AXLE_HOLE', rubber: true, catalogNumber: 143, subcategory: SUB_BUSH },
-  { kind: 'bush', id: 'spacer_ring_3L', name: 'スペーサーリング（3L チューブ状）', lengthStuds: 3, outerDiameterStuds: 0.9, holeType: 'PIN_HOLE', isSpacer: true, catalogNumber: 144, subcategory: SUB_BUSH },
 ];
 
 export const BRICKS_AND_FASTENERS_PARTS: PartDefinition[] = createPartsFromSpecs(

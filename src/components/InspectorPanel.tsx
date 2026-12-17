@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Cpu,
   FlipHorizontal2,
   GitCommitHorizontal,
   Move,
@@ -16,11 +17,13 @@ import {
   Sliders,
   Trash2,
   Unlink,
+  Zap,
 } from 'lucide-react';
 import * as THREE from 'three';
 import {
   COLOR_BY_HEX,
   getAvailableColorsForPart,
+  isMotorPart,
   PARTS_CATALOG,
   PARTS_LIST,
   STUD_PITCH,
@@ -30,6 +33,7 @@ import {
   getGearConnectorSpec,
 } from '../engine/gearMesh';
 import {
+  computeDriveTrainSummary,
   isAxleCrossLocked,
   resolveCoaxialDriveTarget,
   sanitizeJointTypeForConnectors,
@@ -102,6 +106,10 @@ export function InspectorPanel() {
   const toggleTransformGizmo = useCadStore((s) => s.toggleTransformGizmo);
   const togglePartGrounded = useCadStore((s) => s.togglePartGrounded);
   const updatePartDriver = useCadStore((s) => s.updatePartDriver);
+  const rightPanelOpen = useCadStore((s) => s.rightPanelOpen);
+  const attachAxleToMotorOutput = useCadStore((s) => s.attachAxleToMotorOutput);
+  const attachMatchingPartToWheelOrTire = useCadStore((s) => s.attachMatchingPartToWheelOrTire);
+  const enableDriverAndPlay = useCadStore((s) => s.enableDriverAndPlay);
   const updatePartColor = useCadStore((s) => s.updatePartColor);
   const updateSelectedPartsColor = useCadStore((s) => s.updateSelectedPartsColor);
   const setSelectedParts = useCadStore((s) => s.setSelectedParts);
@@ -127,9 +135,13 @@ export function InspectorPanel() {
     setSwapTargetId('');
   }, [selectedInstanceId]);
 
+  if (!rightPanelOpen) {
+    return null;
+  }
+
   if (toolMode === 'joint') {
     return (
-      <aside className="w-80 border-l border-slate-800 bg-slate-900/90 flex flex-col overflow-hidden shrink-0">
+      <aside className="w-72 border-l border-slate-800/90 bg-slate-900/90 flex flex-col overflow-hidden shrink-0">
         <JointDialog />
       </aside>
     );
@@ -150,7 +162,7 @@ export function InspectorPanel() {
     const batchColors = Array.from(unionColorsMap.values());
 
     return (
-      <aside className="w-80 border-l border-slate-800 bg-slate-900/90 p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
+      <aside className="w-72 border-l border-slate-800/90 bg-slate-900/90 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
         <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
           <div>
             <h2 className="text-sm font-semibold text-sky-300">
@@ -239,14 +251,7 @@ export function InspectorPanel() {
   const def = selected ? PARTS_CATALOG[selected.partTypeId] : undefined;
 
   if (!selected || !def) {
-    return (
-      <aside className="w-80 border-l border-slate-800 bg-slate-900/90 p-4 flex flex-col justify-center items-center text-center shrink-0">
-        <Sliders className="w-8 h-8 text-slate-600 mb-2" />
-        <p className="text-xs text-slate-400 leading-relaxed">
-          3Dビューまたはグラフからパーツを選択（空白左ドラッグで範囲選択）すると、詳細設定が行えます。
-        </p>
-      </aside>
-    );
+    return null;
   }
 
   const pc = selected.parentConnection;
@@ -350,9 +355,9 @@ export function InspectorPanel() {
   };
 
   return (
-    <aside className="w-80 border-l border-slate-800 bg-slate-900/90 flex flex-col overflow-hidden shrink-0">
+    <aside className="w-72 border-l border-slate-800/90 bg-slate-900/90 flex flex-col overflow-hidden shrink-0">
       {/* Header + Distinct Part Action Toolbar */}
-      <div className="px-3 pt-3 pb-2.5 border-b border-slate-800 space-y-2.5 shrink-0 bg-slate-900/95">
+      <div className="px-2.5 pt-2.5 pb-2 border-b border-slate-800/90 space-y-2 shrink-0 bg-slate-950/50">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-100 leading-snug break-words">
@@ -628,6 +633,50 @@ export function InspectorPanel() {
               </div>
             )}
 
+            {/* Quick Matching Rubber Tire / Wheel Rim Pairings */}
+            {(def.geometrySpec?.kind === 'wheel_hub' || def.geometrySpec?.kind === 'tire') &&
+              (() => {
+                const isWheel = def.geometrySpec?.kind === 'wheel_hub';
+                const targetDiameter = isWheel
+                  ? (def.geometrySpec?.outerDiameterMm ?? 30.4)
+                  : (def.geometrySpec?.innerDiameterMm ?? 30.4);
+                const candidates = PARTS_LIST.filter((cand) => {
+                  if (isWheel) {
+                    return (
+                      cand.geometrySpec?.kind === 'tire' &&
+                      Math.abs((cand.geometrySpec.innerDiameterMm ?? 0) - targetDiameter) <= 2.5
+                    );
+                  }
+                  return (
+                    cand.geometrySpec?.kind === 'wheel_hub' &&
+                    Math.abs((cand.geometrySpec.outerDiameterMm ?? 0) - targetDiameter) <= 2.5
+                  );
+                }).slice(0, 6);
+                if (candidates.length === 0) return null;
+                return (
+                  <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
+                    <div className="text-[11px] font-semibold text-sky-300">
+                      {isWheel ? '対応ゴムタイヤを装着' : '対応ホイールを装着'}
+                    </div>
+                    <div className="space-y-1">
+                      {candidates.map((cand) => (
+                        <button
+                          key={cand.id}
+                          type="button"
+                          onClick={() =>
+                            attachMatchingPartToWheelOrTire(selected.instanceId, cand.id)
+                          }
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-200 border border-slate-800 cursor-pointer text-left"
+                        >
+                          <span className="truncate">{cand.name}</span>
+                          <Plus className="w-3 h-3 text-sky-400 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
             {/* Gear Center-to-Center Meshing Readout */}
             {def.category === 'gear' &&
               (() => {
@@ -837,7 +886,12 @@ export function InspectorPanel() {
                       : undefined;
                   const itemCrossLocked =
                     item.kind === 'tree'
-                      ? isAxleCrossLocked(treeParentConnDef?.type, treeChildConnDef?.type)
+                      ? isAxleCrossLocked(
+                          treeParentConnDef?.type,
+                          treeChildConnDef?.type,
+                          treeParentConnDef,
+                          treeChildConnDef,
+                        )
                       : false;
                   const itemJointType: JointType =
                     item.kind === 'tree'
@@ -845,6 +899,8 @@ export function InspectorPanel() {
                           item.pc.jointType ?? 'revolute',
                           treeParentConnDef?.type,
                           treeChildConnDef?.type,
+                          treeParentConnDef,
+                          treeChildConnDef,
                         )
                       : 'rigid';
                   const itemCanRotate =
@@ -1116,361 +1172,511 @@ export function InspectorPanel() {
           </>
         )}
 
-        {activeTab === 'drive' && (
-          <>
-            {/* Quick Playback Controls */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={togglePlay}
-                className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
-                  isPlaying
-                    ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-500/40'
-                    : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-emerald-500/40'
+        {activeTab === 'drive' && (() => {
+          const isSelectedMotor = isMotorPart(def);
+          const driveChain =
+            driver.enabled && canDrive
+              ? computeDriveTrainSummary(
+                  driverTargetInstanceId,
+                  parts,
+                  PARTS_CATALOG,
+                  computedAssembly.solvedScene,
+                )
+              : [];
+          const sceneMotors = Object.values(parts).filter((p) =>
+            isMotorPart(PARTS_CATALOG[p.partTypeId]),
+          );
+
+          return (
+            <>
+              {/* Quick Motor / Axis Primary Action Card */}
+              <div
+                className={`space-y-2.5 p-2.5 rounded-lg border ${
+                  driver.enabled && canDrive
+                    ? 'bg-emerald-500/12 border-emerald-500/40'
+                    : 'bg-slate-950/60 border-slate-800'
                 }`}
               >
-                {isPlaying ? (
-                  <>
-                    <Pause className="w-3.5 h-3.5" />
-                    <span>一時停止</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-3.5 h-3.5" />
-                    <span>再生</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={resetMotion}
-                className="flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>0° リセット</span>
-              </button>
-            </div>
-
-            {/* Pure Axis-Rotation Motion Driver Card */}
-            <div
-              className={`space-y-2.5 p-3 rounded-lg border ${
-                driver.enabled && canDrive
-                  ? 'bg-emerald-500/12 border-emerald-500/40'
-                  : 'bg-slate-950/60 border-slate-800'
-              }`}
-            >
-              <label
-                className={`flex items-center justify-between text-xs font-semibold ${
-                  canDrive ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
-                } ${driver.enabled && canDrive ? 'text-emerald-300' : 'text-slate-200'}`}
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <AngleDial
-                    angleDeg={driverAngleDeg}
-                    size={22}
-                    accentColor={driver.enabled && canDrive ? '#10b981' : '#64748b'}
-                  />
-                  <span className="truncate">軸回転ドライバ</span>
-                </span>
-                <input
-                  type="checkbox"
-                  disabled={!canDrive}
-                  checked={Boolean(driver.enabled && canDrive)}
-                  onChange={(e) =>
-                    updatePartDriver(driverTargetInstanceId, {
-                      ...driver,
-                      enabled: e.target.checked,
-                    })
-                  }
-                  className="accent-emerald-500"
-                />
-              </label>
-
-              {!canDrive && (
-                <div className="space-y-2 pt-1">
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
-                    このパーツ（および同軸の連動パーツ）に回転可能なジョイントがありません。「ジョイント」タブで回転または円柱ジョイントを設定すると駆動できます。
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('joints')}
-                    className="w-full py-1.5 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 cursor-pointer"
-                  >
-                    ジョイントタブを開く
-                  </button>
-                </div>
-              )}
-
-              {canDrive &&
-                driveTargetPart &&
-                driveTargetPart.instanceId !== selected.instanceId && (
-                  <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[11px]">
-                    <span className="text-emerald-200/90 truncate">
-                      連動軸:{' '}
-                      {PARTS_CATALOG[driveTargetPart.partTypeId]?.name ??
-                        driveTargetPart.instanceId}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-slate-200">
+                    <AngleDial
+                      angleDeg={driverAngleDeg}
+                      size={22}
+                      accentColor={driver.enabled && canDrive ? '#10b981' : '#64748b'}
+                    />
+                    <span className="truncate">
+                      {isSelectedMotor ? 'モーター駆動設定' : '軸回転ドライバ'}
                     </span>
+                  </span>
+
+                  {canDrive && (
                     <button
                       type="button"
-                      onClick={() => selectPart(driveTargetPart.instanceId)}
-                      title="連動軸パーツを選択"
-                      className="text-emerald-300 hover:text-emerald-200 shrink-0 cursor-pointer"
+                      onClick={() =>
+                        updatePartDriver(driverTargetInstanceId, {
+                          ...driver,
+                          enabled: !driver.enabled,
+                          rpm: driver.rpm || def.motorSpec?.defaultRpm || 45,
+                          mode: driver.mode ?? def.motorSpec?.defaultMode ?? 'continuous',
+                          minDeg: driver.minDeg ?? def.motorSpec?.defaultMinDeg,
+                          maxDeg: driver.maxDeg ?? def.motorSpec?.defaultMaxDeg,
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
+                        driver.enabled
+                          ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
+                      }`}
                     >
-                      <ArrowUpRight className="w-3.5 h-3.5" />
+                      {driver.enabled ? '駆動 ON' : '駆動 OFF'}
+                    </button>
+                  )}
+                </div>
+
+                {isSelectedMotor && def.motorSpec?.label && (
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px]">
+                    <Cpu className="w-3 h-3" />
+                    <span>
+                      {def.motorSpec.label} (推奨 {def.motorSpec.defaultRpm} RPM)
+                    </span>
+                  </div>
+                )}
+
+                {isSelectedMotor && !canDrive && (
+                  <div className="space-y-2 pt-0.5">
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      出力軸（十字穴）にアクスルを挿すとモーターから回転駆動できます。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => attachAxleToMotorOutput(selected.instanceId)}
+                      className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>出力軸 (4Lアクスル) を自動接続して駆動ON</span>
                     </button>
                   </div>
                 )}
 
-              {canDrive && !driver.enabled && (
-                <p className="text-[11px] text-slate-400">
-                  チェックを入れると、この回転軸をモーター駆動できます。
-                </p>
-              )}
+                {!isSelectedMotor && !canDrive && (
+                  <div className="space-y-2 pt-0.5">
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      このパーツ（および同軸の連動パーツ）に回転可能なジョイントがありません。「ジョイント」タブで回転または円柱ジョイントを設定すると駆動できます。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('joints')}
+                      className="w-full py-1.5 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 cursor-pointer"
+                    >
+                      ジョイントタブを開く
+                    </button>
+                  </div>
+                )}
 
-              {driver.enabled && canDrive && (
-                <div className="space-y-2 pt-1">
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
-                      <span>回転速度 (RPM)</span>
-                      <div className="flex items-center gap-1">
-                        {[15, 30, 60].map((presetRpm) => (
+                {canDrive &&
+                  driveTargetPart &&
+                  driveTargetPart.instanceId !== selected.instanceId && (
+                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-[11px]">
+                      <span className="text-emerald-200/90 truncate">
+                        連動軸:{' '}
+                        {PARTS_CATALOG[driveTargetPart.partTypeId]?.name ??
+                          driveTargetPart.instanceId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => selectPart(driveTargetPart.instanceId)}
+                        title="連動軸パーツを選択"
+                        className="text-emerald-300 hover:text-emerald-200 shrink-0 cursor-pointer"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                {canDrive && !driver.enabled && (
+                  <button
+                    type="button"
+                    onClick={() => enableDriverAndPlay(driverTargetInstanceId, def.motorSpec)}
+                    className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>駆動ONにして回転</span>
+                  </button>
+                )}
+
+                {canDrive && driver.enabled && (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={togglePlay}
+                        className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
+                          isPlaying
+                            ? 'bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 border-amber-500/50'
+                            : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
+                        }`}
+                      >
+                        {isPlaying ? (
+                          <>
+                            <Pause className="w-3.5 h-3.5" />
+                            <span>一時停止</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3.5 h-3.5" />
+                            <span>回転再生</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetMotion}
+                        className="flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>0°リセット</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
+                          <span>回転速度 (RPM)</span>
+                          <div className="flex items-center gap-1">
+                            {[15, 30, 60, 120].map((presetRpm) => (
+                              <button
+                                key={presetRpm}
+                                type="button"
+                                onClick={() =>
+                                  updatePartDriver(driverTargetInstanceId, { ...driver, rpm: presetRpm })
+                                }
+                                className={`px-1 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
+                                  Math.round(driver.rpm) === presetRpm
+                                    ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-500/50'
+                                    : 'bg-slate-900 text-slate-400 border border-slate-700'
+                                }`}
+                              >
+                                {presetRpm}
+                              </button>
+                            ))}
+                            <input
+                              type="number"
+                              min={1}
+                              max={300}
+                              step={5}
+                              value={driver.rpm}
+                              onChange={(e) => {
+                                const val = Number.parseFloat(e.target.value);
+                                if (!Number.isNaN(val) && val > 0) {
+                                  updatePartDriver(driverTargetInstanceId, { ...driver, rpm: val });
+                                }
+                              }}
+                              className="w-11 px-1 py-0.5 text-right text-[11px] font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                            />
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min={5}
+                          max={180}
+                          step={5}
+                          value={driver.rpm}
+                          onChange={(e) =>
+                            updatePartDriver(driverTargetInstanceId, {
+                              ...driver,
+                              rpm: Number.parseFloat(e.target.value),
+                            })
+                          }
+                          className="w-full accent-emerald-500 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-300">
+                        <span>回転方向</span>
+                        <div className="flex gap-1">
                           <button
-                            key={presetRpm}
                             type="button"
                             onClick={() =>
-                              updatePartDriver(driverTargetInstanceId, { ...driver, rpm: presetRpm })
+                              updatePartDriver(driverTargetInstanceId, { ...driver, direction: 1 })
                             }
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
-                              Math.round(driver.rpm) === presetRpm
-                                ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-500/50'
+                            className={`px-2 py-0.5 rounded text-[10px] cursor-pointer ${
+                              driver.direction === 1
+                                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/50'
                                 : 'bg-slate-900 text-slate-400 border border-slate-700'
                             }`}
                           >
-                            {presetRpm}
+                            ↺ 反時計 (+)
                           </button>
-                        ))}
-                        <input
-                          type="number"
-                          min={1}
-                          max={300}
-                          step={5}
-                          value={driver.rpm}
-                          onChange={(e) => {
-                            const val = Number.parseFloat(e.target.value);
-                            if (!Number.isNaN(val) && val > 0) {
-                              updatePartDriver(driverTargetInstanceId, { ...driver, rpm: val });
-                            }
-                          }}
-                          className="w-12 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
-                        />
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={180}
-                      step={5}
-                      value={driver.rpm}
-                      onChange={(e) =>
-                        updatePartDriver(driverTargetInstanceId, {
-                          ...driver,
-                          rpm: Number.parseFloat(e.target.value),
-                        })
-                      }
-                      className="w-full accent-emerald-500 cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-300">
-                    <span>回転方向</span>
-                    <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updatePartDriver(driverTargetInstanceId, { ...driver, direction: 1 })
-                        }
-                        className={`px-2 py-0.5 rounded cursor-pointer ${
-                          driver.direction === 1
-                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/50'
-                            : 'bg-slate-900 text-slate-400 border border-slate-700'
-                        }`}
-                      >
-                        CCW (+)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updatePartDriver(driverTargetInstanceId, { ...driver, direction: -1 })
-                        }
-                        className={`px-2 py-0.5 rounded cursor-pointer ${
-                          driver.direction === -1
-                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/50'
-                            : 'bg-slate-900 text-slate-400 border border-slate-700'
-                        }`}
-                      >
-                        CW (-)
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Motion Mode & Angle Limits */}
-                  <div className="pt-1.5 border-t border-emerald-500/20 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] text-slate-300">
-                      <span>動作モード</span>
-                      <div className="grid grid-cols-3 gap-1">
-                        {(
-                          [
-                            { id: 'continuous', label: '連続 360°' },
-                            { id: 'pingpong', label: '往復' },
-                            { id: 'clamp', label: 'リミット' },
-                          ] as { id: MotionPlayMode; label: string }[]
-                        ).map((m) => (
                           <button
-                            key={m.id}
                             type="button"
                             onClick={() =>
-                              updatePartDriver(driverTargetInstanceId, {
-                                ...driver,
-                                mode: m.id,
-                                minDeg:
-                                  m.id === 'continuous'
-                                    ? driver.minDeg
-                                    : (driver.minDeg ?? -45),
-                                maxDeg:
-                                  m.id === 'continuous'
-                                    ? driver.maxDeg
-                                    : (driver.maxDeg ?? 45),
-                              })
+                              updatePartDriver(driverTargetInstanceId, { ...driver, direction: -1 })
                             }
-                            className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer border ${
-                              driverMode === m.id
-                                ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50'
-                                : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200'
+                            className={`px-2 py-0.5 rounded text-[10px] cursor-pointer ${
+                              driver.direction === -1
+                                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/50'
+                                : 'bg-slate-900 text-slate-400 border border-slate-700'
                             }`}
                           >
-                            {m.label}
+                            ↻ 時計 (-)
                           </button>
-                        ))}
+                        </div>
+                      </div>
+
+                      {/* Motion Mode & Angle Limits */}
+                      <div className="pt-1.5 border-t border-emerald-500/20 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-slate-300">
+                          <span>動作モード</span>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                { id: 'continuous', label: '連続' },
+                                { id: 'pingpong', label: '往復' },
+                                { id: 'clamp', label: 'リミット' },
+                              ] as { id: MotionPlayMode; label: string }[]
+                            ).map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() =>
+                                  updatePartDriver(driverTargetInstanceId, {
+                                    ...driver,
+                                    mode: m.id,
+                                    minDeg:
+                                      m.id === 'continuous'
+                                        ? driver.minDeg
+                                        : (driver.minDeg ?? -45),
+                                    maxDeg:
+                                      m.id === 'continuous'
+                                        ? driver.maxDeg
+                                        : (driver.maxDeg ?? 45),
+                                  })
+                                }
+                                className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer border ${
+                                  driverMode === m.id
+                                    ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50'
+                                    : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {driverMode !== 'continuous' && (
+                          <div className="space-y-1.5">
+                            <div className="grid grid-cols-2 gap-2 text-[11px]">
+                              <label className="flex items-center justify-between gap-1 text-slate-300">
+                                <span>下限 (°)</span>
+                                <input
+                                  type="number"
+                                  min={-360}
+                                  max={360}
+                                  step={5}
+                                  value={driver.minDeg ?? -45}
+                                  onChange={(e) => {
+                                    const val = Number.parseFloat(e.target.value);
+                                    if (!Number.isNaN(val)) {
+                                      updatePartDriver(driverTargetInstanceId, {
+                                        ...driver,
+                                        mode: driverMode,
+                                        minDeg: val,
+                                        maxDeg: driver.maxDeg ?? 45,
+                                      });
+                                    }
+                                  }}
+                                  className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                                />
+                              </label>
+                              <label className="flex items-center justify-between gap-1 text-slate-300">
+                                <span>上限 (°)</span>
+                                <input
+                                  type="number"
+                                  min={-360}
+                                  max={360}
+                                  step={5}
+                                  value={driver.maxDeg ?? 45}
+                                  onChange={(e) => {
+                                    const val = Number.parseFloat(e.target.value);
+                                    if (!Number.isNaN(val)) {
+                                      updatePartDriver(driverTargetInstanceId, {
+                                        ...driver,
+                                        mode: driverMode,
+                                        minDeg: driver.minDeg ?? -45,
+                                        maxDeg: val,
+                                      });
+                                    }
+                                  }}
+                                  className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                                />
+                              </label>
+                            </div>
+                            <div className="grid grid-cols-4 gap-1">
+                              {[
+                                { label: '±30°', min: -30, max: 30 },
+                                { label: '±45°', min: -45, max: 45 },
+                                { label: '±90°', min: -90, max: 90 },
+                                { label: '-15〜45°', min: -15, max: 45 },
+                              ].map((rng) => (
+                                <button
+                                  key={rng.label}
+                                  type="button"
+                                  onClick={() =>
+                                    updatePartDriver(driverTargetInstanceId, {
+                                      ...driver,
+                                      mode: driverMode,
+                                      minDeg: rng.min,
+                                      maxDeg: rng.max,
+                                    })
+                                  }
+                                  className="py-0.5 text-[10px] font-mono rounded bg-slate-900 hover:bg-slate-800 text-emerald-200/90 border border-slate-700 cursor-pointer"
+                                >
+                                  {rng.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
+                  </>
+                )}
+              </div>
 
-                    {driverMode !== 'continuous' && (
-                      <div className="space-y-1.5">
-                        <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <label className="flex items-center justify-between gap-1 text-slate-300">
-                            <span>下限 (°)</span>
-                            <input
-                              type="number"
-                              min={-360}
-                              max={360}
-                              step={5}
-                              value={driver.minDeg ?? -45}
-                              onChange={(e) => {
-                                const val = Number.parseFloat(e.target.value);
-                                if (!Number.isNaN(val)) {
-                                  updatePartDriver(driverTargetInstanceId, {
-                                    ...driver,
-                                    mode: driverMode,
-                                    minDeg: val,
-                                    maxDeg: driver.maxDeg ?? 45,
-                                  });
-                                }
-                              }}
-                              className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
-                            />
-                          </label>
-                          <label className="flex items-center justify-between gap-1 text-slate-300">
-                            <span>上限 (°)</span>
-                            <input
-                              type="number"
-                              min={-360}
-                              max={360}
-                              step={5}
-                              value={driver.maxDeg ?? 45}
-                              onChange={(e) => {
-                                const val = Number.parseFloat(e.target.value);
-                                if (!Number.isNaN(val)) {
-                                  updatePartDriver(driverTargetInstanceId, {
-                                    ...driver,
-                                    mode: driverMode,
-                                    minDeg: driver.minDeg ?? -45,
-                                    maxDeg: val,
-                                  });
-                                }
-                              }}
-                              className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
-                            />
-                          </label>
-                        </div>
-                        <div className="grid grid-cols-4 gap-1">
-                          {[
-                            { label: '±30°', min: -30, max: 30 },
-                            { label: '±45°', min: -45, max: 45 },
-                            { label: '±90°', min: -90, max: 90 },
-                            { label: '-15〜45°', min: -15, max: 45 },
-                          ].map((rng) => (
-                            <button
-                              key={rng.label}
-                              type="button"
-                              onClick={() =>
-                                updatePartDriver(driverTargetInstanceId, {
-                                  ...driver,
-                                  mode: driverMode,
-                                  minDeg: rng.min,
-                                  maxDeg: rng.max,
-                                })
-                              }
-                              className="py-0.5 text-[10px] font-mono rounded bg-slate-900 hover:bg-slate-800 text-emerald-200/90 border border-slate-700 cursor-pointer"
-                            >
-                              {rng.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+              {/* Drivetrain Speed / Gear Ratio Summary */}
+              {driveChain.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-sky-300">
+                    動力伝達チェーン ({driveChain.length} パーツ)
+                  </div>
+                  <div className="space-y-1">
+                    {driveChain.map((node) => (
+                      <button
+                        key={node.instanceId}
+                        type="button"
+                        onClick={() => selectPart(node.instanceId)}
+                        className="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-left text-[11px] cursor-pointer"
+                      >
+                        <span
+                          className={`px-1 rounded text-[9px] font-mono shrink-0 ${
+                            node.kind === 'source'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : node.kind === 'coaxial'
+                                ? 'bg-sky-500/20 text-sky-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {node.kind === 'source'
+                            ? '駆動'
+                            : node.kind === 'coaxial'
+                              ? '同軸'
+                              : `${node.teeth ?? ''}T`}
+                        </span>
+                        <span className="truncate flex-1 text-slate-200">{node.name}</span>
+                        <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                          {node.ratioFromDriver < 0 ? '逆 ' : ''}
+                          {node.rpm} RPM
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
-            </div>
 
-            {/* Active Drivers Across the Scene */}
-            <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-2">
-              <div className="text-[11px] font-semibold text-slate-300">
-                シーン内の駆動中 ({activeDrivers.length})
-              </div>
-              {activeDrivers.length === 0 ? (
-                <p className="text-[11px] text-slate-500">現在ONのドライバはありません。</p>
-              ) : (
-                <div className="space-y-1">
-                  {activeDrivers.map((dp) => {
-                    const dpDef = PARTS_CATALOG[dp.partTypeId];
-                    const isCurrentTarget = dp.instanceId === driverTargetInstanceId;
-                    return (
-                      <button
-                        key={dp.instanceId}
-                        type="button"
-                        onClick={() => selectPart(dp.instanceId)}
-                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left text-[11px] border cursor-pointer transition-colors ${
-                          isCurrentTarget
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                            : 'bg-slate-900/70 hover:bg-slate-800 border-slate-800 text-slate-300'
-                        }`}
-                      >
-                        <span className="truncate flex-1">
-                          {dpDef?.name ?? dp.instanceId}
-                        </span>
-                        <span className="font-mono text-[10px] text-emerald-300 shrink-0">
-                          {dp.driver?.rpm ?? 30} RPM{' '}
-                          {(dp.driver?.direction ?? 1) === 1 ? 'CCW' : 'CW'}
-                        </span>
-                      </button>
-                    );
-                  })}
+              {/* Active Drivers & Scene Motors List */}
+              <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-300">
+                  駆動中 ({activeDrivers.length})
+                  {sceneMotors.length > 0 ? ` / モーター (${sceneMotors.length})` : ''}
                 </div>
-              )}
-            </div>
-          </>
-        )}
+                {activeDrivers.length === 0 && sceneMotors.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">現在ONのドライバはありません。</p>
+                ) : (
+                  <div className="space-y-1">
+                    {activeDrivers.map((dp) => {
+                      const dpDef = PARTS_CATALOG[dp.partTypeId];
+                      const isCurrentTarget = dp.instanceId === driverTargetInstanceId;
+                      return (
+                        <div
+                          key={dp.instanceId}
+                          className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[11px] border ${
+                            isCurrentTarget
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                              : 'bg-slate-900/70 border-slate-800 text-slate-300'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => selectPart(dp.instanceId)}
+                            className="truncate flex-1 text-left cursor-pointer hover:underline"
+                          >
+                            {dpDef?.name ?? dp.instanceId}
+                          </button>
+                          <span className="font-mono text-[10px] text-emerald-300 shrink-0">
+                            {dp.driver?.rpm ?? 30} RPM
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updatePartDriver(dp.instanceId, {
+                                ...(dp.driver ?? { rpm: 30, direction: 1 }),
+                                enabled: false,
+                              })
+                            }
+                            className="px-1 py-0.5 rounded text-[9px] bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
+                          >
+                            OFF
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {sceneMotors.map((mp) => {
+                      const mpDef = PARTS_CATALOG[mp.partTypeId];
+                      const mAxisId = resolveCoaxialDriveTarget(
+                        mp.instanceId,
+                        parts,
+                        PARTS_CATALOG,
+                        computedAssembly.solvedScene,
+                      );
+                      const isAlreadyActive =
+                        Boolean(mp.driver?.enabled) ||
+                        Boolean(mAxisId && parts[mAxisId]?.driver?.enabled);
+                      if (isAlreadyActive) return null;
+                      return (
+                        <div
+                          key={mp.instanceId}
+                          className="flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[11px] border bg-slate-900/70 border-slate-800 text-slate-300"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => selectPart(mp.instanceId)}
+                            className="truncate flex-1 text-left cursor-pointer hover:underline"
+                          >
+                            {mpDef?.name ?? mp.instanceId}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (mAxisId) {
+                                enableDriverAndPlay(mAxisId, mpDef?.motorSpec);
+                              } else {
+                                attachAxleToMotorOutput(mp.instanceId);
+                              }
+                            }}
+                            className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer shrink-0"
+                          >
+                            {mAxisId ? '駆動ON' : '軸接続'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          );
+        })()}
       </div>
     </aside>
   );

@@ -10,7 +10,7 @@ import {
 } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, PanelLeft, PanelRight, Play } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
 import {
   analyzeJointConnection,
@@ -380,6 +380,14 @@ export function CadViewport() {
   const showTransformGizmo = useCadStore((s) => s.showTransformGizmo);
   const showFloor = useCadStore((s) => s.showFloor);
   const jointDraft = useCadStore((s) => s.jointDraft);
+  const leftPanelOpen = useCadStore((s) => s.leftPanelOpen);
+  const rightPanelOpen = useCadStore((s) => s.rightPanelOpen);
+  const motionBarOpen = useCadStore((s) => s.motionBarOpen);
+  const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
+  const toggleLeftPanel = useCadStore((s) => s.toggleLeftPanel);
+  const toggleRightPanel = useCadStore((s) => s.toggleRightPanel);
+  const toggleMotionBar = useCadStore((s) => s.toggleMotionBar);
+  const setCameraPreset = useCadStore((s) => s.setCameraPreset);
 
   const [jointAnimTime, setJointAnimTime] = useState(0);
 
@@ -614,6 +622,60 @@ export function CadViewport() {
       className="relative flex-1 h-full bg-slate-950 select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
+      {/* Floating Restore Pills when Panels Are Collapsed + Quick Camera View Strip */}
+      {!leftPanelOpen && (
+        <button
+          type="button"
+          onClick={toggleLeftPanel}
+          className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium backdrop-blur-sm shadow-lg cursor-pointer"
+        >
+          <PanelLeft className="w-3.5 h-3.5 text-sky-400" />
+          <span>パーツ</span>
+        </button>
+      )}
+
+      {!rightPanelOpen && (selectedInstanceId || selectedInstanceIds.length > 0 || toolMode === 'joint') && (
+        <button
+          type="button"
+          onClick={toggleRightPanel}
+          className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium backdrop-blur-sm shadow-lg cursor-pointer"
+        >
+          <PanelRight className="w-3.5 h-3.5 text-sky-400" />
+          <span>詳細</span>
+        </button>
+      )}
+
+      {!motionBarOpen && (
+        <button
+          type="button"
+          onClick={toggleMotionBar}
+          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-emerald-300 text-[11px] font-medium backdrop-blur-sm shadow-lg cursor-pointer"
+        >
+          <Play className="w-3 h-3" />
+          <span>駆動バー</span>
+        </button>
+      )}
+
+      <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center bg-slate-900/75 backdrop-blur-sm p-0.5 rounded-md border border-slate-800/80">
+        {(
+          [
+            { id: 'iso', label: 'Iso' },
+            { id: 'front', label: '正面' },
+            { id: 'top', label: '上面' },
+            { id: 'right', label: '右' },
+          ] as { id: CameraPreset; label: string }[]
+        ).map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            onClick={() => setCameraPreset(v.id)}
+            className="px-1.5 py-0.5 text-[10px] rounded text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
       {interferenceEnabled && collisions.length > 0 && (
         <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/50 text-rose-200 text-xs font-medium backdrop-blur-sm">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />

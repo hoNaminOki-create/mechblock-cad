@@ -123,6 +123,11 @@ export const PRESET_LABELS: { id: PresetId; label: string; description: string }
     description: '1:3 減速歯車列を介してクランクを回す複合機構',
   },
   {
+    id: 'motor_drive_demo',
+    label: 'モーター減速タイヤ駆動 (Lモーター)',
+    description: 'Lモーターから 8T→24T 減速でオフロードタイヤを回す実機駆動モデル',
+  },
+  {
     id: 'mate_demo',
     label: '2点合致デモ',
     description: '未接続の2リンクを「2点合致」で斜めに繋ぐ練習用モデル',
@@ -193,7 +198,18 @@ interface CadState {
   placeSlideOffset: number;
   placeFlipped: boolean;
 
+  // Minimal UI collapsible panels
+  leftPanelOpen: boolean;
+  rightPanelOpen: boolean;
+  motionBarOpen: boolean;
+
   setToolMode: (mode: ToolMode) => void;
+  toggleLeftPanel: () => void;
+  toggleRightPanel: () => void;
+  toggleMotionBar: () => void;
+  attachAxleToMotorOutput: (motorInstanceId: string) => void;
+  attachMatchingPartToWheelOrTire: (instanceId: string, targetPartTypeId: string) => void;
+  enableDriverAndPlay: (targetInstanceId: string, motorSpec?: { defaultRpm: number; defaultMode?: 'continuous' | 'pingpong' | 'clamp'; defaultMinDeg?: number; defaultMaxDeg?: number }) => void;
   setActivePartTypeId: (partTypeId: string) => void;
   setActiveColor: (color: string) => void;
   selectPart: (instanceId: string | null) => void;
@@ -507,6 +523,121 @@ function createPresetParts(presetId: PresetId): {
           secondaryConstraints: [],
         },
       },
+    };
+  }
+
+  if (presetId === 'motor_drive_demo') {
+    const motorDriveParts: Record<string, PlacedPart> = {
+      motor_main: {
+        instanceId: 'motor_main',
+        partTypeId: 'motor_l_pu',
+        color: LBG,
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      axle_in: {
+        instanceId: 'axle_in',
+        partTypeId: 'axle_3L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'motor_main',
+          parentConnectorId: 'output_axle',
+          myConnectorId: 'axle_0',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 4,
+        },
+        secondaryConstraints: [],
+        driver: { enabled: true, rpm: 45, direction: 1 },
+      },
+      gear_in: {
+        instanceId: 'gear_in',
+        partTypeId: 'gear_8T',
+        color: LBG,
+        parentConnection: {
+          parentInstanceId: 'axle_in',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      support_beam: {
+        instanceId: 'support_beam',
+        partTypeId: 'beam_5L',
+        color: DBG,
+        grounded: true,
+        rootTransform: {
+          position: [40, 8, 0],
+          quaternion: [0.5, 0.5, 0.5, 0.5],
+        },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      axle_out: {
+        instanceId: 'axle_out',
+        partTypeId: 'axle_7L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'support_beam',
+          parentConnectorId: 'hole_3',
+          myConnectorId: 'axle_1',
+          jointType: 'revolute',
+          angleOffset: Math.PI / 24,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      gear_out: {
+        instanceId: 'gear_out',
+        partTypeId: 'gear_24T',
+        color: YEL,
+        parentConnection: {
+          parentInstanceId: 'axle_out',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      wheel_out: {
+        instanceId: 'wheel_out',
+        partTypeId: 'wheel_hub_43',
+        color: LBG,
+        parentConnection: {
+          parentInstanceId: 'axle_out',
+          parentConnectorId: 'axle_5',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 4,
+        },
+        secondaryConstraints: [],
+      },
+      tire_out: {
+        instanceId: 'tire_out',
+        partTypeId: 'tire_68_7x34',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'wheel_out',
+          parentConnectorId: 'rim',
+          myConnectorId: 'bore',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    return {
+      selectedId: 'motor_main',
+      info: 'Lモーター減速タイヤ駆動 (8T → 24T, 出力15 RPM) を読み込みました。Spaceキーまたは「駆動」タブで回転できます。',
+      parts: alignMeshingGearPhases(motorDriveParts, PARTS_CATALOG, ['gear_out']),
     };
   }
 
@@ -969,7 +1100,9 @@ function inferDefaultJointType(
   _childCategory?: PlacedPart['partTypeId'] extends string ? string : never,
   conn1LengthMm?: number,
   conn2LengthMm?: number,
+  isMotorOutput = false,
 ): JointType {
+  if (isMotorOutput) return 'revolute';
   if (conn1Type === 'SLIDER_CARRIAGE' || conn2Type === 'SLIDER_RAIL') return 'slider';
   if (
     (conn1Type === 'AXLE' && conn2Type === 'AXLE_HOLE') ||
@@ -1112,6 +1245,13 @@ export const useCadStore = create<CadState>((set, get) => ({
   placeAngleOffset: 0,
   placeSlideOffset: 0,
   placeFlipped: false,
+  leftPanelOpen: true,
+  rightPanelOpen: true,
+  motionBarOpen: true,
+
+  toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
+  toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
+  toggleMotionBar: () => set((s) => ({ motionBarOpen: !s.motionBarOpen })),
 
   setToolMode: (mode) => {
     if (mode === 'joint') {
@@ -2140,20 +2280,29 @@ export const useCadStore = create<CadState>((set, get) => ({
 
         const updatedGrabbed = nextParts[grabId];
         if (updatedGrabbed) {
+          const snapParentConnDef = PARTS_CATALOG[nextParts[st.parentInstanceId]?.partTypeId ?? '']?.connectors.find(
+            (c) => c.id === st.parentConnectorId,
+          );
+          const rawSnapJt = inferDefaultJointType(
+            myConnDef.type,
+            targetConnSolved.type,
+            grabbedDef.category,
+            myConnDef.length,
+            snapParentConnDef?.length,
+            Boolean(myConnDef.motorOutput || snapParentConnDef?.motorOutput),
+          );
           updatedGrabbed.grounded = false;
           updatedGrabbed.rootTransform = undefined;
           updatedGrabbed.parentConnection = {
             parentInstanceId: st.parentInstanceId,
             parentConnectorId: st.parentConnectorId,
             myConnectorId: st.myConnectorId,
-            jointType: inferDefaultJointType(
+            jointType: sanitizeJointTypeForConnectors(
+              rawSnapJt,
+              snapParentConnDef?.type,
               myConnDef.type,
-              targetConnSolved.type,
-              grabbedDef.category,
-              myConnDef.length,
-              PARTS_CATALOG[nextParts[st.parentInstanceId]?.partTypeId ?? '']?.connectors.find(
-                (c) => c.id === st.parentConnectorId,
-              )?.length,
+              snapParentConnDef,
+              myConnDef,
             ),
             angleOffset: snapAngle,
             slideOffset: st.slideOffset,
@@ -2492,11 +2641,14 @@ export const useCadStore = create<CadState>((set, get) => ({
         childDef.category,
         compatibleConn.length,
         parentConn.length,
+        Boolean(compatibleConn.motorOutput || parentConn.motorOutput),
       );
     const jointType = sanitizeJointTypeForConnectors(
       rawJointType,
       parentConn.type,
       compatibleConn.type,
+      parentConn,
+      compatibleConn,
     );
 
     const newPart: PlacedPart = {
@@ -2579,6 +2731,8 @@ export const useCadStore = create<CadState>((set, get) => ({
           mergedPc.jointType,
           parentConnDef?.type,
           myConnDef?.type,
+          parentConnDef,
+          myConnDef,
         );
       }
       let nextParts: Record<string, PlacedPart> = {
@@ -3053,11 +3207,14 @@ export const useCadStore = create<CadState>((set, get) => ({
         movingDef.category,
         chosenConn.length,
         parentConn.length,
+        Boolean(chosenConn.motorOutput || parentConn.motorOutput),
       );
     const sanitizedJointType = sanitizeJointTypeForConnectors(
       rawJointType,
       parentConn.type,
       chosenConn.type,
+      parentConn,
+      chosenConn,
     );
 
     nextParts[movingId] = {
@@ -3280,8 +3437,15 @@ export const useCadStore = create<CadState>((set, get) => ({
         newDef.category,
         mappedConn.length,
         parentConn.length,
+        Boolean(mappedConn.motorOutput || parentConn.motorOutput),
       );
-      pc.jointType = sanitizeJointTypeForConnectors(rawJt, parentConn.type, mappedConn.type);
+      pc.jointType = sanitizeJointTypeForConnectors(
+        rawJt,
+        parentConn.type,
+        mappedConn.type,
+        parentConn,
+        mappedConn,
+      );
       const isPinMate =
         (parentConn.type === 'PIN' && mappedConn.type === 'PIN_HOLE') ||
         (parentConn.type === 'PIN_HOLE' && mappedConn.type === 'PIN');
@@ -3334,11 +3498,14 @@ export const useCadStore = create<CadState>((set, get) => ({
         childDef.category,
         childConn.length,
         mappedParentConn.length,
+        Boolean(childConn.motorOutput || mappedParentConn.motorOutput),
       );
       cPc.jointType = sanitizeJointTypeForConnectors(
         rawChildJt,
         mappedParentConn.type,
         childConn.type,
+        mappedParentConn,
+        childConn,
       );
       const isPinMate =
         (mappedParentConn.type === 'PIN' && childConn.type === 'PIN_HOLE') ||
@@ -3614,11 +3781,14 @@ export const useCadStore = create<CadState>((set, get) => ({
         myDef.category,
         myConnDef.length,
         otherConnDef.length,
+        Boolean(myConnDef.motorOutput || otherConnDef.motorOutput),
       );
       const jointType = sanitizeJointTypeForConnectors(
         rawJt,
         otherConnDef.type,
         myConnDef.type,
+        otherConnDef,
+        myConnDef,
       );
 
       targetPart.rootTransform = undefined;
@@ -3786,9 +3956,18 @@ export const useCadStore = create<CadState>((set, get) => ({
     const jointType =
       conn1 && conn2
         ? sanitizeJointTypeForConnectors(
-            inferDefaultJointType(conn1.type, conn2.type, childCat, conn1.length, conn2.length),
+            inferDefaultJointType(
+              conn1.type,
+              conn2.type,
+              childCat,
+              conn1.length,
+              conn2.length,
+              Boolean(conn1.motorOutput || conn2.motorOutput),
+            ),
             conn1.type,
             conn2.type,
+            conn1,
+            conn2,
           )
         : 'revolute';
     const slideOffsetMm = 0;
@@ -4073,6 +4252,8 @@ export const useCadStore = create<CadState>((set, get) => ({
       jointType,
       fixedConn?.type,
       movingConn?.type,
+      fixedConn,
+      movingConn,
     );
 
     target.grounded = false;
@@ -4337,6 +4518,105 @@ export const useCadStore = create<CadState>((set, get) => ({
       moveMode: null,
       groupDrag: null,
     })),
+
+  attachAxleToMotorOutput: (motorInstanceId) => {
+    const state = get();
+    const motorPart = state.parts[motorInstanceId];
+    const motorDef = motorPart ? PARTS_CATALOG[motorPart.partTypeId] : undefined;
+    if (!motorPart || !motorDef) return;
+    const outConn =
+      motorDef.connectors.find(
+        (c) =>
+          c.motorOutput &&
+          !Object.values(state.parts).some(
+            (p) =>
+              p.parentConnection?.parentInstanceId === motorInstanceId &&
+              p.parentConnection.parentConnectorId === c.id,
+          ),
+      ) ?? motorDef.connectors.find((c) => c.motorOutput);
+    if (!outConn) return;
+
+    state.attachPartToConnector(motorInstanceId, outConn.id, 'axle_4L', BLK, {
+      myConnectorId: 'axle_0',
+      slideOffset: 4,
+      jointType: 'revolute',
+    });
+    const after = get();
+    const addedAxleId = Object.values(after.parts).find(
+      (p) =>
+        p.parentConnection?.parentInstanceId === motorInstanceId &&
+        p.parentConnection.parentConnectorId === outConn.id,
+    )?.instanceId;
+    if (addedAxleId && motorDef.motorSpec) {
+      after.updatePartDriver(addedAxleId, {
+        enabled: true,
+        rpm: motorDef.motorSpec.defaultRpm,
+        direction: 1,
+        mode: motorDef.motorSpec.defaultMode ?? 'continuous',
+        minDeg: motorDef.motorSpec.defaultMinDeg,
+        maxDeg: motorDef.motorSpec.defaultMaxDeg,
+      });
+    }
+    set({
+      selectedInstanceId: motorInstanceId,
+      selectedInstanceIds: [motorInstanceId],
+      statusMessage: {
+        type: 'success',
+        text: `${motorDef.name} の出力軸に 4Lアクスルを接続し、駆動ONに設定しました。`,
+      },
+    });
+  },
+
+  attachMatchingPartToWheelOrTire: (instanceId, targetPartTypeId) => {
+    const state = get();
+    const basePart = state.parts[instanceId];
+    const baseDef = basePart ? PARTS_CATALOG[basePart.partTypeId] : undefined;
+    const targetDef = PARTS_CATALOG[targetPartTypeId];
+    if (!basePart || !baseDef || !targetDef) return;
+    const isBaseWheel = baseDef.geometrySpec?.kind === 'wheel_hub';
+    const baseConn = baseDef.connectors.find(
+      (c) => c.type === (isBaseWheel ? 'WHEEL_RIM' : 'TIRE_BORE'),
+    );
+    const targetConn = targetDef.connectors.find(
+      (c) => c.type === (isBaseWheel ? 'TIRE_BORE' : 'WHEEL_RIM'),
+    );
+    if (!baseConn || !targetConn) return;
+    state.attachPartToConnector(
+      instanceId,
+      baseConn.id,
+      targetPartTypeId,
+      getDefaultColorHexForPart(targetDef),
+      {
+        myConnectorId: targetConn.id,
+        slideOffset: 0,
+        jointType: 'rigid',
+        rejectOnCollision: false,
+      },
+    );
+  },
+
+  enableDriverAndPlay: (targetInstanceId, motorSpec) => {
+    const state = get();
+    const resolvedId =
+      resolveCoaxialDriveTarget(
+        targetInstanceId,
+        state.parts,
+        PARTS_CATALOG,
+        state.computedAssembly.solvedScene,
+      ) ?? targetInstanceId;
+    const targetPart = state.parts[resolvedId];
+    if (!targetPart) return;
+    const existing = targetPart.driver;
+    state.updatePartDriver(resolvedId, {
+      enabled: true,
+      rpm: existing?.rpm ?? motorSpec?.defaultRpm ?? 45,
+      direction: existing?.direction ?? 1,
+      mode: existing?.mode ?? motorSpec?.defaultMode ?? 'continuous',
+      minDeg: existing?.minDeg ?? motorSpec?.defaultMinDeg,
+      maxDeg: existing?.maxDeg ?? motorSpec?.defaultMaxDeg,
+    });
+    set({ isPlaying: true });
+  },
   setPlaying: (playing) => set({ isPlaying: playing }),
   setMotionTimeSec: (t) =>
     set((s) => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { isRubberPart, PARTS_CATALOG } from '../catalog/partsCatalog';
 import { getPartGeometry } from './partGeometries';
 
 const THUMB_WIDTH = 160;
@@ -8,7 +8,7 @@ const THUMB_ASPECT = THUMB_WIDTH / THUMB_HEIGHT;
 
 const thumbnailCache = new Map<string, string>();
 const edgesCache = new Map<string, THREE.EdgesGeometry>();
-const materialCache = new Map<string, THREE.MeshLambertMaterial>();
+const materialCache = new Map<string, THREE.Material>();
 
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
@@ -79,11 +79,19 @@ function getEdgesGeometry(partTypeId: string, geom: THREE.BufferGeometry): THREE
   return edges;
 }
 
-function getMaterial(color: string): THREE.MeshLambertMaterial {
-  const key = color.toUpperCase();
+function getMaterial(color: string, isRubber: boolean): THREE.Material {
+  const resolvedColor =
+    isRubber && color.toUpperCase() === '#1B2A34' ? '#20252a' : color;
+  const key = `${resolvedColor.toUpperCase()}_${isRubber ? 'R' : 'P'}`;
   const cached = materialCache.get(key);
   if (cached) return cached;
-  const mat = new THREE.MeshLambertMaterial({ color });
+  const mat = isRubber
+    ? new THREE.MeshStandardMaterial({
+        color: resolvedColor,
+        roughness: 0.94,
+        metalness: 0.02,
+      })
+    : new THREE.MeshLambertMaterial({ color: resolvedColor });
   materialCache.set(key, mat);
   return mat;
 }
@@ -178,9 +186,11 @@ export function renderPartThumbnailSync(partTypeId: string, color: string): stri
   camera.far = camDist * 4;
   camera.updateProjectionMatrix();
 
+  const isRubber = isRubberPart(def);
   meshObj.geometry = geom;
-  meshObj.material = getMaterial(color);
+  meshObj.material = getMaterial(color, isRubber);
   edgesObj.geometry = getEdgesGeometry(partTypeId, geom);
+  edgesObj.visible = !isRubber;
 
   renderer.render(scene, camera);
   const dataUrl = renderer.domElement.toDataURL('image/png');

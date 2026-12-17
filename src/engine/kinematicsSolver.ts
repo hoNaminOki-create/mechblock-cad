@@ -19,6 +19,7 @@ import type {
   ConnectorRef,
   ConnectorType,
   DistanceMeasurement,
+  DriveTrainNodeInfo,
   JointType,
   MotionDriver,
   MultiJointMove,
@@ -483,7 +484,12 @@ interface DofVar {
 export function isAxleCrossLocked(
   typeA?: ConnectorType,
   typeB?: ConnectorType,
+  connA?: ConnectorDef,
+  connB?: ConnectorDef,
 ): boolean {
+  if (connA?.motorOutput || connB?.motorOutput) {
+    return false;
+  }
   return (
     (typeA === 'AXLE' && typeB === 'AXLE_HOLE') ||
     (typeA === 'AXLE_HOLE' && typeB === 'AXLE')
@@ -494,8 +500,10 @@ export function sanitizeJointTypeForConnectors(
   jointType: JointType,
   typeA?: ConnectorType,
   typeB?: ConnectorType,
+  connA?: ConnectorDef,
+  connB?: ConnectorDef,
 ): JointType {
-  if (isAxleCrossLocked(typeA, typeB)) {
+  if (isAxleCrossLocked(typeA, typeB, connA, connB)) {
     if (jointType === 'revolute') return 'rigid';
     if (jointType === 'cylindrical') return 'slider';
   }
@@ -511,21 +519,26 @@ function getEffectiveJointType(
   const isPinMate =
     (parentConnDef?.type === 'PIN' && myConnDef?.type === 'PIN_HOLE') ||
     (parentConnDef?.type === 'PIN_HOLE' && myConnDef?.type === 'PIN');
+  const isMotorOutputMate = Boolean(parentConnDef?.motorOutput || myConnDef?.motorOutput);
   const rawJointType: JointType = part.parentConnection?.jointType
     ? part.parentConnection.jointType
-    : parentConnDef?.type === 'SLIDER_RAIL' || myConnDef?.type === 'SLIDER_CARRIAGE'
-      ? 'slider'
-      : parentConnDef?.type === 'WHEEL_RIM' || myConnDef?.type === 'TIRE_BORE'
-        ? 'rigid'
-        : isPinMate
-          ? 'revolute'
-          : def?.category === 'pin'
-            ? 'rigid'
-            : 'revolute';
+    : isMotorOutputMate
+      ? 'revolute'
+      : parentConnDef?.type === 'SLIDER_RAIL' || myConnDef?.type === 'SLIDER_CARRIAGE'
+        ? 'slider'
+        : parentConnDef?.type === 'WHEEL_RIM' || myConnDef?.type === 'TIRE_BORE'
+          ? 'rigid'
+          : isPinMate
+            ? 'revolute'
+            : def?.category === 'pin'
+              ? 'rigid'
+              : 'revolute';
   return sanitizeJointTypeForConnectors(
     rawJointType,
     parentConnDef?.type,
     myConnDef?.type,
+    parentConnDef,
+    myConnDef,
   );
 }
 
@@ -1683,7 +1696,20 @@ export function resolveCoaxialDriveTarget(
 ): string | null {
   const part = parts[instanceId];
   const def = part ? catalog[part.partTypeId] : undefined;
-  if (!part || !def || part.grounded || !part.parentConnection) return null;
+  if (!part || !def) return null;
+
+  // If a motor part itself is selected, resolve to the child axle plugged into its motorOutput socket
+  if (def.connectors.some((c) => c.motorOutput)) {
+    for (const child of Object.values(parts)) {
+      if (child.parentConnection?.parentInstanceId !== instanceId) continue;
+      const pConn = def.connectors.find((c) => c.id === child.parentConnection!.parentConnectorId);
+      if (pConn?.motorOutput) {
+        return child.instanceId;
+      }
+    }
+  }
+
+  if (part.grounded || !part.parentConnection) return null;
 
   const scene = solvedScene ?? evaluateForwardKinematics(parts, catalog).solvedScene;
   const solvedPart = scene[instanceId];
@@ -1709,6 +1735,159 @@ export function resolveCoaxialDriveTarget(
     scene,
   );
   return res?.instanceId ?? null;
+}
+
+/**
+ * Summarizes the drive shaft, coaxial parts, and meshed gear train speeds/ratios
+ * driven by `driverInstanceId` for clear UI inspection.
+ */
+export function computeDriveTrainSummary(
+  driverInstanceId: string,
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  solvedScene: SolvedScene,
+): DriveTrainNodeInfo[] {
+  const startPart = parts[driverInstanceId];
+  if (!startPart) return [];
+
+  const resolvedAxisId =
+    resolveCoaxialDriveTarget(driverInstanceId, parts, catalog, solvedScene) ?? driverInstanceId;
+  const axisPart = parts[resolvedAxisId];
+  const driverCfg = axisPart?.driver?.enabled
+    ? axisPart.driver
+    : startPart.driver?.enabled
+      ? startPart.driver
+      : axisPart?.driver ?? startPart.driver;
+  const baseRpm = driverCfg?.rpm ?? 30;
+
+  const results: DriveTrainNodeInfo[] = [];
+  const addedIds = new Set<string>();
+
+  const pushNode = (
+    id: string,
+    kind: DriveTrainNodeInfo['kind'],
+    ratio: number,
+    teeth?: number,
+  ) => {
+    if (addedIds.has(id)) return;
+    const p = parts[id];
+    const d = p ? catalog[p.partTypeId] : undefined;
+    if (!p || !d) return;
+    addedIds.add(id);
+    results.push({
+      instanceId: id,
+      name: d.name,
+      kind,
+      teeth,
+      ratioFromDriver: ratio,
+      rpm: Math.round(Math.abs(baseRpm * ratio) * 10) / 10,
+    });
+  };
+
+  pushNode(resolvedAxisId, 'source', 1);
+  if (driverInstanceId !== resolvedAxisId) {
+    // Include motor or selected source if distinct from axis
+    const sd = catalog[startPart.partTypeId];
+    if (sd && sd.connectors.some((c) => c.motorOutput)) {
+      // keep motor context clean; axis is already primary source
+    }
+  }
+
+  // Collect coaxial parts mounted rigidly along the driven shaft
+  for (const candidate of Object.values(parts)) {
+    if (candidate.instanceId === resolvedAxisId || !candidate.parentConnection) continue;
+    const cDef = catalog[candidate.partTypeId];
+    const cSolved = solvedScene[candidate.instanceId];
+    if (!cDef || !cSolved) continue;
+    const refConn =
+      cSolved.connectors[candidate.parentConnection.myConnectorId] ??
+      Object.values(cSolved.connectors)[0];
+    if (!refConn) continue;
+    const coaxial = findCoaxialRotatableAncestor(
+      candidate.instanceId,
+      new THREE.Vector3(...refConn.worldPosition),
+      new THREE.Vector3(...refConn.worldAxis).normalize(),
+      parts,
+      catalog,
+      solvedScene,
+    );
+    if (coaxial?.instanceId === resolvedAxisId) {
+      const gearSpec = cDef.connectors.find((c) => c.type === 'GEAR')?.gearParams;
+      pushNode(candidate.instanceId, 'coaxial', 1, gearSpec?.teeth);
+    }
+  }
+
+  // BFS across meshed gears
+  const gearNodes = collectGearNodes(parts, catalog, solvedScene);
+  if (gearNodes.length >= 2) {
+    const shaftRatios = new Map<string, number>();
+    shaftRatios.set(resolvedAxisId, 1);
+    const gearRatio = new Map<string, number>();
+    const queue: GearNodeInfo[] = [];
+
+    for (const g of gearNodes) {
+      const coaxial = findCoaxialRotatableAncestor(
+        g.instanceId,
+        g.position,
+        g.axis,
+        parts,
+        catalog,
+        solvedScene,
+      );
+      if (g.instanceId === resolvedAxisId || coaxial?.instanceId === resolvedAxisId) {
+        gearRatio.set(g.instanceId, 1);
+        queue.push(g);
+      }
+    }
+
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      const curRatio = gearRatio.get(cur.instanceId) ?? 1;
+
+      for (const neighbor of gearNodes) {
+        if (neighbor.instanceId === cur.instanceId) continue;
+        if (gearRatio.has(neighbor.instanceId)) continue;
+        const rel = evaluateGearPairMesh(cur, neighbor);
+        if (!rel) continue;
+
+        const nextRatio = curRatio * rel.ratio;
+        gearRatio.set(neighbor.instanceId, nextRatio);
+        pushNode(neighbor.instanceId, 'meshed', nextRatio, neighbor.teeth);
+
+        const targetShaft = findCoaxialRotatableAncestor(
+          neighbor.instanceId,
+          neighbor.position,
+          neighbor.axis,
+          parts,
+          catalog,
+          solvedScene,
+        );
+        if (targetShaft) {
+          shaftRatios.set(targetShaft.instanceId, nextRatio);
+          // Any coaxial gears on targetShaft also share this shaft ratio
+          for (const g2 of gearNodes) {
+            if (gearRatio.has(g2.instanceId)) continue;
+            const c2 = findCoaxialRotatableAncestor(
+              g2.instanceId,
+              g2.position,
+              g2.axis,
+              parts,
+              catalog,
+              solvedScene,
+            );
+            if (c2?.instanceId === targetShaft.instanceId) {
+              gearRatio.set(g2.instanceId, nextRatio);
+              pushNode(g2.instanceId, 'meshed', nextRatio, g2.teeth);
+              queue.push(g2);
+            }
+          }
+        }
+        queue.push(neighbor);
+      }
+    }
+  }
+
+  return results;
 }
 
 function getEffectiveGearDelta(
@@ -1807,7 +1986,29 @@ export function computeAssembly(
     const rotatedTargets = new Set<string>();
 
     for (const part of Object.values(workingParts)) {
-      if (part.driver?.enabled && part.parentConnection) {
+      if (!part.driver?.enabled) continue;
+      const def = catalog[part.partTypeId];
+      // Support driving directly from a grounded/unparented motor onto its motorOutput child axle(s)
+      if (def?.connectors.some((c) => c.motorOutput)) {
+        let droveMotorOutputChild = false;
+        for (const child of Object.values(workingParts)) {
+          if (child.parentConnection?.parentInstanceId !== part.instanceId) continue;
+          const pConn = def.connectors.find((c) => c.id === child.parentConnection!.parentConnectorId);
+          if (!pConn?.motorOutput) continue;
+          const delta = computeDriverDeltaRad(part.driver, timeSec);
+          const origBaseAngle =
+            parts[child.instanceId]?.parentConnection?.angleOffset ??
+            child.parentConnection.angleOffset;
+          child.parentConnection.angleOffset = normalizeAngle(origBaseAngle + delta);
+          drivenDeltas[child.instanceId] = (drivenDeltas[child.instanceId] ?? 0) + delta;
+          rotatedTargets.add(child.instanceId);
+          lockPartAndAncestors(child.instanceId, workingParts, lockedInstanceIds);
+          droveMotorOutputChild = true;
+        }
+        if (droveMotorOutputChild) continue;
+      }
+
+      if (part.parentConnection) {
         const connSolved =
           preDriverSolved[part.instanceId]?.connectors[part.parentConnection.myConnectorId];
         let target: { instanceId: string; axisSign: 1 | -1 } | null = null;
@@ -1822,7 +2023,6 @@ export function computeAssembly(
           );
         }
         if (!target) {
-          const def = catalog[part.partTypeId];
           const parentPart = workingParts[part.parentConnection.parentInstanceId];
           const parentDef = parentPart ? catalog[parentPart.partTypeId] : undefined;
           const parentConnDef = parentDef?.connectors.find(

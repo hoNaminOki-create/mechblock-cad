@@ -52,7 +52,7 @@ export function JointDialog() {
   );
 
   const comp1HasParent = Boolean(comp1Part?.parentConnection);
-  const isCrossLocked = isAxleCrossLocked(comp1Conn?.type, comp2Conn?.type);
+  const isCrossLocked = isAxleCrossLocked(comp1Conn?.type, comp2Conn?.type, comp1Conn, comp2Conn);
   const ready = Boolean(jointDraft.component1 && jointDraft.component2);
   const sameTree = Boolean(
     jointDraft.component1 &&

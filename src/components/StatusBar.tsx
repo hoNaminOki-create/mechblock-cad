@@ -19,7 +19,7 @@ export function StatusBar() {
     );
 
   return (
-    <footer className="h-8 border-t border-slate-800 bg-slate-900/95 px-3 flex items-center justify-between text-[11px] shrink-0 gap-4">
+    <footer className="h-6 border-t border-slate-800/90 bg-slate-950/95 px-2.5 flex items-center justify-between text-[10px] shrink-0 gap-3">
       <div className="flex items-center gap-2 min-w-0">
         {statusMessage ? (
           <>

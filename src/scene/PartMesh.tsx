@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
-import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { isMotorPart, isRubberPart, PARTS_CATALOG } from '../catalog/partsCatalog';
 import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
 import {
   areConnectorsCompatible,
@@ -12,7 +12,7 @@ import {
   getMovingGroupIdsForMoveTool,
   useCadStore,
 } from '../store/useCadStore';
-import type { ConnectorDef, PlacedPart, SolvedPart } from '../types/cad';
+import type { ConnectorDef, PartDefinition, PlacedPart, SolvedPart } from '../types/cad';
 import { getPartGeometry } from './partGeometries';
 
 interface PartMeshProps {
@@ -40,6 +40,58 @@ const ORIGIN_MAT = new THREE.MeshBasicMaterial({ color: '#facc15', depthTest: fa
 const Z_ARROW_MAT = new THREE.MeshBasicMaterial({ color: '#38bdf8', depthTest: false });
 const X_TICK_MAT = new THREE.MeshBasicMaterial({ color: '#ef4444', depthTest: false });
 const Y_TICK_MAT = new THREE.MeshBasicMaterial({ color: '#22c55e', depthTest: false });
+
+const DRIVE_ARC_GEOM = new THREE.TorusGeometry(4.6, 0.42, 10, 28, Math.PI * 1.45);
+const DRIVE_CONE_GEOM = new THREE.ConeGeometry(1.05, 2.3, 10);
+
+function getActiveDriveIndicatorTransform(
+  part: PlacedPart,
+  def: PartDefinition | undefined,
+  parts: Record<string, PlacedPart>,
+): {
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+  direction: 1 | -1;
+} | null {
+  if (!def) return null;
+  if (isMotorPart(def)) {
+    for (const child of Object.values(parts)) {
+      if (child.parentConnection?.parentInstanceId !== part.instanceId) continue;
+      const pConn = def.connectors.find((c) => c.id === child.parentConnection!.parentConnectorId);
+      if (pConn?.motorOutput && (child.driver?.enabled || part.driver?.enabled)) {
+        const pose = getConnectorOriginPose(pConn);
+        return {
+          ...pose,
+          direction: (child.driver?.enabled ? child.driver.direction : part.driver?.direction) ?? 1,
+        };
+      }
+    }
+    if (part.driver?.enabled) {
+      const outConn = def.connectors.find((c) => c.motorOutput);
+      if (outConn) {
+        return {
+          ...getConnectorOriginPose(outConn),
+          direction: part.driver.direction ?? 1,
+        };
+      }
+    }
+    return null;
+  }
+
+  if (!part.driver?.enabled) return null;
+  const conn =
+    (part.parentConnection
+      ? def.connectors.find((c) => c.id === part.parentConnection?.myConnectorId)
+      : undefined) ??
+    def.connectors.find((c) => c.type === 'AXLE' || c.type === 'PIN' || c.type === 'AXLE_HOLE' || c.type === 'PIN_HOLE') ??
+    def.connectors[0];
+  if (!conn) return null;
+  const pose = getConnectorOriginPose(conn);
+  return {
+    ...pose,
+    direction: part.driver.direction ?? 1,
+  };
+}
 
 function computeConnectorOrientation(
   dir: [number, number, number],
@@ -98,6 +150,10 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const selectConnectorForJoint = useCadStore((s) => s.selectConnectorForJoint);
 
   const def = PARTS_CATALOG[part.partTypeId];
+  const isRubber = isRubberPart(def);
+  const isPlaying = useCadStore((s) => s.isPlaying);
+  const displayColor =
+    isRubber && part.color.toUpperCase() === '#1B2A34' ? '#20252a' : part.color;
   const activeDef = PARTS_CATALOG[activePartTypeId];
   const geometry = useMemo(() => getPartGeometry(part.partTypeId), [part.partTypeId]);
   const isSelected =
@@ -127,6 +183,10 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     );
     return movingGroupIds.has(part.instanceId);
   }, [movingInstanceId, part.instanceId, parts, computedAssembly.solvedScene]);
+  const driveIndicator = useMemo(
+    () => (isBeingMoved ? null : getActiveDriveIndicatorTransform(part, def, parts)),
+    [part, def, parts, isBeingMoved],
+  );
 
   const visibleConnectors = useMemo(() => {
     if (!def || isBeingMoved) return [];
@@ -377,27 +437,76 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
           setHoveredPart(false);
         }}
       >
-        <meshLambertMaterial
-          color={isColliding ? '#f87171' : part.color}
-          transparent={isBeingMoved}
-          opacity={isBeingMoved ? 0.2 : 1}
-          emissive={emissiveColor}
-          emissiveIntensity={emissiveIntensity}
-        />
+        {isRubber ? (
+          <meshStandardMaterial
+            color={isColliding ? '#f87171' : displayColor}
+            roughness={0.94}
+            metalness={0.02}
+            transparent={isBeingMoved}
+            opacity={isBeingMoved ? 0.2 : 1}
+            emissive={emissiveColor}
+            emissiveIntensity={emissiveIntensity}
+          />
+        ) : (
+          <meshLambertMaterial
+            color={isColliding ? '#f87171' : displayColor}
+            transparent={isBeingMoved}
+            opacity={isBeingMoved ? 0.2 : 1}
+            emissive={emissiveColor}
+            emissiveIntensity={emissiveIntensity}
+          />
+        )}
         {showEdges && !isBeingMoved && (
           <Edges
-            threshold={28}
-            color={isColliding ? '#fecaca' : isSelected ? '#7dd3fc' : '#0f172a'}
+            threshold={isRubber ? 42 : 28}
+            color={
+              isColliding
+                ? '#fecaca'
+                : isSelected
+                  ? '#7dd3fc'
+                  : isRubber
+                    ? '#0b0f14'
+                    : '#0f172a'
+            }
           />
         )}
       </mesh>
 
-      {/* Active Motor Driver Indicator Ring */}
-      {part.driver?.enabled && !isBeingMoved && (
-        <mesh position={[0, 0, def.category === 'axle' ? (def.lengthStuds * 8) / 2 + 0.6 : 4.3]}>
-          <ringGeometry args={[2.5, 3.2, 24]} />
-          <meshBasicMaterial color="#10b981" side={2} transparent opacity={0.85} />
-        </mesh>
+      {/* Active Motor / Axis Rotation Direction Indicator */}
+      {driveIndicator && (
+        <group
+          position={driveIndicator.position}
+          quaternion={driveIndicator.quaternion}
+        >
+          <group
+            position={[0, 0, def.category === 'axle' ? (def.lengthStuds * 8) / 2 + 1.2 : 4.6]}
+            rotation={[0, driveIndicator.direction === -1 ? Math.PI : 0, 0]}
+          >
+            <mesh geometry={DRIVE_ARC_GEOM} renderOrder={12}>
+              <meshBasicMaterial
+                color={isPlaying ? '#10b981' : '#34d399'}
+                transparent
+                opacity={isPlaying ? 0.95 : 0.72}
+                depthTest={false}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+            <mesh
+              geometry={DRIVE_CONE_GEOM}
+              position={[Math.cos(Math.PI * 1.45) * 4.6, Math.sin(Math.PI * 1.45) * 4.6, 0]}
+              rotation={[0, 0, Math.PI * 1.45]}
+              renderOrder={12}
+            >
+              <meshBasicMaterial
+                color={isPlaying ? '#10b981' : '#34d399'}
+                transparent
+                opacity={isPlaying ? 0.95 : 0.72}
+                depthTest={false}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          </group>
+        </group>
       )}
 
       {/* Connector & Joint Origin Markers */}

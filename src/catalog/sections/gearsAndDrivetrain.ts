@@ -26,12 +26,7 @@ const GEAR_SPECS: ParametricPartSpec[] = [
   { kind: 'gear', teeth: 16, clutch: true, id: 'gear_clutch_16T', name: 'クラッチギア 16歯（16T・丸穴）', catalogNumber: 205, subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 20, clutch: true, id: 'gear_clutch_20T', name: 'クラッチギア 20歯（20T・丸穴）', catalogNumber: 206, subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 24, clutch: true, whiteClutch: true, id: 'gear_clutch_24T', name: 'クラッチギア 24歯（24T・白クラッチ内蔵）', catalogNumber: 207, subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 24, clutch: true, id: 'gear_clutch_24T_round', name: 'クラッチギア 24歯（24T・丸穴）', catalogNumber: 208, subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 28, clutch: true, id: 'gear_clutch_28T', name: 'クラッチギア 28歯（28T・丸穴）', catalogNumber: 209, subcategory: SUB_GEAR },
   // #210 - #212 custom (worm 2L, worm 1L, knob wheel)
-  { kind: 'gear', teeth: 12, roundHole: true, id: 'gear_12T_round', name: 'ギア 12歯（丸穴・非クラッチ）', catalogNumber: 213, subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 20, roundHole: true, id: 'gear_20T_round', name: 'ギア 20歯（丸穴・非クラッチ）', catalogNumber: 214, subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 8, roundHole: true, id: 'gear_8T_round_smooth', name: 'ギア 8歯（丸穴・摩擦なし）', catalogNumber: 215, subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 24, crown: true, id: 'crown_24T', name: 'クラウンギア 24歯（24T）', catalogNumber: 216, subcategory: SUB_GEAR },
 ];
 
@@ -141,7 +136,6 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
   // #217 - #223 Racks & Housing
   makeGearRack('gear_rack_4L', 'ラックギア 1 x 4', 4, 217),
   makeGearRack('gear_rack_7L', 'ラックギア 1 x 7（ハウジング付き）', 7, 218),
-  makeGearRack('gear_rack_10L', 'ラックギア 1 x 10', 10, 219),
   makeGearRack('gear_rack_13L', 'ラックギア 1 x 13（ピン穴付き）', 13, 220),
   makeGearRack('gear_rack_14L', 'ラックギア 1 x 14（ピン穴付き）', 14, 221),
   {
@@ -211,28 +205,6 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
     geometrySpec: { kind: 'differential', teeth: 28 },
   },
   {
-    id: 'gear_diff_28T_hd',
-    name: 'デファレンシャルギア（28T ヘビーデューティ）',
-    category: 'gear',
-    lengthStuds: 4,
-    catalogNumber: 226,
-    subcategory: SUB_DRIVETRAIN,
-    connectors: [
-      axleHole('axle_l', '出力アクスル穴 左', [0, 0, -1.5 * STUD_PITCH]),
-      axleHole('axle_r', '出力アクスル穴 右', [0, 0, 1.5 * STUD_PITCH]),
-      {
-        id: 'teeth',
-        label: 'リングギア (28T HD)',
-        type: 'GEAR',
-        localPosition: [0, 0, -1.2 * STUD_PITCH],
-        localDirection: [0, 0, 1],
-        localUp: [0, 1, 0],
-        gearParams: { teeth: 28, pitchRadius: 14, module: 1 },
-      },
-    ],
-    geometrySpec: { kind: 'differential', teeth: 28, variant: 'hd' },
-  },
-  {
     id: 'driving_ring_2L',
     name: 'ドライビングリング 2L（旧型）',
     category: 'gear',
@@ -251,16 +223,6 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
     subcategory: SUB_DRIVETRAIN,
     connectors: [axleHole('center', 'スライドアクスル穴', [0, 0, 0])],
     geometrySpec: { kind: 'driving_ring', lengthStuds: 3 },
-  },
-  {
-    id: 'driving_ring_conn_2L',
-    name: 'ドライビングリング・コネクター 2L',
-    category: 'gear',
-    lengthStuds: 2,
-    catalogNumber: 229,
-    subcategory: SUB_DRIVETRAIN,
-    connectors: [axleHole('center', '中心アクスル穴', [0, 0, 0])],
-    geometrySpec: { kind: 'driving_ring_extender', lengthStuds: 2 },
   },
   {
     id: 'driving_ring_conn_3L',
@@ -332,7 +294,6 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
   },
   makeTurntable('turntable_28T', 'ターンテーブル 小（28T・上下セット）', 28, 4, 1, 236),
   makeTurntable('turntable_56T', 'ターンテーブル 大（56T・上下セット）', 56, 7, 2, 237),
-  makeTurntable('turntable_60T', 'ターンテーブル 特大（60T・上下セット）', 60, 8, 2.5, 238),
   {
     id: 'chain_link',
     name: 'チェーンリンク（小）',

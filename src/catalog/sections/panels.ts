@@ -143,8 +143,6 @@ export const PANELS_PARTS: PartDefinition[] = [
   makeCurvedPanel('panel_curved_3x7', 'カーブパネル 3 x 7', 7, 3, 303, 4),
   makeCurvedPanel('panel_curved_3x5', 'カーブパネル 3 x 5', 5, 3, 304, 3),
   makeCurvedPanel('panel_curved_2x5', 'カーブパネル 2 x 5', 5, 2, 305, 3),
-  makeCurvedPanel('panel_curved_7x11', 'カーブパネル 7 x 11', 11, 7, 306, 5),
-  makeCurvedPanel('panel_curved_3x13', 'カーブパネル 3 x 13', 13, 3, 307, 5),
   makeCurvedPanel('panel_curved_2x3', 'カーブパネル 2 x 3（コーナー）', 3, 2, 308, 2),
 
   makeFlatPanel('panel_3x11', 'フラットパネル 3 x 11', 11, 3, 309),
@@ -153,12 +151,9 @@ export const PANELS_PARTS: PartDefinition[] = [
   makeFlatPanel('panel_3x5', 'フラットパネル 3 x 5', 5, 3, 312),
   makeFlatPanel('panel_2x3', 'フラットパネル 2 x 3', 3, 2, 313),
   makeFlatPanel('panel_5x7', 'フラットパネル 5 x 7', 7, 5, 314),
-  makeFlatPanel('panel_7x11', 'フラットパネル 7 x 11', 11, 7, 315),
 
   makeTaperedPanel('panel_tapered_3x11_L', 'テーパードパネル 3 x 11（左）', 11, 3, 'L', 316),
   makeTaperedPanel('panel_tapered_3x11_R', 'テーパードパネル 3 x 11（右）', 11, 3, 'R', 317),
-  makeTaperedPanel('panel_tapered_5x11_L', 'テーパードパネル 5 x 11（左）', 11, 5, 'L', 318),
-  makeTaperedPanel('panel_tapered_5x11_R', 'テーパードパネル 5 x 11（右）', 11, 5, 'R', 319),
   makeTaperedPanel('panel_tapered_2x5_L', 'テーパードパネル 2 x 5（左）', 5, 2, 'L', 320),
   makeTaperedPanel('panel_tapered_2x5_R', 'テーパードパネル 2 x 5（右）', 5, 2, 'R', 321),
 
@@ -237,20 +232,5 @@ export const PANELS_PARTS: PartDefinition[] = [
       pinHole('hole_1', '座面固定穴 右', [STUD_PITCH, -1.5 * STUD_PITCH, 0]),
     ],
     geometrySpec: { kind: 'seat_panel' },
-  },
-  {
-    id: 'cowl_panel_5x7',
-    name: 'カウルパネル（ボンネット用 5 x 7）',
-    category: 'panel',
-    lengthStuds: 7,
-    catalogNumber: 345,
-    subcategory: SUB_PANEL,
-    connectors: [
-      pinHole('hole_0', '前マウント左', [-2 * STUD_PITCH, -1.5 * STUD_PITCH, 0]),
-      pinHole('hole_1', '前マウント右', [2 * STUD_PITCH, -1.5 * STUD_PITCH, 0]),
-      pinHole('hole_2', '後マウント左', [-2 * STUD_PITCH, 1.5 * STUD_PITCH, 0]),
-      pinHole('hole_3', '後マウント右', [2 * STUD_PITCH, 1.5 * STUD_PITCH, 0]),
-    ],
-    geometrySpec: { kind: 'cowl_panel' },
   },
 ];

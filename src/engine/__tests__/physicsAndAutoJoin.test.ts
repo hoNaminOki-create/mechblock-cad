@@ -768,6 +768,7 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
       ['gear_8T', 8, 'gear_24T', 24],
       ['gear_8T', 8, 'gear_40T', 40],
       ['gear_16T', 16, 'gear_16T', 16],
+      ['gear_16T', 16, 'gear_clutch_16T', 16],
       ['double_bevel_12T', 12, 'double_bevel_20T', 20],
       ['double_bevel_20T', 20, 'gear_28T', 28],
       ['gear_24T', 24, 'gear_40T', 40],

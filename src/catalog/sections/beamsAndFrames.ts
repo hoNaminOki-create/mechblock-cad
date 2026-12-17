@@ -3,7 +3,6 @@ import {
   axleHole,
   createPartsFromSpecs,
   pinHole,
-  pinMale,
   type ParametricPartSpec,
 } from '../partFactory';
 
@@ -17,12 +16,9 @@ const SUB_FRAME = 'フレーム・特殊ビーム';
 const BEAM_SPECS: ParametricPartSpec[] = [
   // 1. ビーム / リフトアーム（ストレート・厚型） #1 - #18
   { kind: 'straight_beam', lengthStuds: 2, id: 'beam_2L', name: 'リフトアーム 1 x 2 厚型（穴×2）', catalogNumber: 1, subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 2, id: 'beam_1x2_double_axle', name: 'リフトアーム 1 x 2 厚型（十字穴×2）', axleHoleIndices: [0, 1], catalogNumber: 2, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 2, id: 'beam_2L_axle_pin', name: 'リフトアーム 1 x 2 厚型（丸穴・十字穴）', axleHoleIndices: [0], catalogNumber: 3, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 3, id: 'beam_3L', name: 'リフトアーム 1 x 3 厚型', catalogNumber: 4, subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 4, id: 'beam_4L', name: 'リフトアーム 1 x 4 厚型', catalogNumber: 5, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 5, id: 'beam_5L', name: 'リフトアーム 1 x 5 厚型', catalogNumber: 6, subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 6, id: 'beam_6L', name: 'リフトアーム 1 x 6 厚型', catalogNumber: 7, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 7, id: 'beam_7L', name: 'リフトアーム 1 x 7 厚型', catalogNumber: 8, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 9, id: 'beam_9L', name: 'リフトアーム 1 x 9 厚型', catalogNumber: 9, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 11, id: 'beam_11L', name: 'リフトアーム 1 x 11 厚型', catalogNumber: 10, subcategory: SUB_BEAM_THICK },
@@ -33,25 +29,17 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   { kind: 'straight_beam', lengthStuds: 9, flipFlop: true, id: 'beam_flipflop_9L', name: 'リフトアーム 1 x 9 交互穴', catalogNumber: 15, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 7, flipFlop: true, id: 'beam_flipflop_7L', name: 'リフトアーム 1 x 7 交互穴', catalogNumber: 16, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 5, flipFlop: true, id: 'beam_flipflop_5L', name: 'リフトアーム 1 x 5 交互穴', catalogNumber: 17, subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 3, flipFlop: true, id: 'beam_flipflop_3L', name: 'リフトアーム 1 x 3 交互穴', catalogNumber: 18, subcategory: SUB_BEAM_THICK },
 
   // 2. ビーム / リフトアーム（薄型・Thin） #19 - #34
-  { kind: 'straight_beam', lengthStuds: 2, thin: true, id: 'beam_2L_thin_pins', name: 'リフトアーム 1 x 2 薄型（丸穴×2）', catalogNumber: 19, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 2, thin: true, axleHoleIndices: [0, 1], id: 'beam_2L_thin', name: 'リフトアーム 1 x 2 薄型（十字穴×2）', catalogNumber: 20, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 2, thin: true, axleHoleIndices: [0], id: 'beam_2L_thin_axle_pin', name: 'リフトアーム 1 x 2 薄型（丸穴・十字穴）', catalogNumber: 21, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 3, thin: true, id: 'beam_3L_thin_pins', name: 'リフトアーム 1 x 3 薄型（丸穴×3）', catalogNumber: 22, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 3, thin: true, axleHoleIndices: [0, 2], id: 'beam_3L_thin', name: 'リフトアーム 1 x 3 薄型（両端十字穴）', catalogNumber: 23, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 4, thin: true, axleHoleIndices: [0, 3], id: 'beam_4L_thin', name: 'リフトアーム 1 x 4 薄型（両端十字穴）', catalogNumber: 24, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 5, thin: true, id: 'beam_5L_thin_pins', name: 'リフトアーム 1 x 5 薄型（丸穴×5）', catalogNumber: 25, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 5, thin: true, axleHoleIndices: [0, 4], id: 'beam_5L_thin', name: 'リフトアーム 1 x 5 薄型（両端十字穴）', catalogNumber: 26, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 6, thin: true, axleHoleIndices: [0, 5], id: 'beam_6L_thin', name: 'リフトアーム 1 x 6 薄型', catalogNumber: 27, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 7, thin: true, axleHoleIndices: [0, 6], id: 'beam_7L_thin', name: 'リフトアーム 1 x 7 薄型', catalogNumber: 28, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 9, thin: true, axleHoleIndices: [0, 8], id: 'beam_9L_thin', name: 'リフトアーム 1 x 9 薄型', catalogNumber: 29, subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 6, thin: true, id: 'beam_6L_thin', name: 'リフトアーム 1 x 6 薄型（丸穴×6）', catalogNumber: 27, subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 7, thin: true, id: 'beam_7L_thin', name: 'リフトアーム 1 x 7 薄型（丸穴×7）', catalogNumber: 28, subcategory: SUB_BEAM_THIN },
   { kind: 'bent_beam', id: 'beam_3x3_thin_L', name: 'リフトアーム 1 x 3 x 3 薄型 L字', armAStuds: 3, armBStuds: 3, angleDeg: 90, thin: true, axleHoleIndices: [2, 4], catalogNumber: 30, subcategory: SUB_BEAM_THIN },
-  { kind: 'bent_beam', id: 'beam_4x4_thin_L', name: 'リフトアーム 1 x 4 x 4 薄型 L字', armAStuds: 4, armBStuds: 4, angleDeg: 90, thin: true, axleHoleIndices: [3, 6], catalogNumber: 31, subcategory: SUB_BEAM_THIN },
   // #32 is custom triangle_thin
-  { kind: 'bent_beam', id: 'beam_3x5_thin_bent', name: 'リフトアーム 3 x 5 薄型 ベント（角度付き）', armAStuds: 3, armBStuds: 3, angleDeg: 45, thin: true, axleHoleIndices: [0, 4], catalogNumber: 33, subcategory: SUB_BEAM_THIN },
-  { kind: 'bent_beam', id: 'beam_1x6_thin_crank', name: 'リフトアーム 1 x 6 薄型 ベント（クランク型）', armAStuds: 4, armBStuds: 3, angleDeg: 53.13, thin: true, axleHoleIndices: [0, 5], catalogNumber: 34, subcategory: SUB_BEAM_THIN },
 
   // 3. ビーム / リフトアーム（角度付き・L字・T字） #35 - #46
   { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [4], catalogNumber: 35, subcategory: SUB_BEAM_BENT },
@@ -61,19 +49,15 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   { kind: 'bent_beam', id: 'beam_4x6_bent', name: 'リフトアーム ベント 1 x 9（6-4 角度付き）', armAStuds: 4, armBStuds: 6, angleDeg: 53.13, axleHoleIndices: [0, 8], catalogNumber: 39, subcategory: SUB_BEAM_BENT },
   { kind: 'bent_beam', id: 'beam_7x3_bent', name: 'リフトアーム ベント 1 x 9（7-3 角度付き）', armAStuds: 7, armBStuds: 3, angleDeg: 53.13, axleHoleIndices: [0, 8], catalogNumber: 40, subcategory: SUB_BEAM_BENT },
   // #41 is custom beam_double_bent_11_5
-  { kind: 'bent_beam', id: 'beam_4x6_11_bent', name: 'リフトアーム ベント 1 x 11（4-6 角度付き）', armAStuds: 6, armBStuds: 5, angleDeg: 53.13, axleHoleIndices: [0, 9], catalogNumber: 42, subcategory: SUB_BEAM_BENT },
-  { kind: 'bent_beam', id: 'beam_3x7_bent', name: 'リフトアーム ベント 3 x 7（角度付き）', armAStuds: 3, armBStuds: 5, angleDeg: 53.13, axleHoleIndices: [0, 6], catalogNumber: 43, subcategory: SUB_BEAM_BENT },
-  { kind: 'bent_beam', id: 'beam_3x5_bent_90_offset', name: 'リフトアーム ベント 3 x 5（90度オフセット）', armAStuds: 3, armBStuds: 3, angleDeg: 90, axleHoleIndices: [4], catalogNumber: 44, subcategory: SUB_BEAM_BENT },
 
   // 4. フレーム（オープンフレーム・特殊ビーム） #47 - #53
-  { kind: 'open_frame', id: 'frame_5x7', name: 'オープンフレーム 5 x 7', cols: 7, rows: 5, catalogNumber: 47, subcategory: SUB_FRAME },
+  { kind: 'open_frame', id: 'frame_5x7', name: 'オープンフレーム 5 x 7', cols: 7, rows: 5, sideHoles: true, catalogNumber: 47, subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_5x11', name: 'オープンフレーム 5 x 11', cols: 11, rows: 5, catalogNumber: 48, subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_7x11', name: 'オープンフレーム 7 x 11', cols: 11, rows: 7, catalogNumber: 49, subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_11x15', name: 'オープンフレーム 11 x 15', cols: 15, rows: 11, catalogNumber: 50, subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_3x11', name: 'オープンフレーム 3 x 11', cols: 11, rows: 3, catalogNumber: 51, subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_3x19', name: 'オープンフレーム 3 x 19', cols: 19, rows: 3, catalogNumber: 52, subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_7x15', name: 'オープンフレーム 7 x 15', cols: 15, rows: 7, catalogNumber: 53, subcategory: SUB_FRAME },
-  { kind: 'open_frame', id: 'frame_5x7_outer_pins', name: 'フレーム 5 x 7（外周ピン穴付き）', cols: 7, rows: 5, sideHoles: true, catalogNumber: 55, subcategory: SUB_FRAME },
 ];
 
 const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
@@ -134,38 +118,6 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
     ],
     geometrySpec: { kind: 'double_bent_beam' },
   },
-  // #45
-  {
-    id: 'beam_5L_perp_ends',
-    name: 'リフトアーム 1 x 5（両端垂直穴付き）',
-    category: 'beam',
-    lengthStuds: 5,
-    catalogNumber: 45,
-    subcategory: SUB_BEAM_BENT,
-    connectors: [
-      pinHole('hole_0', '左端垂直穴 (Y)', [-2 * STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
-      pinHole('hole_1', '穴 #2', [-STUD_PITCH, 0, 0]),
-      pinHole('hole_2', '中央穴 #3', [0, 0, 0]),
-      pinHole('hole_3', '穴 #4', [STUD_PITCH, 0, 0]),
-      pinHole('hole_4', '右端垂直穴 (Y)', [2 * STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
-    ],
-    geometrySpec: { kind: 'flipflop_beam', lengthStuds: 5 },
-  },
-  // #46
-  {
-    id: 'beam_3L_mid_perp',
-    name: 'リフトアーム 1 x 3（中央垂直穴付き）',
-    category: 'beam',
-    lengthStuds: 3,
-    catalogNumber: 46,
-    subcategory: SUB_BEAM_BENT,
-    connectors: [
-      pinHole('hole_0', '左端穴 (Z)', [-STUD_PITCH, 0, 0]),
-      pinHole('hole_1', '中央垂直穴 (Y)', [0, 0, 0], [0, 1, 0], [0, 0, 1]),
-      pinHole('hole_2', '右端穴 (Z)', [STUD_PITCH, 0, 0]),
-    ],
-    geometrySpec: { kind: 'flipflop_beam', lengthStuds: 3 },
-  },
   // #54
   {
     id: 'frame_3x5_H',
@@ -180,23 +132,6 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
         pinHole(`hole_r_${yi}`, `右脚穴 #${yi + 1}`, [STUD_PITCH, y * STUD_PITCH, 0]),
       ]),
       pinHole('hole_mid', '中央垂直穴 (Y)', [0, 0, 0], [0, 1, 0], [0, 0, 1]),
-    ],
-    geometrySpec: { kind: 'h_frame', rows: 5 },
-  },
-  // #56
-  {
-    id: 'frame_dogbone_3x5',
-    name: 'ドッグボーンフレーム 3 x 5（H型フラット）',
-    category: 'frame',
-    lengthStuds: 5,
-    catalogNumber: 56,
-    subcategory: SUB_FRAME,
-    connectors: [
-      ...[-2, -1, 0, 1, 2].flatMap((y, yi) => [
-        pinHole(`hole_l_${yi}`, `左脚穴 #${yi + 1}`, [-STUD_PITCH, y * STUD_PITCH, 0]),
-        pinHole(`hole_r_${yi}`, `右脚穴 #${yi + 1}`, [STUD_PITCH, y * STUD_PITCH, 0]),
-      ]),
-      pinHole('hole_mid', '中央クロスバー穴', [0, 0, 0]),
     ],
     geometrySpec: { kind: 'h_frame', rows: 5 },
   },
@@ -237,38 +172,6 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
     ],
     geometrySpec: { kind: 'panel', widthStuds: 4, heightStuds: 2 },
   },
-  // #59
-  {
-    id: 'beam_1x3_socket',
-    name: 'リフトアーム 1 x 3（ボールジョイントソケット付き）',
-    category: 'frame',
-    lengthStuds: 3,
-    catalogNumber: 59,
-    subcategory: SUB_FRAME,
-    connectors: [
-      pinHole('hole_0', '左穴', [-STUD_PITCH, 0, 0]),
-      pinHole('hole_1', '中央穴', [0, 0, 0]),
-      pinHole('socket_2', 'ボールソケット端', [STUD_PITCH, 0, 0]),
-    ],
-    geometrySpec: { kind: 'straight_beam', lengthStuds: 3 },
-  },
-  // #60
-  {
-    id: 'beam_1x5_ball',
-    name: 'リフトアーム 1 x 5（ボールジョイント付き）',
-    category: 'frame',
-    lengthStuds: 5,
-    catalogNumber: 60,
-    subcategory: SUB_FRAME,
-    connectors: [
-      pinHole('hole_0', '穴 #1', [-2 * STUD_PITCH, 0, 0]),
-      pinHole('hole_1', '穴 #2', [-STUD_PITCH, 0, 0]),
-      pinHole('hole_2', '中央穴 #3', [0, 0, 0]),
-      pinHole('hole_3', '穴 #4', [STUD_PITCH, 0, 0]),
-      pinMale('ball_4', '先端ボールジョイント', [2.4 * STUD_PITCH, 0, 0], [1, 0, 0], [0, 1, 0]),
-    ],
-    geometrySpec: { kind: 'straight_beam', lengthStuds: 5 },
-  },
   // #61
   {
     id: 'crank_cam',
@@ -296,20 +199,6 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
       pinHole('root_1', '基部マウント穴 #2', [-5.5 * STUD_PITCH, 0, 0]),
     ],
     geometrySpec: { kind: 'rotor_blade' },
-  },
-  // #63
-  {
-    id: 'crank_arm_1x2',
-    name: 'クランクアーム 1 x 2',
-    category: 'frame',
-    lengthStuds: 2,
-    catalogNumber: 63,
-    subcategory: SUB_FRAME,
-    connectors: [
-      axleHole('axle_0', 'アクスル穴', [-0.5 * STUD_PITCH, 0, 0]),
-      pinHole('hole_1', 'クランクピン穴', [0.5 * STUD_PITCH, 0, 0]),
-    ],
-    geometrySpec: { kind: 'crank_arm' },
   },
 ];
 

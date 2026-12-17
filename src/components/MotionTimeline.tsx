@@ -1,13 +1,15 @@
 import { useMemo } from 'react';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Pause,
   Play,
   RotateCcw,
+  Zap,
 } from 'lucide-react';
-import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { isMotorPart, PARTS_CATALOG } from '../catalog/partsCatalog';
 import {
   computeDriverCycleSec,
   computeDriverDeltaRad,
@@ -32,14 +34,23 @@ export function MotionTimeline() {
   const isPlaying = useCadStore((s) => s.isPlaying);
   const motionTimeSec = useCadStore((s) => s.motionTimeSec);
   const computedAssembly = useCadStore((s) => s.computedAssembly);
+  const motionBarOpen = useCadStore((s) => s.motionBarOpen);
 
   const togglePlay = useCadStore((s) => s.togglePlay);
+  const toggleMotionBar = useCadStore((s) => s.toggleMotionBar);
   const setMotionTimeSec = useCadStore((s) => s.setMotionTimeSec);
   const setPlaying = useCadStore((s) => s.setPlaying);
   const stepMotionDeg = useCadStore((s) => s.stepMotionDeg);
   const resetMotion = useCadStore((s) => s.resetMotion);
   const updatePartDriver = useCadStore((s) => s.updatePartDriver);
   const applyCurrentMotionPose = useCadStore((s) => s.applyCurrentMotionPose);
+  const enableDriverAndPlay = useCadStore((s) => s.enableDriverAndPlay);
+  const selectPart = useCadStore((s) => s.selectPart);
+
+  const activeDrivers = useMemo(
+    () => Object.values(parts).filter((p) => p.driver?.enabled),
+    [parts],
+  );
 
   // Pick selected part if it's a driver (or its coaxial drive axle), else first enabled driver
   const primaryDriverEntry = useMemo(() => {
@@ -78,11 +89,43 @@ export function MotionTimeline() {
     return norm < 0 ? norm + 360 : norm;
   }, [primaryDriver, motionTimeSec, playMode]);
 
+  const quickCandidate = useMemo(() => {
+    if (primaryDriverEntry) return null;
+    const sel = selectedInstanceId ? parts[selectedInstanceId] : undefined;
+    if (sel) {
+      const targetId = resolveCoaxialDriveTarget(
+        sel.instanceId,
+        parts,
+        PARTS_CATALOG,
+        computedAssembly.solvedScene,
+      );
+      if (targetId) return parts[targetId] ?? null;
+    }
+    const motor = Object.values(parts).find((p) => isMotorPart(PARTS_CATALOG[p.partTypeId]));
+    if (motor) {
+      const mTarget = resolveCoaxialDriveTarget(
+        motor.instanceId,
+        parts,
+        PARTS_CATALOG,
+        computedAssembly.solvedScene,
+      );
+      if (mTarget) return parts[mTarget] ?? null;
+    }
+    return (
+      Object.values(parts).find((p) => {
+        const jt = p.parentConnection?.jointType;
+        return !p.grounded && (jt === 'revolute' || jt === 'cylindrical');
+      }) ?? null
+    );
+  }, [primaryDriverEntry, selectedInstanceId, parts, computedAssembly.solvedScene]);
+
+  if (!motionBarOpen) return null;
+
   return (
-    <section className="h-14 border-t border-slate-800 bg-slate-900/95 px-3 flex items-center gap-3 shrink-0">
-      <div className="flex items-center gap-1.5 shrink-0">
-        <span className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider mr-0.5">
-          軸回転モーション
+    <section className="h-11 border-t border-slate-800/90 bg-slate-950/95 px-2.5 flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
+        <span className="hidden md:inline text-[10px] font-semibold text-emerald-400 uppercase tracking-wider mr-0.5">
+          駆動
         </span>
 
         <button
@@ -202,12 +245,26 @@ export function MotionTimeline() {
 
       {/* Inline Editable Driver RPM / Direction + Apply Pose */}
       {primaryDriverEntry && primaryDriver ? (
-        <div className="flex items-center gap-2 shrink-0 text-xs">
-          <span className="text-[11px] text-slate-300 hidden xl:inline font-medium">
-            {PARTS_CATALOG[primaryDriverEntry.partTypeId]?.name}
-          </span>
+        <div className="flex items-center gap-1.5 shrink-0 text-xs">
+          {activeDrivers.length > 1 ? (
+            <select
+              value={primaryDriverEntry.instanceId}
+              onChange={(e) => selectPart(e.target.value)}
+              className="hidden xl:block px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] text-slate-200 max-w-36"
+            >
+              {activeDrivers.map((d) => (
+                <option key={d.instanceId} value={d.instanceId}>
+                  {PARTS_CATALOG[d.partTypeId]?.name ?? d.instanceId}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-[11px] text-slate-300 hidden xl:inline font-medium truncate max-w-36">
+              {PARTS_CATALOG[primaryDriverEntry.partTypeId]?.name}
+            </span>
+          )}
 
-          <div className="flex items-center gap-1 bg-slate-950/70 p-0.5 rounded-md border border-slate-800">
+          <div className="flex items-center gap-0.5 bg-slate-900/80 p-0.5 rounded-md border border-slate-800">
             {[15, 30, 60].map((presetRpm) => (
               <button
                 key={presetRpm}
@@ -242,7 +299,7 @@ export function MotionTimeline() {
                   });
                 }
               }}
-              className="w-11 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+              className="w-10 px-1 py-0.5 text-right text-[11px] font-mono bg-slate-950 border border-slate-700 rounded text-slate-100"
             />
             <span className="text-[10px] text-slate-400 pr-1">RPM</span>
           </div>
@@ -262,7 +319,7 @@ export function MotionTimeline() {
               });
             }}
             title="再生モード切替（連続 / 往復Ping-Pong / リミット停止）"
-            className={`px-2 py-1 rounded-md text-[11px] font-medium border cursor-pointer ${
+            className={`px-2 py-1 rounded-md text-[10px] font-medium border cursor-pointer ${
               playMode === 'pingpong'
                 ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/50'
                 : playMode === 'clamp'
@@ -282,32 +339,53 @@ export function MotionTimeline() {
               })
             }
             title="回転方向を反転"
-            className="px-2.5 py-1 rounded-md text-[11px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+            className="px-2 py-1 rounded-md text-[10px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
           >
-            {primaryDriver.direction === 1 ? 'CCW (+)' : 'CW (-)'}
+            {primaryDriver.direction === 1 ? '↺ CCW' : '↻ CW'}
           </button>
 
           <button
             type="button"
             onClick={applyCurrentMotionPose}
             title="現在の回転姿勢をモデルの基本姿勢として確定・編集可能にする"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-sky-600/90 hover:bg-sky-500 text-white cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-sky-600/90 hover:bg-sky-500 text-white cursor-pointer"
           >
             <Check className="w-3 h-3" />
-            <span>姿勢を確定</span>
+            <span>姿勢確定</span>
           </button>
         </div>
+      ) : quickCandidate ? (
+        <button
+          type="button"
+          onClick={() => {
+            const pDef = PARTS_CATALOG[quickCandidate.partTypeId];
+            enableDriverAndPlay(quickCandidate.instanceId, pDef?.motorSpec);
+          }}
+          className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shrink-0"
+        >
+          <Zap className="w-3 h-3" />
+          <span>駆動軸を自動ONにして回転</span>
+        </button>
       ) : (
         <span className="text-[11px] text-slate-500 shrink-0">
-          右パネルまたは右クリックで軸に回転ドライバを設定できます
+          回転可能な軸またはモーターを選択すると駆動できます
         </span>
       )}
 
       {frameWarnings.length > 0 && (
-        <span className="text-[11px] px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 truncate max-w-44">
+        <span className="text-[10px] px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 truncate max-w-40">
           {frameWarnings[0]}
         </span>
       )}
+
+      <button
+        type="button"
+        onClick={toggleMotionBar}
+        title="駆動バーを折りたたむ"
+        className="p-1 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer shrink-0"
+      >
+        <ChevronDown className="w-3.5 h-3.5" />
+      </button>
     </section>
   );
 }

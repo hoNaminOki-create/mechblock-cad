@@ -58,7 +58,6 @@ const PIN_AND_BUSH_COLORS: Record<string, string[]> = {
   pin_3L: ['BLU', 'BLK', 'LBG'],
   pin_3L_smooth: ['TAN', 'LBG'],
   pin_3L_bush: ['LBG', 'RED', 'BLK', 'TAN'],
-  pin_3L_bush_smooth: ['TAN', 'LBG', 'RED'],
   pin_3_4: ['TAN', 'LBG', 'DBG'],
   pin_half: ['BLU', 'LBG', 'TAN'],
   pin_half_smooth: ['LBG', 'TAN', 'BLU'],
@@ -94,15 +93,12 @@ const AXLE_SPECIFIC_COLORS: Record<string, string[]> = {
 
 const GEAR_SPECIFIC_COLORS: Record<string, string[]> = {
   gear_8T: ['LBG', 'DBG'],
-  gear_8T_round_smooth: ['LBG', 'DBG'],
   gear_16T: ['LBG', 'DBG'],
   gear_24T: ['LBG', 'DBG'],
   gear_40T: ['LBG', 'DBG'],
   gear_clutch_16T: ['RED', 'DBG', 'LBG', 'AZR'],
   gear_clutch_20T: ['RED', 'DBG', 'LBG', 'AZR'],
   gear_clutch_24T: ['WHT', 'LBG'],
-  gear_clutch_24T_round: ['RED', 'DBG', 'LBG', 'AZR'],
-  gear_clutch_28T: ['RED', 'DBG', 'LBG', 'AZR'],
   knob_wheel: ['BLK', 'YEL', 'RED', 'LBG'],
   gear_banana_35T: ['YEL', 'BLK'],
   driving_ring_2L: ['RED', 'LBG', 'DBG', 'ORG'],
@@ -125,11 +121,28 @@ function getAuthenticColorCodes(def: PartDefinition): string[] {
   if (GEAR_SPECIFIC_COLORS[def.id]) return GEAR_SPECIFIC_COLORS[def.id];
 
   // Rubber parts
-  if (def.id === 'rubber_track_pad') {
+  if (
+    def.id === 'rubber_track_pad' ||
+    def.id === 'rubber_damper_2L' ||
+    def.id === 'rubber_tread_band_small' ||
+    def.id === 'rubber_tread_band_large'
+  ) {
     return ['BLK'];
   }
   if (def.id.startsWith('rubber_belt_')) {
     return ['BLK', 'DBG', 'WHT', 'RED', 'YEL'];
+  }
+  if (def.id === 'motor_rc_buggy') {
+    return ['DBG', 'BLK', 'LBG'];
+  }
+  if (def.id === 'motor_ev3_large' || def.id === 'motor_ev3_medium') {
+    return ['WHT', 'LBG', 'DBG'];
+  }
+  if (def.id === 'technic_hub_6port') {
+    return ['WHT', 'AZR', 'LBG'];
+  }
+  if (def.id === 'pf_ir_receiver') {
+    return ['LBG', 'DBG'];
   }
 
   switch (def.category) {
@@ -213,6 +226,29 @@ export function getAvailableColorsForPart(def?: PartDefinition): ColorOption[] {
 export function getDefaultColorHexForPart(def?: PartDefinition): string {
   const available = getAvailableColorsForPart(def);
   return available[0]?.hex ?? PART_COLORS[0].hex;
+}
+
+export function isRubberPart(def?: PartDefinition): boolean {
+  if (!def) return false;
+  const kind = def.geometrySpec?.kind;
+  if (
+    kind === 'tire' ||
+    kind === 'rubber_belt' ||
+    kind === 'rubber_pad' ||
+    kind === 'rubber_damper' ||
+    kind === 'rubber_track_belt'
+  ) {
+    return true;
+  }
+  return (
+    def.id === 'bush_rubber' ||
+    def.id === 'pin_rubber_axle' ||
+    def.id === 'rubber_track_pad'
+  );
+}
+
+export function isMotorPart(def?: PartDefinition): boolean {
+  return Boolean(def?.connectors.some((c) => c.motorOutput));
 }
 
 export const PARTS_LIST: PartDefinition[] = [

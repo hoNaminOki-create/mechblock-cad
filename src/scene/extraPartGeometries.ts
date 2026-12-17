@@ -121,9 +121,21 @@ export function createTireGeometry(
   const treadPattern = def.geometrySpec?.treadPattern ?? 'onroad';
 
   if (insetMm > 0) {
-    const c = new THREE.CylinderGeometry(Math.max(4, outerR), Math.max(4, outerR), widthMm, 12);
-    c.rotateX(Math.PI / 2);
-    return c;
+    // Hollow extruded ring so axles/hubs inside the bore never falsely collide with the tire
+    const ringOuterR = Math.max(4.5, outerR);
+    const ringInnerR = Math.min(ringOuterR - 0.8, innerR + 0.6);
+    const ringShape = new THREE.Shape();
+    ringShape.absarc(0, 0, ringOuterR, 0, Math.PI * 2, false);
+    const holePath = new THREE.Path();
+    holePath.absarc(0, 0, Math.max(2.0, ringInnerR), 0, Math.PI * 2, true);
+    ringShape.holes.push(holePath);
+    const g = new THREE.ExtrudeGeometry(ringShape, {
+      depth: widthMm,
+      bevelEnabled: false,
+      curveSegments: 16,
+    });
+    g.translate(0, 0, -widthMm / 2);
+    return g;
   }
 
   const halfW = widthMm / 2;
@@ -137,26 +149,28 @@ export function createTireGeometry(
           : Math.min(1.2, (outerR - innerR) * 0.16);
   const carcassOuterR = Math.max(innerR + 1.5, outerR - treadDepth);
   const midSideR = (innerR + carcassOuterR) * 0.52;
-  const bulge = treadPattern === 'balloon' ? 1.4 : treadPattern === 'moto' ? 0.5 : 0.7;
+  const bulge = treadPattern === 'balloon' ? 1.5 : treadPattern === 'moto' ? 0.5 : 0.75;
 
-  // Profile for LatheGeometry (Y becomes Z after rotateX(PI/2))
+  // Profile for LatheGeometry with molded bead seat & sculpted sidewall (Y becomes Z after rotateX(PI/2))
   const crownOffset = treadPattern === 'moto' ? 2.4 : 0.4;
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(innerR, -halfW * 0.88),
-    new THREE.Vector2(innerR + 0.9, -halfW),
+    new THREE.Vector2(innerR, -halfW * 0.84),
+    new THREE.Vector2(innerR + 0.75, -halfW * 0.96),
+    new THREE.Vector2(innerR + 1.6, -halfW),
     new THREE.Vector2(midSideR, -halfW - bulge),
     new THREE.Vector2(carcassOuterR - 0.6, -halfW * 0.82),
     new THREE.Vector2(carcassOuterR + (treadPattern === 'moto' ? crownOffset : 0), 0),
     new THREE.Vector2(carcassOuterR - 0.6, halfW * 0.82),
     new THREE.Vector2(midSideR, halfW + bulge),
-    new THREE.Vector2(innerR + 0.9, halfW),
-    new THREE.Vector2(innerR, halfW * 0.88),
-    new THREE.Vector2(innerR + 0.4, halfW * 0.65),
-    new THREE.Vector2(innerR + 0.4, -halfW * 0.65),
-    new THREE.Vector2(innerR, -halfW * 0.88),
+    new THREE.Vector2(innerR + 1.6, halfW),
+    new THREE.Vector2(innerR + 0.75, halfW * 0.96),
+    new THREE.Vector2(innerR, halfW * 0.84),
+    new THREE.Vector2(innerR + 0.45, halfW * 0.58),
+    new THREE.Vector2(innerR + 0.45, -halfW * 0.58),
+    new THREE.Vector2(innerR, -halfW * 0.84),
   ];
 
-  const carcass = new THREE.LatheGeometry(pts, 28);
+  const carcass = new THREE.LatheGeometry(pts, 32);
   carcass.rotateX(Math.PI / 2);
 
   if (treadPattern === 'slick' || treadPattern === 'moto') {
@@ -191,21 +205,108 @@ export function createTireGeometry(
         parts.push(lug);
       }
     } else if (treadPattern === 'offroad' || treadPattern === 'balloon') {
-      // Staggered off-road tread blocks
-      const zOff = (i % 2 === 0 ? 1 : -1) * widthMm * 0.2;
-      const lug = new THREE.BoxGeometry(lugH, 2.6, widthMm * 0.5);
+      // Staggered dual-row off-road tread blocks
+      const zOff = (i % 2 === 0 ? 1 : -1) * widthMm * 0.21;
+      const lug = new THREE.BoxGeometry(lugH, 2.6, widthMm * 0.48);
       lug.rotateZ(ang);
       lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, zOff);
       parts.push(lug);
+    } else if (treadPattern === 'truck') {
+      // Twin-ribbed heavy truck blocks
+      for (const side of [-1, 1]) {
+        const lug = new THREE.BoxGeometry(lugH, 1.8, widthMm * 0.34);
+        lug.rotateZ(ang);
+        lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, side * widthMm * 0.24);
+        parts.push(lug);
+      }
     } else {
-      // Circumferential / ribbed on-road or truck lugs
+      // Angled on-road tread sipes
       const lug = new THREE.BoxGeometry(lugH, 1.5, widthMm * 0.78);
+      lug.rotateX(0.18);
       lug.rotateZ(ang);
       lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, 0);
       parts.push(lug);
     }
   }
 
+  return mergeNormalized(parts);
+}
+
+export function createRubberDamperGeometry(insetMm: number): THREE.BufferGeometry {
+  const depth = Math.max(2.0, 7.6 - insetMm * 2);
+  const r = Math.max(2.0, 3.9 - insetMm);
+  const shape = new THREE.Shape();
+  shape.absarc(-4, 0, r, Math.PI * 0.32, Math.PI * 1.68, false);
+  shape.quadraticCurveTo(0, -r * 0.55, 4 - r * Math.sin(Math.PI * 0.18), -r * Math.cos(Math.PI * 0.18));
+  shape.absarc(4, 0, r, -Math.PI * 0.68, Math.PI * 0.68, false);
+  shape.quadraticCurveTo(0, r * 0.55, -4 + r * Math.sin(Math.PI * 0.18), r * Math.cos(Math.PI * 0.18));
+  shape.closePath();
+
+  if (insetMm === 0) {
+    const holeL = createCrossAxlePath(0);
+    // Offset hole path points manually around x = -4 and x = +4
+    const ptsL = holeL.getPoints(16).map((pt) => new THREE.Vector2(pt.x - 4, pt.y));
+    const ptsR = holeL.getPoints(16).map((pt) => new THREE.Vector2(pt.x + 4, pt.y));
+    shape.holes.push(new THREE.Path(ptsL), new THREE.Path(ptsR));
+  }
+
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.18,
+    bevelSize: 0.12,
+    bevelSegments: 1,
+    curveSegments: insetMm > 0 ? 10 : 18,
+  });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+export function createRubberTrackBeltGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const widthMm = Math.max(4, (def.geometrySpec?.widthMm ?? 15) - insetMm * 2);
+  const spanStuds = def.geometrySpec?.spanStuds ?? 4;
+  const halfSpan = (spanStuds * STUD_PITCH) / 2;
+  const outerR = Math.max(5, (def.geometrySpec?.outerRadiusMm ?? 11) - insetMm * 0.4);
+  const innerR = Math.max(2.5, outerR - 2.4 + insetMm * 0.2);
+
+  const outerShape = createStadiumShape(halfSpan, outerR);
+  outerShape.holes.push(createStadiumShape(halfSpan, innerR));
+  const band = new THREE.ExtrudeGeometry(outerShape, {
+    depth: widthMm,
+    bevelEnabled: false,
+    curveSegments: insetMm > 0 ? 10 : 20,
+  });
+  band.translate(0, 0, -widthMm / 2);
+  if (insetMm > 0) return band;
+
+  const parts: THREE.BufferGeometry[] = [band];
+  const cleatCountX = Math.max(4, spanStuds + 1);
+  for (let i = 0; i < cleatCountX; i++) {
+    const x = -halfSpan + ((i + 0.5) * (halfSpan * 2)) / cleatCountX;
+    for (const sy of [-1, 1]) {
+      const cleat = new THREE.BoxGeometry(2.0, 1.3, widthMm * 0.92);
+      cleat.translate(x, sy * (outerR + 0.45), 0);
+      parts.push(cleat);
+    }
+  }
+  const arcSteps = 5;
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < arcSteps; i++) {
+      const a = -Math.PI * 0.4 + (i * Math.PI * 0.8) / (arcSteps - 1);
+      const ang = sx > 0 ? a : Math.PI - a;
+      const cleat = new THREE.BoxGeometry(1.3, 2.0, widthMm * 0.92);
+      cleat.rotateZ(ang);
+      cleat.translate(
+        sx * halfSpan + Math.cos(ang) * (outerR + 0.45),
+        Math.sin(ang) * (outerR + 0.45),
+        0,
+      );
+      parts.push(cleat);
+    }
+  }
   return mergeNormalized(parts);
 }
 
@@ -432,8 +533,18 @@ export function createDrivingRingExtenderGeometry(
   insetMm: number,
 ): THREE.BufferGeometry {
   const len = Math.max(6, def.lengthStuds * STUD_PITCH - 0.6 - insetMm * 2);
-  const body = new THREE.CylinderGeometry(4.8 - insetMm, 4.8 - insetMm, len, 16);
-  body.rotateX(Math.PI / 2);
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, Math.max(2.6, 4.9 - insetMm), 0, Math.PI * 2, false);
+  shape.holes.push(createCrossAxlePath(insetMm));
+  const body = new THREE.ExtrudeGeometry(shape, {
+    depth: len,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.14,
+    bevelSize: 0.1,
+    bevelSegments: 1,
+    curveSegments: 16,
+  });
+  body.translate(0, 0, -len / 2);
   return body;
 }
 
@@ -631,18 +742,96 @@ export function createElectronicsExtraGeometry(
       return g;
     }
     case 'technic_hub': {
-      return new THREE.BoxGeometry(71 - insetMm * 2, 39 - insetMm * 2, 31 - insetMm * 2);
+      const large = def.geometrySpec?.variant === 'large_6port';
+      const w = (large ? 87 : 71) - insetMm * 2;
+      const h = (large ? 55 : 39) - insetMm * 2;
+      const d = (large ? 31 : 31) - insetMm * 2;
+      const body = new THREE.BoxGeometry(w, h, d);
+      if (insetMm > 0) return body;
+      const cap = new THREE.BoxGeometry(w * 0.65, h * 0.72, 2.2);
+      cap.translate(0, 0, d / 2 + 0.8);
+      return mergeNormalized([body, cap]);
     }
     case 'pu_motor': {
       const variant = def.geometrySpec?.variant ?? 'pu_l';
-      const w = variant === 'angular_s' ? 40 : variant === 'angular_m' ? 48 : 56;
-      const h = variant === 'pu_xl' ? 38 : 24;
+      const isAngular = variant.startsWith('angular_');
+      const w =
+        variant === 'angular_s'
+          ? 38
+          : variant === 'angular_m' || variant === 'pu_m'
+            ? 46
+            : 54;
+      const h = variant === 'pu_xl' ? 38 : 23.5;
       const box = new THREE.BoxGeometry(w - insetMm * 2, h - insetMm * 2, h - insetMm * 2);
       if (insetMm > 0) return box;
-      const hub = new THREE.CylinderGeometry(8.5, 8.5, 5, 16);
-      hub.rotateX(Math.PI / 2);
-      hub.translate(w * 0.25, 0, h / 2 + 1.5);
-      return mergeNormalized([box, hub]);
+
+      const parts: THREE.BufferGeometry[] = [box];
+      if (isAngular) {
+        const outConn = def.connectors.find((c) => c.id === 'output_axle');
+        const ox = outConn?.localPosition[0] ?? w * 0.25;
+        const hub = new THREE.CylinderGeometry(8.5, 8.5, 4.2, 20);
+        hub.rotateX(Math.PI / 2);
+        hub.translate(ox, 0, h / 2 + 0.8);
+        parts.push(hub);
+        const tick = new THREE.BoxGeometry(1.6, 4.5, 1.0);
+        tick.translate(ox, 5.2, h / 2 + 2.7);
+        parts.push(tick);
+      } else {
+        const bezel = new THREE.CylinderGeometry(7.8, 7.8, 4.5, 18);
+        bezel.rotateZ(Math.PI / 2);
+        bezel.translate(w / 2 + 0.8, 0, 0);
+        parts.push(bezel);
+      }
+      for (const c of def.connectors) {
+        if (c.type === 'PIN_HOLE') {
+          parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], 3.8));
+        }
+      }
+      return mergeNormalized(parts);
+    }
+    case 'ev3_motor': {
+      const isMedium = def.geometrySpec?.variant === 'medium';
+      const w = isMedium ? 54 : 68;
+      const h = isMedium ? 24 : 30;
+      const d = isMedium ? 24 : 38;
+      const body = new THREE.BoxGeometry(w - insetMm * 2, h - insetMm * 2, d - insetMm * 2);
+      if (insetMm > 0) return body;
+      const parts: THREE.BufferGeometry[] = [body];
+      if (isMedium) {
+        const frontFace = new THREE.CylinderGeometry(10.5, 10.5, 5, 18);
+        frontFace.rotateZ(Math.PI / 2);
+        frontFace.translate(w / 2 + 0.8, 0, 0);
+        parts.push(frontFace);
+      } else {
+        const sidePod = new THREE.CylinderGeometry(12, 12, d + 4, 20);
+        sidePod.rotateX(Math.PI / 2);
+        sidePod.translate(2.5 * STUD_PITCH, 0, 0);
+        parts.push(sidePod);
+      }
+      return mergeNormalized(parts);
+    }
+    case 'rc_buggy_motor': {
+      const mainBox = new THREE.BoxGeometry(38 - insetMm * 2, 24 - insetMm * 2, 32 - insetMm * 2);
+      mainBox.translate(10, 0, -6);
+      if (insetMm > 0) return mainBox;
+      const motorCan = new THREE.CylinderGeometry(12.5, 12.5, 36, 20);
+      motorCan.rotateZ(Math.PI / 2);
+      motorCan.translate(-12, 0, -4);
+      const gearTower = new THREE.BoxGeometry(16, 22, 22);
+      gearTower.translate(16, 0, -8);
+      const outA = new THREE.CylinderGeometry(6.5, 6.5, 4, 16);
+      outA.rotateZ(Math.PI / 2);
+      outA.translate(24.5, 0, 0);
+      const outB = outA.clone();
+      outB.translate(0, 0, -2 * STUD_PITCH);
+      return mergeNormalized([mainBox, motorCan, gearTower, outA, outB]);
+    }
+    case 'ir_receiver': {
+      const base = new THREE.BoxGeometry(31 - insetMm * 2, 22 - insetMm * 2, 15.5 - insetMm * 2);
+      if (insetMm > 0) return base;
+      const dome = new THREE.CylinderGeometry(6.2, 7.2, 8, 16);
+      dome.translate(0, 13, 0);
+      return mergeNormalized([base, dome]);
     }
     case 'led_light':
     case 'extension_cable': {
@@ -741,7 +930,12 @@ export function createSpecialPartGeometry(
       return new THREE.BoxGeometry(47.6 - insetMm * 2, 19.2 - insetMm * 2, 15.6 - insetMm * 2);
     }
     case 'pullback_motor': {
-      return new THREE.BoxGeometry(47.6 - insetMm * 2, 24 - insetMm * 2, 39.6 - insetMm * 2);
+      const body = new THREE.BoxGeometry(47.6 - insetMm * 2, 24 - insetMm * 2, 39.6 - insetMm * 2);
+      if (insetMm > 0) return body;
+      const collar = new THREE.CylinderGeometry(6.5, 6.5, 4, 16);
+      collar.rotateX(Math.PI / 2);
+      collar.translate(0, -0.5 * STUD_PITCH, 20.5);
+      return mergeNormalized([body, collar]);
     }
     case 'bumper_bar': {
       const bar = new THREE.BoxGeometry(54 - insetMm * 2, 6 - insetMm, 6 - insetMm);

@@ -1,5 +1,13 @@
+import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PARTS_CATALOG, PARTS_LIST, STUD_PITCH } from '../../catalog/partsCatalog';
+import {
+  isMotorPart,
+  isRubberPart,
+  PARTS_CATALOG,
+  PARTS_LIST,
+  STUD_PITCH,
+} from '../../catalog/partsCatalog';
+import { getPartGeometry } from '../../scene/partGeometries';
 import { detectInterferences } from '../../solver/interferenceSolver';
 import {
   areConnectorsCompatible,
@@ -12,6 +20,7 @@ import { useCadStore } from '../../store/useCadStore';
 import type { PartCategory, PlacedPart } from '../../types/cad';
 import {
   computeAssembly,
+  computeDriveTrainSummary,
   isAxleCrossLocked,
   normalizeAngle,
   resolveCoaxialDriveTarget,
@@ -23,15 +32,18 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     useCadStore.getState().clearScene();
   });
 
-  it('registers >= 420 unique Technic parts (exact 400 catalog parts + extra tires/wheels) covering all 11 categories', () => {
-    expect(PARTS_LIST.length).toBeGreaterThanOrEqual(420);
+  it('registers >= 340 genuine Technic parts with unique IDs/names and zero duplicate or fictional parts', () => {
+    expect(PARTS_LIST.length).toBeGreaterThanOrEqual(340);
 
     const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
     const seenCatalogNums = new Set<number>();
     const categories = new Set<PartCategory>();
     for (const p of PARTS_LIST) {
-      expect(seenIds.has(p.id)).toBe(false);
+      expect(seenIds.has(p.id), `Duplicate ID: ${p.id}`).toBe(false);
+      expect(seenNames.has(p.name), `Duplicate Name: ${p.name}`).toBe(false);
       seenIds.add(p.id);
+      seenNames.add(p.name);
       categories.add(p.category);
       if (p.catalogNumber !== undefined) {
         expect(seenCatalogNums.has(p.catalogNumber)).toBe(false);
@@ -39,8 +51,29 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
       }
     }
 
-    for (let n = 1; n <= 400; n++) {
-      expect(seenCatalogNums.has(n)).toBe(true);
+    const removedFictionalOrDuplicateIds = [
+      'gear_8T_round_smooth',
+      'gear_12T_round',
+      'gear_20T_round',
+      'gear_clutch_24T_round',
+      'gear_clutch_28T',
+      'gear_diff_28T_hd',
+      'driving_ring_conn_2L',
+      'turntable_60T',
+      'gear_rack_10L',
+      'beam_4L',
+      'beam_6L',
+      'beam_9L_thin',
+      'beam_1x2_double_axle',
+      'beam_3x7_bent',
+      'frame_5x7_outer_pins',
+      'frame_dogbone_3x5',
+      'pin_3L_bush_smooth',
+      'pin_1_5L',
+      'tire_107x44R_tractor',
+    ];
+    for (const badId of removedFictionalOrDuplicateIds) {
+      expect(PARTS_CATALOG[badId], `${badId} should be removed`).toBeUndefined();
     }
 
     const expectedCats: PartCategory[] = [
@@ -353,7 +386,7 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
       },
       gear_in: {
         instanceId: 'gear_in',
-        partTypeId: 'gear_8T',
+        partTypeId: 'gear_16T',
         color: '#A0A5A9',
         parentConnection: {
           parentInstanceId: 'axle_in',
@@ -379,10 +412,10 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
         },
         secondaryConstraints: [],
       },
-      clutch_gear_24t: {
-        instanceId: 'clutch_gear_24t',
-        partTypeId: 'gear_clutch_24T',
-        color: '#F4F4F4',
+      clutch_gear_16t: {
+        instanceId: 'clutch_gear_16t',
+        partTypeId: 'gear_clutch_16T',
+        color: '#C91A09',
         parentConnection: {
           parentInstanceId: 'axle_out',
           parentConnectorId: 'axle_2',
@@ -395,10 +428,10 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
       },
     };
 
-    // Distance between hole_1 and hole_3 is 2*STUD_PITCH = 16mm = pitchR(8T=4) + pitchR(24T=12)
+    // Distance between hole_1 and hole_3 is 2*STUD_PITCH = 16mm = pitchR(16T=8) + pitchR(16T=8)
     const res = computeAssembly(parts, PARTS_CATALOG, { timeSec: 0.25, seedBranches: true });
     expect(res.activeAnglesRad.axle_in).toBeCloseTo(Math.PI / 2, 5);
-    expect(res.activeAnglesRad.clutch_gear_24t).toBeCloseTo(-Math.PI / 6, 5);
+    expect(res.activeAnglesRad.clutch_gear_16t).toBeCloseTo(-Math.PI / 2, 5);
     expect(res.activeAnglesRad.axle_out).toBeCloseTo(0, 5);
     void STUD_PITCH;
   });
@@ -653,5 +686,181 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     expect(afterDetach.parts.pin_joint_end.parentConnection?.parentInstanceId).toBe('coupler');
     expect(afterDetach.parts.pin_joint_end.parentConnection?.parentConnectorId).toBe('hole_6');
     expect(afterDetach.parts.coupler.secondaryConstraints).toEqual([]);
+  });
+
+  it('produces authentic 3D shapes and connector geometry for bevel, crown, clutch, sprocket & angle connectors', () => {
+    const getZBounds = (partId: string) => {
+      const g = getPartGeometry(partId);
+      g.computeBoundingBox();
+      return g.boundingBox!;
+    };
+
+    // 1. Single bevel vs Double bevel: single bevel hub protrudes asymmetrically on +Z, double bevel is symmetric
+    const singleBox = getZBounds('bevel_12T');
+    const doubleBox = getZBounds('double_bevel_12T');
+    expect(Math.abs(singleBox.max.z + singleBox.min.z)).toBeGreaterThan(0.5);
+    expect(Math.abs(doubleBox.max.z + doubleBox.min.z)).toBeLessThan(0.2);
+
+    // 2. Crown gear has axial teeth protruding toward +Z compared to flat spur 24T
+    const crownBox = getZBounds('crown_24T');
+    expect(crownBox.max.z).toBeGreaterThan(2.4);
+    expect(PARTS_CATALOG.crown_24T.geometrySpec?.kind).toBe('crown_gear');
+
+    // 3. Clutch gears: 16T has dog-clutch ring protruding +Z with PIN_HOLE; 24T white clutch has AXLE_HOLE & 7.6mm drum
+    expect(PARTS_CATALOG.gear_clutch_16T.connectors.find((c) => c.id === 'center')?.type).toBe('PIN_HOLE');
+    expect(getZBounds('gear_clutch_16T').max.z).toBeGreaterThan(3.4);
+    expect(PARTS_CATALOG.gear_clutch_24T.connectors.find((c) => c.id === 'center')?.type).toBe('AXLE_HOLE');
+    expect(getZBounds('gear_clutch_24T').max.z - getZBounds('gear_clutch_24T').min.z).toBeGreaterThan(7.0);
+
+    // 4. gear_40T has 8 radial PIN_HOLEs; double_bevel_36T & gear_28T have 4 radial PIN_HOLEs
+    expect(PARTS_CATALOG.gear_40T.connectors.filter((c) => c.type === 'PIN_HOLE')).toHaveLength(8);
+    expect(PARTS_CATALOG.gear_28T.connectors.filter((c) => c.type === 'PIN_HOLE')).toHaveLength(4);
+    expect(PARTS_CATALOG.double_bevel_36T.connectors.filter((c) => c.type === 'PIN_HOLE')).toHaveLength(4);
+
+    // 5. Sprockets have distinct radial tooth variation (not flat cylinders)
+    for (const spId of ['sprocket_wheel', 'sprocket_wheel_10T']) {
+      const pos = getPartGeometry(spId).getAttribute('position');
+      let minRim = Infinity;
+      let maxRim = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const r = Math.hypot(pos.getX(i), pos.getY(i));
+        if (r > 5.5) {
+          minRim = Math.min(minRim, r);
+          maxRim = Math.max(maxRim, r);
+        }
+      }
+      expect(maxRim - minRim).toBeGreaterThan(2.5);
+    }
+
+    // 6. Angle Connectors #1 (single-ended) and #2 (180° opposite arms, dot = -1)
+    expect(PARTS_CATALOG.conn_angle_1.connectors).toHaveLength(2);
+    const a1 = PARTS_CATALOG.conn_angle_2.connectors.find((c) => c.id === 'axle_1')!;
+    const a2 = PARTS_CATALOG.conn_angle_2.connectors.find((c) => c.id === 'axle_2')!;
+    expect(
+      new THREE.Vector3(...a1.localDirection).dot(new THREE.Vector3(...a2.localDirection)),
+    ).toBeCloseTo(-1, 5);
+  });
+
+  it('registers new motors, power hubs, rubber tires & rubber parts with valid geometries and classification', () => {
+    const newMotorIds = [
+      'motor_rc_buggy',
+      'motor_m_pu',
+      'motor_ev3_large',
+      'motor_ev3_medium',
+    ];
+    for (const id of newMotorIds) {
+      const def = PARTS_CATALOG[id];
+      expect(def, `Missing motor ${id}`).toBeDefined();
+      expect(isMotorPart(def)).toBe(true);
+      const geom = getPartGeometry(id);
+      geom.computeBoundingBox();
+      expect(geom.boundingBox!.isEmpty()).toBe(false);
+    }
+
+    const newPowerIds = ['technic_hub_6port', 'pf_ir_receiver', 'pf_battery_box_aaa'];
+    for (const id of newPowerIds) {
+      expect(PARTS_CATALOG[id], `Missing power part ${id}`).toBeDefined();
+      const geom = getPartGeometry(id);
+      geom.computeBoundingBox();
+      expect(geom.boundingBox!.isEmpty()).toBe(false);
+    }
+
+    const newWheelIds = ['wheel_hub_11', 'wheel_62x17_moto', 'wheel_43_2x14_narrow'];
+    for (const id of newWheelIds) {
+      expect(PARTS_CATALOG[id], `Missing wheel ${id}`).toBeDefined();
+      expect(isRubberPart(PARTS_CATALOG[id])).toBe(false);
+      getPartGeometry(id).computeBoundingBox();
+    }
+
+    const newRubberIds = [
+      'tire_24x12_balloon',
+      'tire_37x14_onroad',
+      'tire_56x28_offroad',
+      'tire_62_4x20_offroad',
+      'tire_75x28_slick',
+      'tire_107x44_offroad',
+      'rubber_damper_2L',
+      'rubber_tread_band_small',
+      'rubber_tread_band_large',
+    ];
+    for (const id of newRubberIds) {
+      const def = PARTS_CATALOG[id];
+      expect(def, `Missing rubber part ${id}`).toBeDefined();
+      expect(isRubberPart(def)).toBe(true);
+      const geom = getPartGeometry(id);
+      geom.computeBoundingBox();
+      expect(geom.boundingBox!.isEmpty()).toBe(false);
+    }
+  });
+
+  it('allows motorOutput axle sockets to rotate freely, drives connected axles, and keeps tire bore interference-free', () => {
+    const store = useCadStore.getState();
+    store.addRootPart('motor_l_pu', '#A0A5A9', [0, 0, 0]);
+    const motorId = useCadStore.getState().selectedInstanceId!;
+
+    useCadStore.getState().attachAxleToMotorOutput(motorId);
+    const afterMotor = useCadStore.getState();
+    const resolvedAxisId = resolveCoaxialDriveTarget(
+      motorId,
+      afterMotor.parts,
+      PARTS_CATALOG,
+      afterMotor.computedAssembly.solvedScene,
+    );
+    expect(resolvedAxisId).toBeTruthy();
+    const axlePart = afterMotor.parts[resolvedAxisId!];
+    expect(axlePart.parentConnection?.jointType).toBe('revolute');
+    expect(axlePart.driver?.enabled).toBe(true);
+
+    const moved = computeAssembly(afterMotor.parts, PARTS_CATALOG, { timeSec: 1.0 });
+    expect(Math.abs(moved.activeAnglesRad[resolvedAxisId!] ?? 0)).toBeGreaterThan(0.5);
+
+    // Attach wheel_hub_43 + tire_68_7x34 onto an axle -> hollow tire bore prevents false BVH overlap
+    useCadStore.getState().clearScene();
+    useCadStore.getState().addRootPart('axle_4L', '#1B2A34', [0, 0, 0]);
+    const axleId = useCadStore.getState().selectedInstanceId!;
+    useCadStore.getState().attachPartToConnector(axleId, 'axle_2', 'wheel_hub_43', '#A0A5A9', {
+      myConnectorId: 'center',
+      jointType: 'rigid',
+    });
+    const wheelId = useCadStore.getState().selectedInstanceId!;
+    useCadStore.getState().attachMatchingPartToWheelOrTire(wheelId, 'tire_68_7x34');
+    const tireState = useCadStore.getState();
+    const cols = detectInterferences(
+      tireState.parts,
+      tireState.computedAssembly.solvedScene,
+      PARTS_CATALOG,
+    );
+    expect(cols).toEqual([]);
+  });
+
+  it('loads motor_drive_demo cleanly with zero interferences and propagates gear ratio & RPM summary', () => {
+    useCadStore.getState().loadPreset('motor_drive_demo');
+    const state = useCadStore.getState();
+
+    const cols = detectInterferences(
+      state.parts,
+      state.computedAssembly.solvedScene,
+      PARTS_CATALOG,
+    );
+    expect(cols).toEqual([]);
+
+    const summary = computeDriveTrainSummary(
+      'motor_main',
+      state.parts,
+      PARTS_CATALOG,
+      state.computedAssembly.solvedScene,
+    );
+    const sourceNode = summary.find((n) => n.instanceId === 'axle_in');
+    const coaxialGear = summary.find((n) => n.instanceId === 'gear_in');
+    const meshedGear = summary.find((n) => n.instanceId === 'gear_out');
+    expect(sourceNode?.rpm).toBe(45);
+    expect(coaxialGear?.kind).toBe('coaxial');
+    expect(meshedGear?.kind).toBe('meshed');
+    expect(meshedGear?.teeth).toBe(24);
+    expect(meshedGear?.ratioFromDriver).toBeCloseTo(-1 / 3, 4);
+    expect(meshedGear?.rpm).toBe(15);
+
+    const moved = computeAssembly(state.parts, PARTS_CATALOG, { timeSec: 0.5 });
+    expect(moved.activeAnglesRad.axle_in).toBeCloseTo((45 * 6 * 0.5 * Math.PI) / 180, 4);
   });
 });

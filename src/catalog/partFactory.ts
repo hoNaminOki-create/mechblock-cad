@@ -47,6 +47,24 @@ export function axleHole(
   };
 }
 
+export function motorOutputAxleHole(
+  id: string,
+  label: string,
+  pos: [number, number, number],
+  dir: [number, number, number] = [0, 0, 1],
+  up: [number, number, number] = [0, 1, 0],
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'AXLE_HOLE',
+    localPosition: pos,
+    localDirection: unitVec(...dir),
+    localUp: unitVec(...up),
+    motorOutput: true,
+  };
+}
+
 export function pinMale(
   id: string,
   label: string,
@@ -1418,6 +1436,12 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
 
     case 'gear': {
       const pitchRadius = spec.teeth / 2;
+      const radialInnerOffsets: [number, number, string][] = [
+        [1, 0, '右穴 (r=8mm)'],
+        [0, 1, '上穴 (r=8mm)'],
+        [-1, 0, '左穴 (r=8mm)'],
+        [0, -1, '下穴 (r=8mm)'],
+      ];
       if (spec.bevel || spec.doubleBevel || spec.crown) {
         const prefix = spec.doubleBevel ? 'double_bevel' : spec.crown ? 'crown' : 'bevel';
         const defaultName = spec.doubleBevel
@@ -1425,41 +1449,61 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           : spec.crown
             ? `クラウンギア ${spec.teeth}T`
             : `かさ歯車 ${spec.teeth}T`;
+        const bevelConnectors: ConnectorDef[] = [
+          createConnectorFromStuds({
+            id: 'center',
+            label: '中心アクスル穴',
+            type: 'AXLE_HOLE',
+            posStuds: [0, 0, 0],
+          }),
+          createConnectorFromStuds({
+            id: 'teeth',
+            label: `${defaultName}`,
+            type: 'GEAR',
+            posStuds: [0, 0, 0],
+            gearParams: { teeth: spec.teeth, pitchRadius, module: 1.0 },
+          }),
+        ];
+        if ((spec.doubleBevel && spec.teeth >= 28) || spec.crown) {
+          radialInnerOffsets.forEach(([sx, sy, label], idx) => {
+            bevelConnectors.push(
+              createConnectorFromStuds({
+                id: `radial_${idx}`,
+                label,
+                type: 'PIN_HOLE',
+                posStuds: [sx, sy, 0],
+              }),
+            );
+          });
+        }
         return {
           ...meta,
           id: spec.id ?? `${prefix}_${spec.teeth}T`,
           name: spec.name ?? defaultName,
           category: 'gear',
           lengthStuds: Math.max(1, Math.round(spec.teeth / 8)),
-          connectors: [
-            createConnectorFromStuds({
-              id: 'center',
-              label: '中心アクスル穴',
-              type: 'AXLE_HOLE',
-              posStuds: [0, 0, 0],
-            }),
-            createConnectorFromStuds({
-              id: 'teeth',
-              label: `${defaultName}`,
-              type: 'GEAR',
-              posStuds: [0, 0, 0],
-              gearParams: { teeth: spec.teeth, pitchRadius, module: 1.0 },
-            }),
-          ],
+          connectors: bevelConnectors,
           geometrySpec: {
-            kind: 'bevel_gear',
+            kind: spec.crown ? 'crown_gear' : 'bevel_gear',
             teeth: spec.teeth,
             variant: prefix,
           },
         };
       }
 
-      const clutch = Boolean(spec.clutch);
+      const whiteClutch = Boolean(spec.whiteClutch);
+      const clutch = Boolean(spec.clutch) && !whiteClutch;
       const roundHole = Boolean(spec.roundHole) || clutch;
       const connectors: ConnectorDef[] = [
         createConnectorFromStuds({
           id: 'center',
-          label: clutch ? 'クラッチ丸穴' : roundHole ? '中心丸穴' : '中心アクスル穴',
+          label: whiteClutch
+            ? '中心アクスル穴（スリップクラッチ）'
+            : clutch
+              ? 'クラッチ丸穴'
+              : roundHole
+                ? '中心丸穴'
+                : '中心アクスル穴',
           type: roundHole ? 'PIN_HOLE' : 'AXLE_HOLE',
           posStuds: [0, 0, 0],
         }),
@@ -1472,14 +1516,8 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
         }),
       ];
 
-      if (spec.teeth >= 24) {
-        const radialOffsets: [number, number, string][] = [
-          [1, 0, '右穴 (r=8mm)'],
-          [0, 1, '上穴 (r=8mm)'],
-          [-1, 0, '左穴 (r=8mm)'],
-          [0, -1, '下穴 (r=8mm)'],
-        ];
-        radialOffsets.forEach(([sx, sy, label], idx) => {
+      if (spec.teeth >= 24 && !whiteClutch) {
+        radialInnerOffsets.forEach(([sx, sy, label], idx) => {
           connectors.push(
             createConnectorFromStuds({
               id: `radial_${idx}`,
@@ -1490,11 +1528,29 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           );
         });
       }
+      if (spec.teeth >= 40) {
+        const radialOuterOffsets: [number, number, string][] = [
+          [2, 0, '外周右穴 (r=16mm)'],
+          [0, 2, '外周上穴 (r=16mm)'],
+          [-2, 0, '外周左穴 (r=16mm)'],
+          [0, -2, '外周下穴 (r=16mm)'],
+        ];
+        radialOuterOffsets.forEach(([sx, sy, label], idx) => {
+          connectors.push(
+            createConnectorFromStuds({
+              id: `radial_${idx + 4}`,
+              label,
+              type: 'PIN_HOLE',
+              posStuds: [sx, sy, 0],
+            }),
+          );
+        });
+      }
 
       return {
         ...meta,
-        id: spec.id ?? (clutch ? `gear_clutch_${spec.teeth}T` : `gear_${spec.teeth}T`),
-        name: spec.name ?? (clutch ? `クラッチギア ${spec.teeth}T` : `ギア ${spec.teeth}T`),
+        id: spec.id ?? (clutch || whiteClutch ? `gear_clutch_${spec.teeth}T` : `gear_${spec.teeth}T`),
+        name: spec.name ?? (clutch || whiteClutch ? `クラッチギア ${spec.teeth}T` : `ギア ${spec.teeth}T`),
         category: 'gear',
         lengthStuds: Math.max(1, Math.round(spec.teeth / 8)),
         connectors,
@@ -1502,7 +1558,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           kind: 'spur_gear',
           teeth: spec.teeth,
           roundHole,
-          variant: spec.whiteClutch ? 'white_clutch' : undefined,
+          variant: whiteClutch ? 'white_clutch' : clutch ? 'clutch_ring' : undefined,
         },
       };
     }

@@ -27,6 +27,8 @@ export interface ConnectorDef {
   localMatrix?: number[];
   /** Effective length for pins / axles (mm) */
   length?: number;
+  /** True for motorized rotary output sockets (rotates inserted axles freely) */
+  motorOutput?: boolean;
   gearParams?: {
     teeth: number;
     pitchRadius: number;
@@ -58,6 +60,14 @@ export interface PartDefinition {
   availableColors?: string[];
   /** Whether a pin / connector has friction ridges (true) or rotates freely (false) */
   friction?: boolean;
+  /** Built-in motor drive defaults for powered motors & hubs */
+  motorSpec?: {
+    defaultRpm: number;
+    defaultMode?: MotionPlayMode;
+    defaultMinDeg?: number;
+    defaultMaxDeg?: number;
+    label?: string;
+  };
   connectors: ConnectorDef[];
   geometrySpec?: {
     kind: string;
@@ -262,8 +272,18 @@ export type PresetId =
   | 'crank_rocker'
   | 'slider_crank'
   | 'gear_crank'
+  | 'motor_drive_demo'
   | 'mate_demo'
   | 'cherry_picker_42088';
+
+export interface DriveTrainNodeInfo {
+  instanceId: string;
+  name: string;
+  kind: 'source' | 'coaxial' | 'meshed';
+  teeth?: number;
+  ratioFromDriver: number;
+  rpm: number;
+}
 
 export interface ConnectorRef {
   instanceId: string;

@@ -51,7 +51,7 @@ describe('kinematicsSolver (THREE.Matrix4 + DLS/LM)', () => {
       },
       armA: {
         instanceId: 'armA',
-        partTypeId: 'beam_3x7_bent',
+        partTypeId: 'beam_7x3_bent',
         color: '#C91A09',
         parentConnection: {
           parentInstanceId: 'base',
@@ -83,7 +83,7 @@ describe('kinematicsSolver (THREE.Matrix4 + DLS/LM)', () => {
       extraConstraints: [
         {
           instanceIdA: 'armA',
-          connectorIdA: 'hole_6',
+          connectorIdA: 'hole_8',
           instanceIdB: 'armB',
           connectorIdB: 'hole_5',
           kind: 'revolute_mate',
@@ -101,7 +101,7 @@ describe('kinematicsSolver (THREE.Matrix4 + DLS/LM)', () => {
       armA: { angleOffset: dls.angles.armA },
       armB: { angleOffset: dls.angles.armB },
     });
-    const pA = new THREE.Vector3(...fk.solvedScene.armA.connectors.hole_6.worldPosition);
+    const pA = new THREE.Vector3(...fk.solvedScene.armA.connectors.hole_8.worldPosition);
     const pB = new THREE.Vector3(...fk.solvedScene.armB.connectors.hole_5.worldPosition);
     expect(pA.distanceTo(pB)).toBeLessThan(1e-4);
   });

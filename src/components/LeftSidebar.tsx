@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   GitCommitHorizontal,
   Link2,
   Network,
@@ -28,9 +30,9 @@ const CATEGORY_TABS: { id: 'all' | PartCategory; label: string }[] = [
   { id: 'pin', label: 'ピン/ブッシュ' },
   { id: 'connector', label: 'コネクタ' },
   { id: 'gear', label: 'ギア/駆動' },
-  { id: 'wheel', label: 'ホイール/タイヤ' },
+  { id: 'wheel', label: 'タイヤ/ゴム' },
   { id: 'panel', label: 'パネル/外装' },
-  { id: 'electronics', label: '空圧/電装' },
+  { id: 'electronics', label: 'モーター/電装' },
   { id: 'slider', label: 'サス/機構/建機' },
 ];
 
@@ -38,7 +40,10 @@ export function LeftSidebar() {
   const [browserTab, setBrowserTab] = useState<'components' | 'joints'>('components');
   const [categoryFilter, setCategoryFilter] = useState<'all' | PartCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [paletteColorsOpen, setPaletteColorsOpen] = useState(false);
+  const [structureOpen, setStructureOpen] = useState(false);
 
+  const leftPanelOpen = useCadStore((s) => s.leftPanelOpen);
   const parts = useCadStore((s) => s.parts);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
   const activePartTypeId = useCadStore((s) => s.activePartTypeId);
@@ -140,54 +145,73 @@ export function LeftSidebar() {
     });
   }
 
+  if (!leftPanelOpen) return null;
+
   return (
-    <aside className="w-72 border-r border-slate-800 bg-slate-900/90 flex flex-col shrink-0 overflow-hidden select-none">
+    <aside className="w-64 border-r border-slate-800/90 bg-slate-900/90 flex flex-col shrink-0 overflow-hidden select-none">
       {/* Studio-style Visual Parts Palette */}
-      <div className="p-3 border-b border-slate-800 flex-1 flex flex-col min-h-0 overflow-hidden">
-        <div className="flex items-center justify-between mb-2 shrink-0">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+      <div className="p-2.5 border-b border-slate-800/90 flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div className="flex items-center justify-between mb-1.5 shrink-0">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <PackagePlus className="w-3.5 h-3.5 text-sky-400" />
             パーツ ({filteredParts.length})
           </h2>
-          <span className="text-[10px] text-slate-500">ドラッグ/クリック配置</span>
+          <span className="text-[10px] text-slate-500">クリック/ドラッグ</span>
         </div>
 
         {/* Search Input */}
-        <div className="relative mb-2 shrink-0">
+        <div className="relative mb-1.5 shrink-0">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="パーツ検索 (例: タイヤ, 7L, 24T, パネル)..."
-            className="w-full pl-7 pr-2 py-1 text-xs bg-slate-950 border border-slate-800 rounded text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500/60"
+            placeholder="検索 (モーター, ゴム, タイヤ, 24T...)"
+            className="w-full pl-7 pr-2 py-1 text-[11px] bg-slate-950/90 border border-slate-800 rounded text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500/60"
           />
         </div>
 
-        {/* Authentic Color Code Swatches */}
-        <div className="mb-2 shrink-0">
-          <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-            <span>カラー (実在色: {availableColors.length}色)</span>
-            <span className="font-mono text-slate-200 truncate max-w-[130px]">
-              {activeColorInfo ? `${activeColorInfo.code} (${activeColorInfo.name})` : activeColor}
-            </span>
-          </div>
-          <div className="grid grid-cols-8 gap-1">
-            {availableColors.map((c) => (
-              <button
-                key={c.code}
-                type="button"
-                title={`${c.code} - ${c.name}`}
-                onClick={() => setActiveColor(c.hex)}
-                className={`h-4.5 rounded border transition-transform cursor-pointer ${
-                  activeColor.toUpperCase() === c.hex.toUpperCase()
-                    ? 'border-sky-400 scale-110 ring-2 ring-sky-400/40'
-                    : 'border-slate-700 hover:scale-105'
-                }`}
-                style={{ backgroundColor: c.hex }}
+        {/* Collapsible Color Swatches Bar */}
+        <div className="mb-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPaletteColorsOpen((v) => !v)}
+            className="w-full flex items-center justify-between text-[11px] text-slate-400 hover:text-slate-200 px-1.5 py-1 rounded bg-slate-950/60 border border-slate-800/80 cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span
+                className="w-3 h-3 rounded-xs border border-black/50 shrink-0"
+                style={{ backgroundColor: activeColor }}
               />
-            ))}
-          </div>
+              <span className="truncate font-mono text-[10px] text-slate-200">
+                {activeColorInfo ? `${activeColorInfo.code}` : activeColor}
+              </span>
+              <span className="text-[10px] text-slate-500">({availableColors.length}色)</span>
+            </span>
+            {paletteColorsOpen ? (
+              <ChevronDown className="w-3 h-3 text-slate-500 shrink-0" />
+            ) : (
+              <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />
+            )}
+          </button>
+          {paletteColorsOpen && (
+            <div className="grid grid-cols-8 gap-1 pt-1.5">
+              {availableColors.map((c) => (
+                <button
+                  key={c.code}
+                  type="button"
+                  title={`${c.code} - ${c.name}`}
+                  onClick={() => setActiveColor(c.hex)}
+                  className={`h-4 rounded border transition-transform cursor-pointer ${
+                    activeColor.toUpperCase() === c.hex.toUpperCase()
+                      ? 'border-sky-400 scale-110 ring-1 ring-sky-400/50'
+                      : 'border-slate-700 hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: c.hex }}
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Category Filter Chips */}
@@ -255,36 +279,61 @@ export function LeftSidebar() {
         </div>
       </div>
 
-      {/* Hierarchical Assembly Graph & Joints Browser */}
-      <div className="p-2.5 h-64 flex flex-col overflow-hidden bg-slate-950/50 shrink-0">
-        <div className="grid grid-cols-2 gap-1 mb-2 bg-slate-900 p-0.5 rounded-md border border-slate-800 shrink-0">
+      {/* Collapsible Hierarchical Assembly Graph & Joints Browser */}
+      <div
+        className={`flex flex-col overflow-hidden bg-slate-950/60 shrink-0 ${
+          structureOpen ? 'h-48 p-2' : 'px-2 py-1.5'
+        }`}
+      >
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => setBrowserTab('components')}
-            className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium cursor-pointer ${
-              browserTab === 'components'
-                ? 'bg-slate-800 text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
+            onClick={() => setStructureOpen((v) => !v)}
+            className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+            title={structureOpen ? '構造ツリーを折りたたむ' : '構造ツリー・ジョイント一覧を開く'}
           >
-            <Network className="w-3 h-3 text-emerald-400" />
-            <span>グラフ ({allParts.length})</span>
+            {structureOpen ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" />
+            )}
           </button>
-          <button
-            type="button"
-            onClick={() => setBrowserTab('joints')}
-            className={`flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium cursor-pointer ${
-              browserTab === 'joints'
-                ? 'bg-slate-800 text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <GitCommitHorizontal className="w-3 h-3 text-violet-400" />
-            <span>ジョイント ({jointItems.length})</span>
-          </button>
+          <div className="flex-1 grid grid-cols-2 gap-1 bg-slate-900 p-0.5 rounded-md border border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setBrowserTab('components');
+                setStructureOpen(true);
+              }}
+              className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                structureOpen && browserTab === 'components'
+                  ? 'bg-slate-800 text-slate-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Network className="w-3 h-3 text-emerald-400" />
+              <span>グラフ ({allParts.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBrowserTab('joints');
+                setStructureOpen(true);
+              }}
+              className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                structureOpen && browserTab === 'joints'
+                  ? 'bg-slate-800 text-slate-100'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <GitCommitHorizontal className="w-3 h-3 text-violet-400" />
+              <span>ジョイント ({jointItems.length})</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 min-h-0">
+        {structureOpen && (
+          <div className="flex-1 min-h-0 mt-1.5">
           {browserTab === 'components' ? (
             <AssemblyGraphView />
           ) : (
@@ -371,7 +420,8 @@ export function LeftSidebar() {
               )}
             </div>
           )}
-        </div>
+          </div>
+        )}
       </div>
     </aside>
   );

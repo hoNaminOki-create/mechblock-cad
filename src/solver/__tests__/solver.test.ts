@@ -832,8 +832,8 @@ describe('detectInterferences (BVH)', () => {
 });
 
 describe('PARTS_LIST & procedural geometry integrity', () => {
-  it('generates valid non-NaN 3D geometries, BVH boundsTrees, and unit connectors for all >= 420 parts', () => {
-    expect(PARTS_LIST.length).toBeGreaterThanOrEqual(420);
+  it('generates valid non-NaN 3D geometries, BVH boundsTrees, and unit connectors for all >= 340 genuine parts', () => {
+    expect(PARTS_LIST.length).toBeGreaterThanOrEqual(340);
 
     for (const part of PARTS_LIST) {
       expect(part.connectors.length).toBeGreaterThanOrEqual(1);

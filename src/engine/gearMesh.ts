@@ -92,6 +92,7 @@ export function isBevelLikeGearDef(def: PartDefinition): boolean {
   const variant = def.geometrySpec?.variant;
   return (
     kind === 'knob_wheel' ||
+    kind === 'crown_gear' ||
     (kind === 'bevel_gear' &&
       (variant === 'bevel' || variant === 'double_bevel' || variant === 'crown'))
   );
