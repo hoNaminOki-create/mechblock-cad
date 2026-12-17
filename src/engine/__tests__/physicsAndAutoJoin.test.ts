@@ -4,11 +4,18 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getColorByCode, PARTS_CATALOG, STUD_PITCH } from '../../catalog/partsCatalog';
 import { getPartGeometry } from '../../scene/partGeometries';
 import { detectInterferences } from '../../solver/interferenceSolver';
+import { areConnectorsCompatible } from '../../solver/mateSolver';
 import { solveMotionFrame } from '../../solver/motionSolver';
 import { solveSceneGraph } from '../../solver/sceneGraph';
 import { useCadStore } from '../../store/useCadStore';
 import type { PlacedPart } from '../../types/cad';
 import {
+  computeIdealGearCenterDistance,
+  findMeshedGearPartners,
+  findParallelGearMeshSnap,
+} from '../gearMesh';
+import {
+  alignMeshingGearPhases,
   computeAssembly,
   normalizeAngle,
   solveMultiJoint,
@@ -801,4 +808,251 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
     useCadStore.getState().endKinematicDrag();
     checkCurrentState('kinematicDrag ended');
   });
+
+  // 8. Center-to-Center Distance Gear Meshing & Snapping
+  it('computes ideal center distances, snaps gears to D = rA + rB, and meshes diagonal pairs across 360°', () => {
+    expect(computeIdealGearCenterDistance(PARTS_CATALOG.gear_8T, PARTS_CATALOG.gear_24T)).toBe(16);
+    expect(computeIdealGearCenterDistance(PARTS_CATALOG.double_bevel_12T, PARTS_CATALOG.double_bevel_20T)).toBe(16);
+    expect(computeIdealGearCenterDistance(PARTS_CATALOG.gear_16T, PARTS_CATALOG.gear_24T)).toBe(20);
+    expect(computeIdealGearCenterDistance(PARTS_CATALOG.gear_24T, PARTS_CATALOG.gear_40T)).toBe(32);
+    expect(computeIdealGearCenterDistance(PARTS_CATALOG.double_bevel_12T, PARTS_CATALOG.gear_24T)).toBe(18);
+
+    // 8a. findParallelGearMeshSnap snaps free 24T near 8T to exact 16.0mm + interlocked phase
+    const store = useCadStore.getState();
+    store.addRootPart('gear_8T', LBG, [0, 0, 8]);
+    const g8Id = useCadStore.getState().selectedInstanceId!;
+    const stBefore = useCadStore.getState();
+    const candMat = new THREE.Matrix4().makeTranslation(18.5, 0.3, 4);
+    const snap = findParallelGearMeshSnap(
+      PARTS_CATALOG.gear_24T,
+      candMat,
+      stBefore.parts,
+      PARTS_CATALOG,
+      stBefore.computedAssembly.solvedScene,
+    );
+    expect(snap).not.toBeNull();
+    expect(snap!.idealCenterDist).toBe(16);
+    expect(Math.hypot(snap!.snappedCenter[0], snap!.snappedCenter[1])).toBeCloseTo(16, 4);
+    expect(snap!.snappedCenter[2]).toBeCloseTo(8, 4);
+
+    store.addRootPart('gear_24T', YEL, snap!.snappedCenter, snap!.snappedQuaternion);
+    const g24Id = useCadStore.getState().selectedInstanceId!;
+    const stAfterSnap = useCadStore.getState();
+    const partners = findMeshedGearPartners(
+      g24Id,
+      stAfterSnap.parts,
+      PARTS_CATALOG,
+      stAfterSnap.computedAssembly.solvedScene,
+    );
+    expect(partners).toHaveLength(1);
+    expect(partners[0].idealCenterDist).toBe(16);
+    expect(partners[0].actualCenterDist).toBeCloseTo(16, 3);
+    expect(computeParallelPhaseError(stAfterSnap.parts, g8Id, g24Id)).toBeLessThan(1e-4);
+    expect(
+      visualGeometriesIntersect(
+        'gear_8T',
+        stAfterSnap.computedAssembly.solvedScene[g8Id].worldMatrix,
+        'gear_24T',
+        stAfterSnap.computedAssembly.solvedScene[g24Id].worldMatrix,
+      ),
+    ).toBe(false);
+
+    // 8b. Group drag of free 16T near grounded 8T snaps to exact D = 12.0mm (4 + 8)
+    store.clearScene();
+    store.addRootPart('gear_8T', LBG, [0, 0, 0]);
+    const base8Id = useCadStore.getState().selectedInstanceId!;
+    store.addRootPart('gear_16T', YEL, [30, 0, 0]);
+    const free16Id = useCadStore.getState().selectedInstanceId!;
+    expect(useCadStore.getState().startGroupDrag(free16Id)).toBe(true);
+    useCadStore.getState().updateGroupDrag([-16.2, 0.2, 0]); // moves to ~(13.8, 0.2, 0), within capture of 12mm
+    useCadStore.getState().endGroupDrag();
+    const afterDrag = useCadStore.getState();
+    const p16 = afterDrag.computedAssembly.solvedScene[free16Id].worldTransform.position;
+    expect(Math.hypot(p16[0], p16[1])).toBeCloseTo(12, 3);
+    expect(computeParallelPhaseError(afterDrag.parts, base8Id, free16Id)).toBeLessThan(1e-4);
+    expect(
+      visualGeometriesIntersect(
+        'gear_8T',
+        afterDrag.computedAssembly.solvedScene[base8Id].worldMatrix,
+        'gear_16T',
+        afterDrag.computedAssembly.solvedScene[free16Id].worldMatrix,
+      ),
+    ).toBe(false);
+
+    // 8c. Diagonal LEGO center distance: 12T + 24T at (2, 1) studs = 17.8885mm (nominal 18.0mm)
+    const diagParts: Record<string, PlacedPart> = {
+      frame: {
+        instanceId: 'frame',
+        partTypeId: 'beam_5L',
+        color: DBG,
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      ax12: {
+        instanceId: 'ax12',
+        partTypeId: 'axle_3L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'frame',
+          parentConnectorId: 'hole_1',
+          myConnectorId: 'axle_1',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+        driver: { enabled: true, rpm: 60, direction: 1 },
+      },
+      g12: {
+        instanceId: 'g12',
+        partTypeId: 'double_bevel_12T',
+        color: LBG,
+        parentConnection: {
+          parentInstanceId: 'ax12',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      g24: {
+        instanceId: 'g24',
+        partTypeId: 'gear_24T',
+        color: YEL,
+        rootTransform: {
+          position: [8, 8, 8], // hole_1 is at (-8, 0, 0); gear g12 is at (-8, 0, 8) -> Δ=(16, 8) => 17.8885mm!
+          quaternion: [0, 0, 0, 1],
+        },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+    };
+    const alignedDiag = alignMeshingGearPhasesPublic(diagParts);
+    const diagRes = computeAssembly(alignedDiag, PARTS_CATALOG, { timeSec: 0, seedBranches: true });
+    expect(findMeshedGearPartners('g12', alignedDiag, PARTS_CATALOG, diagRes.solvedScene)).toHaveLength(1);
+    expect(
+      visualGeometriesIntersect(
+        'double_bevel_12T',
+        diagRes.solvedScene.g12.worldMatrix,
+        'gear_24T',
+        diagRes.solvedScene.g24.worldMatrix,
+      ),
+    ).toBe(false);
+  });
+
+  // 9. Replacing with Frictionless Axle-Pin (pin_2L_axle_smooth)
+  it('supports replacing gear_crank axles with pin_2L_axle_smooth manually and in-place', () => {
+    // 9a. Connector compatibility rules
+    expect(areConnectorsCompatible('AXLE_HOLE', 'PIN')).toBe(false);
+    expect(areConnectorsCompatible('AXLE_HOLE', 'AXLE')).toBe(true);
+    expect(areConnectorsCompatible('PIN_HOLE', 'PIN')).toBe(true);
+    expect(PARTS_CATALOG.pin_2L_axle_smooth.friction).toBe(false);
+
+    const store = useCadStore.getState();
+    store.addRootPart('gear_8T', LBG, [0, 0, 0]);
+    const gearId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(gearId, 'center', 'pin_2L_axle_smooth', DBG);
+    const mountedOnGearId = useCadStore.getState().selectedInstanceId!;
+    const mountedOnGear = useCadStore.getState().parts[mountedOnGearId];
+    expect(mountedOnGear.parentConnection?.myConnectorId).toBe('axle_b');
+    expect(mountedOnGear.parentConnection?.jointType).toBe('rigid');
+
+    // 9b-1. Replacing axle_out with pin_2L_axle_smooth via autoPinJoin auto-parents gear_out as rigid child
+    store.loadPreset('gear_crank');
+    useCadStore.getState().detachJoint('gear_out');
+    useCadStore.getState().deletePart('axle_out');
+    useCadStore.getState().attachPartToConnector('base_frame', 'hole_3', 'pin_2L_axle_smooth', DBG, {
+      angleOffset: Math.PI / 24,
+    });
+    const autoPinAxleId = useCadStore.getState().selectedInstanceId!;
+    const afterAuto = useCadStore.getState();
+    expect(afterAuto.parts[autoPinAxleId].parentConnection?.myConnectorId).toBe('pin_a');
+    expect(afterAuto.parts[autoPinAxleId].parentConnection?.jointType).toBe('revolute');
+    expect(afterAuto.parts.gear_out.parentConnection?.parentInstanceId).toBe(autoPinAxleId);
+    expect(afterAuto.parts.gear_out.parentConnection?.parentConnectorId).toBe('axle_b');
+    expect(afterAuto.parts.gear_out.parentConnection?.myConnectorId).toBe('center');
+    expect(afterAuto.parts.gear_out.parentConnection?.jointType).toBe('rigid');
+    expect(afterAuto.computedAssembly.residualErrorMm).toBeLessThan(0.05);
+
+    // 9b-2. Manual replacement when gear_out was moved aside before attaching pin_2L_axle_smooth
+    store.loadPreset('gear_crank');
+    useCadStore.getState().detachJoint('gear_out');
+    useCadStore.getState().deletePart('axle_out');
+    useCadStore.getState().updateRootTransform('gear_out', { position: [-8, 12, 8] }, true);
+    useCadStore.getState().attachPartToConnector('base_frame', 'hole_3', 'pin_2L_axle_smooth', DBG, {
+      angleOffset: Math.PI / 24,
+    });
+    const pinAxleId = useCadStore.getState().selectedInstanceId!;
+    expect(useCadStore.getState().parts[pinAxleId].parentConnection?.myConnectorId).toBe('pin_a');
+    expect(useCadStore.getState().parts[pinAxleId].parentConnection?.jointType).toBe('revolute');
+
+    useCadStore.getState().openJointTool();
+    useCadStore.getState().selectConnectorForJoint({ instanceId: 'gear_out', connectorId: 'center' });
+    useCadStore.getState().selectConnectorForJoint({ instanceId: pinAxleId, connectorId: 'axle_b' });
+    expect(useCadStore.getState().jointDraft.mode).toBe('replace');
+    useCadStore.getState().commitJoint();
+
+    const afterManual = useCadStore.getState();
+    expect(afterManual.parts.gear_out.parentConnection?.parentInstanceId).toBe(pinAxleId);
+    expect(afterManual.parts.gear_out.parentConnection?.parentConnectorId).toBe('axle_b');
+    expect(afterManual.parts.gear_out.parentConnection?.myConnectorId).toBe('center');
+    expect(afterManual.parts.gear_out.parentConnection?.jointType).toBe('rigid');
+    expect(afterManual.computedAssembly.residualErrorMm).toBeLessThan(0.05);
+
+    // Play a full revolution and verify smooth interlocking with pin_2L_axle_smooth
+    for (let f = 0; f <= 12; f++) {
+      useCadStore.getState().setMotionTimeSec((f / 12) * (60 / 90));
+      const st = useCadStore.getState();
+      expect(st.computedAssembly.residualErrorMm).toBeLessThan(0.05);
+      expect(
+        visualGeometriesIntersect(
+          'gear_8T',
+          st.computedAssembly.solvedScene.gear_in.worldMatrix,
+          'gear_24T',
+          st.computedAssembly.solvedScene.gear_out.worldMatrix,
+        ),
+      ).toBe(false);
+    }
+
+    // 9c. In-place replacePartType on both axle_in and axle_out in gear_crank
+    store.loadPreset('gear_crank');
+    useCadStore.getState().replacePartType('axle_in', 'pin_2L_axle_smooth');
+    useCadStore.getState().replacePartType('axle_out', 'pin_2L_axle_smooth');
+
+    const afterSwap = useCadStore.getState();
+    expect(afterSwap.parts.axle_in.partTypeId).toBe('pin_2L_axle_smooth');
+    expect(afterSwap.parts.axle_in.driver?.enabled).toBe(true);
+    expect(afterSwap.parts.axle_in.parentConnection?.myConnectorId).toBe('pin_a');
+    expect(afterSwap.parts.axle_in.parentConnection?.jointType).toBe('revolute');
+    expect(afterSwap.parts.gear_in.parentConnection?.parentConnectorId).toBe('axle_b');
+    expect(afterSwap.parts.gear_in.parentConnection?.jointType).toBe('rigid');
+    expect(afterSwap.parts.axle_out.partTypeId).toBe('pin_2L_axle_smooth');
+    expect(afterSwap.parts.axle_out.parentConnection?.myConnectorId).toBe('pin_a');
+    expect(afterSwap.parts.axle_out.parentConnection?.jointType).toBe('revolute');
+    expect(afterSwap.parts.gear_out.parentConnection?.parentConnectorId).toBe('axle_b');
+    expect(afterSwap.parts.gear_out.parentConnection?.jointType).toBe('rigid');
+
+    for (let f = 0; f <= 24; f++) {
+      useCadStore.getState().setMotionTimeSec((f / 24) * (60 / 90));
+      const st = useCadStore.getState();
+      expect(st.computedAssembly.residualErrorMm).toBeLessThan(0.05);
+      expect(
+        visualGeometriesIntersect(
+          'gear_8T',
+          st.computedAssembly.solvedScene.gear_in.worldMatrix,
+          'gear_24T',
+          st.computedAssembly.solvedScene.gear_out.worldMatrix,
+        ),
+      ).toBe(false);
+    }
+  });
 });
+
+function alignMeshingGearPhasesPublic(
+  parts: Record<string, PlacedPart>,
+): Record<string, PlacedPart> {
+  return alignMeshingGearPhases(parts, PARTS_CATALOG, ['g24']);
+}

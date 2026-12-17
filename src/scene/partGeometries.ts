@@ -561,10 +561,10 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
     const pinPts = [
       new THREE.Vector2(0, -8 + insetMm),
       new THREE.Vector2(shaftR, -8 + insetMm),
-      new THREE.Vector2(shaftR, -0.7),
-      new THREE.Vector2(3.0 - insetMm, -0.7),
-      new THREE.Vector2(3.0 - insetMm, 0.7),
-      new THREE.Vector2(0, 0.7),
+      new THREE.Vector2(shaftR, -0.45),
+      new THREE.Vector2(3.0 - insetMm, -0.45),
+      new THREE.Vector2(3.0 - insetMm, 0.45),
+      new THREE.Vector2(0, 0.45),
     ];
     const pinHalf = new THREE.LatheGeometry(pinPts, insetMm > 0 ? 12 : 24);
     pinHalf.rotateX(Math.PI / 2);

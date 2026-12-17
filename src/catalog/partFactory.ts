@@ -991,6 +991,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           name: spec.name,
           category: 'pin',
           lengthStuds: spec.lengthStuds,
+          ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
           connectors: [
             createConnectorFromStuds({
               id: 'pin_a',
@@ -1278,6 +1279,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
         name: spec.name,
         category: 'pin',
         lengthStuds: spec.lengthStuds,
+        ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
         connectors,
         geometrySpec: {
           kind: 'pin_standard',

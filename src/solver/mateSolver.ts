@@ -30,7 +30,6 @@ export function areConnectorsCompatible(a: ConnectorType, b: ConnectorType): boo
     pair === 'PIN+PIN_HOLE' ||
     pair === 'AXLE+AXLE_HOLE' ||
     pair === 'AXLE+PIN_HOLE' ||
-    pair === 'AXLE_HOLE+PIN' ||
     pair === 'PIN_HOLE+PIN_HOLE' ||
     pair === 'ANTI_STUD+STUD' ||
     pair === 'SLIDER_CARRIAGE+SLIDER_RAIL' ||

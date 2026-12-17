@@ -22,8 +22,13 @@ import {
   COLOR_BY_HEX,
   getAvailableColorsForPart,
   PARTS_CATALOG,
+  PARTS_LIST,
   STUD_PITCH,
 } from '../catalog/partsCatalog';
+import {
+  findMeshedGearPartners,
+  getGearConnectorSpec,
+} from '../engine/gearMesh';
 import {
   isAxleCrossLocked,
   resolveCoaxialDriveTarget,
@@ -108,15 +113,18 @@ export function InspectorPanel() {
   const deletePart = useCadStore((s) => s.deletePart);
   const startMovingPart = useCadStore((s) => s.startMovingPart);
   const duplicateSelectedPart = useCadStore((s) => s.duplicateSelectedPart);
+  const replacePartType = useCadStore((s) => s.replacePartType);
   const openJointToolForPart = useCadStore((s) => s.openJointToolForPart);
   const togglePlay = useCadStore((s) => s.togglePlay);
   const resetMotion = useCadStore((s) => s.resetMotion);
 
   const [activeTab, setActiveTab] = useState<InspectorTab>('basic');
   const [expandedJointKey, setExpandedJointKey] = useState<string | null>(null);
+  const [swapTargetId, setSwapTargetId] = useState<string>('');
 
   useEffect(() => {
     setExpandedJointKey(null);
+    setSwapTargetId('');
   }, [selectedInstanceId]);
 
   if (toolMode === 'joint') {
@@ -619,6 +627,117 @@ export function InspectorPanel() {
                 </div>
               </div>
             )}
+
+            {/* Gear Center-to-Center Meshing Readout */}
+            {def.category === 'gear' &&
+              (() => {
+                const myGearSpec = getGearConnectorSpec(def);
+                const meshedPartners = findMeshedGearPartners(
+                  selected.instanceId,
+                  parts,
+                  PARTS_CATALOG,
+                  computedAssembly.solvedScene,
+                );
+                return (
+                  <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-emerald-300">ギア噛み合い情報</span>
+                      {myGearSpec && (
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {myGearSpec.teeth}T / r={myGearSpec.pitchRadius.toFixed(1)}mm
+                        </span>
+                      )}
+                    </div>
+                    {meshedPartners.length > 0 ? (
+                      <div className="space-y-1">
+                        {meshedPartners.map((mp) => (
+                          <div
+                            key={mp.partnerId}
+                            className="px-2 py-1.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[11px] space-y-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-emerald-200 truncate font-medium">
+                                {mp.myTeeth}T ↔ {mp.partnerName}
+                              </span>
+                              <span className="font-mono text-[10px] text-emerald-300 shrink-0">
+                                比 {Math.abs(mp.ratio).toFixed(2)}x
+                              </span>
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-300">
+                              中心距離: {mp.actualCenterDist.toFixed(1)}mm (理想 {mp.idealCenterDist.toFixed(1)}mm)
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        他ギアと中心距離 r₁ + r₂ で配置・ドラッグすると自動で歯がかみ合います。
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+            {/* In-Place Part Swap (Fasteners & Gears) */}
+            {(() => {
+              const isFastener = def.category === 'pin' || def.category === 'axle';
+              const isSwappableGear =
+                def.category === 'gear' &&
+                (def.geometrySpec?.kind === 'spur_gear' ||
+                  def.geometrySpec?.kind === 'bevel_gear');
+              if (!isFastener && !isSwappableGear) return null;
+
+              const swapOptions = isFastener
+                ? PARTS_LIST.filter(
+                    (p) =>
+                      p.id !== def.id &&
+                      (p.category === 'pin' || p.category === 'axle') &&
+                      p.geometrySpec?.kind !== 'pin_double_block' &&
+                      p.geometrySpec?.kind !== 'flex_axle',
+                  )
+                : PARTS_LIST.filter(
+                    (p) =>
+                      p.id !== def.id &&
+                      p.category === 'gear' &&
+                      (p.geometrySpec?.kind === 'spur_gear' ||
+                        p.geometrySpec?.kind === 'bevel_gear'),
+                  );
+              if (swapOptions.length === 0) return null;
+
+              const preferredDefault =
+                isFastener && def.id !== 'pin_2L_axle_smooth'
+                  ? swapOptions.find((o) => o.id === 'pin_2L_axle_smooth')?.id ?? swapOptions[0].id
+                  : swapOptions[0].id;
+              const effectiveSwapId = swapOptions.some((o) => o.id === swapTargetId)
+                ? swapTargetId
+                : preferredDefault;
+
+              return (
+                <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
+                  <div className="text-[11px] font-semibold text-slate-300">パーツ入替</div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={effectiveSwapId}
+                      onChange={(e) => setSwapTargetId(e.target.value)}
+                      className="flex-1 min-w-0 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100"
+                    >
+                      {swapOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => replacePartType(selected.instanceId, effectiveSwapId)}
+                      className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-xs font-medium shrink-0 cursor-pointer"
+                    >
+                      入替
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Quick Summary Links to Joints & Drive Tabs */}
             <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-2 text-xs">

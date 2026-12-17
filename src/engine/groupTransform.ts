@@ -254,6 +254,53 @@ export function translateGroupMatrices(
 }
 
 /**
+ * Returns all instance IDs reachable from `startId` via parent-child tree edges only
+ * (ignoring secondary closed-loop constraints).
+ */
+export function getTreeComponentIds(
+  parts: Record<string, PlacedPart>,
+  startId: string,
+): Set<string> {
+  const childrenMap = new Map<string, string[]>();
+  for (const p of Object.values(parts)) {
+    const pid = p.parentConnection?.parentInstanceId;
+    if (!pid || !parts[pid]) continue;
+    let list = childrenMap.get(pid);
+    if (!list) {
+      list = [];
+      childrenMap.set(pid, list);
+    }
+    list.push(p.instanceId);
+  }
+
+  const result = new Set<string>();
+  const queue = [startId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (result.has(cur) || !parts[cur]) continue;
+    result.add(cur);
+    const parentId = parts[cur].parentConnection?.parentInstanceId;
+    if (parentId && parts[parentId] && !result.has(parentId)) {
+      queue.push(parentId);
+    }
+    for (const cid of childrenMap.get(cur) ?? []) {
+      if (!result.has(cid)) queue.push(cid);
+    }
+  }
+  return result;
+}
+
+export function hasGroundedInTree(
+  treeIds: Set<string>,
+  parts: Record<string, PlacedPart>,
+): boolean {
+  for (const id of treeIds) {
+    if (parts[id]?.grounded) return true;
+  }
+  return false;
+}
+
+/**
  * 2パーツ間のジョイントについて、同一連結グループ（閉ループ -> IK）か、
  * 別グループ（剛体移動 -> ΔM一括移動）かを解析し、移動側を決定する。
  */
@@ -269,6 +316,36 @@ export function analyzeJointConnection(
     catalog,
     solvedScene,
   );
+
+  const tree1 = getTreeComponentIds(parts, comp1Id);
+  const tree2 = getTreeComponentIds(parts, comp2Id);
+  const tree1Grounded = hasGroundedInTree(tree1, parts);
+  const tree2Grounded = hasGroundedInTree(tree2, parts);
+
+  // Separate kinematic trees where at least one tree is ungrounded can always be directly parented
+  if (!tree1.has(comp2Id) && (!tree1Grounded || !tree2Grounded)) {
+    const movingSide: 1 | 2 = tree1Grounded
+      ? 2
+      : tree2Grounded
+        ? 1
+        : tree2.size < tree1.size
+          ? 2
+          : 1;
+    return {
+      partNodes,
+      joints,
+      solvedScene: resolvedScene,
+      group1: tree1,
+      group2: tree2,
+      group1Grounded: tree1Grounded,
+      group2Grounded: tree2Grounded,
+      sameGroup: false,
+      bothGrounded: false,
+      useIK: false,
+      movingSide,
+    };
+  }
+
   const group1 = getConnectedGroup(comp1Id, partNodes, joints, false);
   const group2 = getConnectedGroup(comp2Id, partNodes, joints, false);
 

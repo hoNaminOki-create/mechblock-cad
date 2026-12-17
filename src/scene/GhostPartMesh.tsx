@@ -2,6 +2,14 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PARTS_CATALOG, STUD_PITCH } from '../catalog/partsCatalog';
+import {
+  collectGearNodes,
+  computeGearPhaseDeltaRad,
+  evaluateGearPairMesh,
+  findParallelGearMeshSnap,
+  getGearConnectorSpec,
+  type GearNodeInfo,
+} from '../engine/gearMesh';
 import { computeConnectorSnapDelta } from '../engine/groupTransform';
 import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
 import {
@@ -46,6 +54,7 @@ type SnapTarget =
       hasCollision: boolean;
       worldPos: [number, number, number];
       worldQuat: [number, number, number, number];
+      isGearMeshSnap?: boolean;
     };
 
 const SNAP_RAY_RADIUS_MM = 7.5;
@@ -99,6 +108,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
   const memberGroupRefs = useRef<Record<string, THREE.Group | null>>({});
   const memberMatRefs = useRef<Record<string, THREE.MeshLambertMaterial | null>>({});
   const snapRingRef = useRef<THREE.Mesh>(null);
+  const snapRingMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const snapTargetRef = useRef<SnapTarget | null>(null);
   const pointerDownPos = useRef<{ x: number; y: number; button: number } | null>(null);
   const cursorNdcRef = useRef<{ x: number; y: number; inside: boolean; hasMoved: boolean }>({
@@ -424,8 +434,64 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
 
         const solvedGhost = solveSceneGraph(tempParts, PARTS_CATALOG).__ghost__;
         if (solvedGhost) {
-          const wp = solvedGhost.worldTransform.position;
-          const wq = solvedGhost.worldTransform.quaternion;
+          let wp = solvedGhost.worldTransform.position;
+          let wq = solvedGhost.worldTransform.quaternion;
+          let isMeshedPreview = false;
+
+          const ghostGearSpec = getGearConnectorSpec(ghostDef);
+          if (ghostGearSpec) {
+            const ghostGearConn = solvedGhost.connectors[ghostGearSpec.connector.id];
+            if (ghostGearConn) {
+              const ghostGearNode: GearNodeInfo = {
+                instanceId: '__ghost__',
+                partTypeId: ghostDef.id,
+                connectorId: ghostGearSpec.connector.id,
+                teeth: ghostGearSpec.teeth,
+                module: ghostGearSpec.module,
+                pitchRadius: ghostGearSpec.pitchRadius,
+                isBevelLike: ghostGearSpec.isBevelLike,
+                isWorm: ghostGearSpec.isWorm,
+                lengthStuds: ghostDef.lengthStuds,
+                position: new THREE.Vector3(...ghostGearConn.worldPosition),
+                axis: new THREE.Vector3(...ghostGearConn.worldAxis).normalize(),
+                worldMatrix: ghostGearConn.worldMatrix,
+              };
+              const existingGearNodes = collectGearNodes(
+                nonExcludedParts,
+                PARTS_CATALOG,
+                solvedScene,
+              );
+              for (const refNode of existingGearNodes) {
+                const rel = evaluateGearPairMesh(refNode, ghostGearNode);
+                if (!rel || (rel.kind !== 'parallel' && rel.kind !== 'bevel90')) continue;
+                const delta = computeGearPhaseDeltaRad(refNode, ghostGearNode, rel.kind);
+                if (delta !== null) {
+                  isMeshedPreview = true;
+                  if (Math.abs(delta) > 1e-4) {
+                    const gMat = new THREE.Matrix4().compose(
+                      new THREE.Vector3(...wp),
+                      new THREE.Quaternion(...wq).normalize(),
+                      new THREE.Vector3(1, 1, 1),
+                    );
+                    const pivot = ghostGearNode.position;
+                    const rotMat = new THREE.Matrix4()
+                      .makeTranslation(pivot.x, pivot.y, pivot.z)
+                      .multiply(new THREE.Matrix4().makeRotationAxis(ghostGearNode.axis, delta))
+                      .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+                    const adjusted = new THREE.Matrix4().multiplyMatrices(rotMat, gMat);
+                    const adjPos = new THREE.Vector3();
+                    const adjQuat = new THREE.Quaternion();
+                    const adjScale = new THREE.Vector3();
+                    adjusted.decompose(adjPos, adjQuat, adjScale);
+                    adjQuat.normalize();
+                    wp = [adjPos.x, adjPos.y, adjPos.z];
+                    wq = [adjQuat.x, adjQuat.y, adjQuat.z, adjQuat.w];
+                  }
+                  break;
+                }
+              }
+            }
+          }
 
           if (movingInstanceId) {
             const parentConnWorld =
@@ -465,13 +531,16 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             ghostGroupRef.current.quaternion.set(wq[0], wq[1], wq[2], wq[3]);
           }
 
-          setAllEmissive(resolved.hasCollision ? '#ef4444' : '#38bdf8');
+          setAllEmissive(resolved.hasCollision ? '#ef4444' : isMeshedPreview ? '#34d399' : '#38bdf8');
 
           if (snapRingRef.current) {
             snapRingRef.current.visible = true;
             snapRingRef.current.position.set(...bestConnector.parentConnPos);
             tmpAxis.set(...bestConnector.parentConnAxis).normalize();
             snapRingRef.current.quaternion.setFromUnitVectors(zAxis, tmpAxis);
+            if (snapRingMatRef.current) {
+              snapRingMatRef.current.color.set(isMeshedPreview ? '#34d399' : '#22d3ee');
+            }
           }
 
           snapTargetRef.current = {
@@ -503,29 +572,67 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
       const qz = Math.sin(placeAngleOffset / 2);
       const qw = Math.cos(placeAngleOffset / 2);
 
-      const cacheKey = `${gx}_${gy}_${gz}_${placeAngleOffset.toFixed(4)}_${interferenceEnabled}`;
-      let resolvedRoot = rootPosCacheRef.current?.key === cacheKey
-        ? rootPosCacheRef.current.result
+      // Center-to-center gear meshing snap when placing/moving a gear near an existing gear
+      const freeCandidateMat = new THREE.Matrix4().compose(
+        new THREE.Vector3(tmpHit.x, tmpHit.y, gz),
+        new THREE.Quaternion(0, 0, qz, qw).normalize(),
+        new THREE.Vector3(1, 1, 1),
+      );
+      const gearSnap = getGearConnectorSpec(ghostDef)
+        ? findParallelGearMeshSnap(
+            ghostDef,
+            freeCandidateMat,
+            nonExcludedParts,
+            PARTS_CATALOG,
+            solvedScene,
+          )
         : null;
 
-      if (!resolvedRoot) {
-        resolvedRoot = interferenceEnabled
-          ? findCollisionFreeRootPosition(
-              nonExcludedParts,
-              PARTS_CATALOG,
-              ghostPartTypeId,
-              ghostColor,
-              [gx, gy, gz],
-              placeAngleOffset,
-            )
-          : { position: [gx, gy, gz], hasCollision: false };
-        rootPosCacheRef.current = { key: cacheKey, result: resolvedRoot };
+      let finalWorldPos: [number, number, number] = [gx, gy, gz];
+      let finalWorldQuat: [number, number, number, number] = [0, 0, qz, qw];
+      let hasCollision = false;
+      let isGearMeshSnap = false;
+
+      if (gearSnap) {
+        finalWorldPos = gearSnap.snappedCenter;
+        finalWorldQuat = gearSnap.snappedQuaternion;
+        isGearMeshSnap = true;
+        if (snapRingRef.current) {
+          snapRingRef.current.visible = true;
+          snapRingRef.current.position.set(...gearSnap.pitchContactPoint);
+          tmpAxis.set(...gearSnap.snappedAxis).normalize();
+          snapRingRef.current.quaternion.setFromUnitVectors(zAxis, tmpAxis);
+          if (snapRingMatRef.current) {
+            snapRingMatRef.current.color.set('#34d399');
+          }
+        }
+      } else {
+        const cacheKey = `${gx}_${gy}_${gz}_${placeAngleOffset.toFixed(4)}_${interferenceEnabled}`;
+        let resolvedRoot = rootPosCacheRef.current?.key === cacheKey
+          ? rootPosCacheRef.current.result
+          : null;
+
+        if (!resolvedRoot) {
+          resolvedRoot = interferenceEnabled
+            ? findCollisionFreeRootPosition(
+                nonExcludedParts,
+                PARTS_CATALOG,
+                ghostPartTypeId,
+                ghostColor,
+                [gx, gy, gz],
+                placeAngleOffset,
+              )
+            : { position: [gx, gy, gz], hasCollision: false };
+          rootPosCacheRef.current = { key: cacheKey, result: resolvedRoot };
+        }
+        finalWorldPos = resolvedRoot.position;
+        hasCollision = resolvedRoot.hasCollision;
       }
 
       if (movingInstanceId) {
         const targetMovingMat = new THREE.Matrix4().compose(
-          new THREE.Vector3(...resolvedRoot.position),
-          new THREE.Quaternion(0, 0, qz, qw).normalize(),
+          new THREE.Vector3(...finalWorldPos),
+          new THREE.Quaternion(...finalWorldQuat).normalize(),
           new THREE.Vector3(1, 1, 1),
         );
         const movingInitMat = initialWorldMatrices.get(movingInstanceId);
@@ -541,17 +648,18 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         }
       } else if (ghostGroupRef.current) {
         ghostGroupRef.current.visible = true;
-        ghostGroupRef.current.position.set(...resolvedRoot.position);
-        ghostGroupRef.current.quaternion.set(0, 0, qz, qw);
+        ghostGroupRef.current.position.set(...finalWorldPos);
+        ghostGroupRef.current.quaternion.set(...finalWorldQuat);
       }
 
-      setAllEmissive(resolvedRoot.hasCollision ? '#ef4444' : '#38bdf8');
+      setAllEmissive(hasCollision ? '#ef4444' : isGearMeshSnap ? '#34d399' : '#38bdf8');
 
       snapTargetRef.current = {
         kind: 'free',
-        hasCollision: resolvedRoot.hasCollision,
-        worldPos: resolvedRoot.position,
-        worldQuat: [0, 0, qz, qw],
+        hasCollision,
+        worldPos: finalWorldPos,
+        worldQuat: finalWorldQuat,
+        isGearMeshSnap,
       };
     } else {
       hideAllGhosts();
@@ -597,7 +705,10 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             },
           );
         } else {
-          store.commitMoveToRootPosition(target.worldPos);
+          store.commitMoveToRootPosition(
+            target.worldPos,
+            target.isGearMeshSnap ? target.worldQuat : undefined,
+          );
         }
       } else if (store.toolMode === 'place') {
         if (target.kind === 'connector') {
@@ -614,7 +725,12 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             },
           );
         } else {
-          store.addRootPart(store.activePartTypeId, store.activeColor, target.worldPos);
+          store.addRootPart(
+            store.activePartTypeId,
+            store.activeColor,
+            target.worldPos,
+            target.isGearMeshSnap ? target.worldQuat : undefined,
+          );
         }
       }
     };
@@ -732,7 +848,13 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
 
       <mesh ref={snapRingRef} visible={false}>
         <torusGeometry args={[3.4, 0.45, 12, 32]} />
-        <meshBasicMaterial color="#22d3ee" transparent opacity={0.9} depthTest={false} />
+        <meshBasicMaterial
+          ref={snapRingMatRef}
+          color="#22d3ee"
+          transparent
+          opacity={0.9}
+          depthTest={false}
+        />
       </mesh>
     </>
   );

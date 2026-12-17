@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { STUD_PITCH } from '../catalog/partsCatalog';
 import {
+  evaluateGearPairMesh,
+  getGearConnectorSpec,
+  type GearNodeInfo,
+} from '../engine/gearMesh';
+import {
   applyDeltaToExtraRoots,
   computeConnectorSnapDelta,
 } from '../engine/groupTransform';
@@ -18,15 +23,12 @@ import { rerootSubtreeAt, solveSceneGraph } from './sceneGraph';
 
 const AXIS_DOT_THRESHOLD = 0.99;
 const COAXIAL_RADIAL_TOL_MM = 0.6;
-const GEAR_AXIAL_TOL_MM = 5.0;
-const GEAR_RADIAL_TOL_MM = 0.75;
 
 function isValidMatingTypePair(typeA: ConnectorType, typeB: ConnectorType): boolean {
   const pair = [typeA, typeB].sort().join('+');
   return (
     pair === 'AXLE+AXLE_HOLE' ||
     pair === 'AXLE+PIN_HOLE' ||
-    pair === 'AXLE_HOLE+PIN' ||
     pair === 'PIN+PIN_HOLE' ||
     pair === 'ANTI_STUD+STUD' ||
     pair === 'TIRE_BORE+WHEEL_RIM' ||
@@ -112,100 +114,47 @@ function hasSecondaryLink(
   );
 }
 
-function isBevelLikeGear(def: PartDefinition): boolean {
-  const kind = def.geometrySpec?.kind;
-  const variant = def.geometrySpec?.variant;
-  return (
-    kind === 'knob_wheel' ||
-    (kind === 'bevel_gear' &&
-      (variant === 'bevel' || variant === 'double_bevel' || variant === 'crown'))
-  );
-}
-
-function isWormGear(def: PartDefinition): boolean {
-  return def.geometrySpec?.kind === 'worm_gear';
+function toGearNodeInfo(
+  instanceId: string,
+  def: PartDefinition,
+  solved: SolvedPart,
+): GearNodeInfo | null {
+  const spec = getGearConnectorSpec(def);
+  if (!spec) return null;
+  const sc = solved.connectors[spec.connector.id];
+  if (!sc) return null;
+  return {
+    instanceId,
+    partTypeId: def.id,
+    connectorId: spec.connector.id,
+    teeth: spec.teeth,
+    module: spec.module,
+    pitchRadius: spec.pitchRadius,
+    isBevelLike: spec.isBevelLike,
+    isWorm: spec.isWorm,
+    lengthStuds: def.lengthStuds,
+    position: new THREE.Vector3(...sc.worldPosition),
+    axis: new THREE.Vector3(...sc.worldAxis).normalize(),
+    worldMatrix: sc.worldMatrix,
+  };
 }
 
 function areMeshingGears(
+  partA: PlacedPart,
+  partB: PlacedPart,
   defA: PartDefinition,
   defB: PartDefinition,
   solvedA: SolvedPart,
   solvedB: SolvedPart,
 ): boolean {
   if (defA.category !== 'gear' || defB.category !== 'gear') return false;
-  const gearDefA = defA.connectors.find((c) => c.type === 'GEAR' && c.gearParams);
-  const gearDefB = defB.connectors.find((c) => c.type === 'GEAR' && c.gearParams);
-  if (!gearDefA?.gearParams || !gearDefB?.gearParams) return false;
-
-  const scA = solvedA.connectors[gearDefA.id];
-  const scB = solvedB.connectors[gearDefB.id];
-  if (!scA || !scB) return false;
-
-  const axA = new THREE.Vector3(...scA.worldAxis).normalize();
-  const axB = new THREE.Vector3(...scB.worldAxis).normalize();
-  const posA = new THREE.Vector3(...scA.worldPosition);
-  const posB = new THREE.Vector3(...scB.worldPosition);
-  const diff = posB.clone().sub(posA);
-  const dot = axA.dot(axB);
-
-  // 1. Parallel spur / coplanar gears
-  if (Math.abs(dot) >= AXIS_DOT_THRESHOLD) {
-    if (isWormGear(defA) || isWormGear(defB)) return false;
-    const axial = Math.abs(diff.dot(axA));
-    if (axial > GEAR_AXIAL_TOL_MM) return false;
-    const radial = diff.sub(axA.clone().multiplyScalar(diff.dot(axA))).length();
-    const expected = gearDefA.gearParams.pitchRadius + gearDefB.gearParams.pitchRadius;
-    return Math.abs(radial - expected) <= GEAR_RADIAL_TOL_MM;
-  }
-
-  // 2. 90-degree orthogonal bevel / double-bevel / crown / knob gears or worm-spur
-  if (Math.abs(dot) <= 0.08) {
-    const cross = new THREE.Vector3().crossVectors(axA, axB);
-    const crossLen = cross.length();
-    if (crossLen < 1e-4) return false;
-    const axisDist = Math.abs(diff.dot(cross)) / crossLen;
-
-    const denom = 1 - dot * dot;
-    const dDotA = diff.dot(axA);
-    const dDotB = diff.dot(axB);
-    const s = (dDotA - dot * dDotB) / denom;
-    const t = (dot * dDotA - dDotB) / denom;
-    const closestA = posA.clone().addScaledVector(axA, s);
-    const closestB = posB.clone().addScaledVector(axB, t);
-    const intersection = closestA.clone().add(closestB).multiplyScalar(0.5);
-
-    if (isBevelLikeGear(defA) && isBevelLikeGear(defB)) {
-      if (axisDist > 1.5) return false;
-      const distA = posA.distanceTo(intersection);
-      const distB = posB.distanceTo(intersection);
-      return (
-        Math.abs(distA - gearDefB.gearParams.pitchRadius) <= 2.2 &&
-        Math.abs(distB - gearDefA.gearParams.pitchRadius) <= 2.2
-      );
-    }
-
-    if (isWormGear(defA) !== isWormGear(defB)) {
-      const wormPos = isWormGear(defA) ? posA : posB;
-      const wormAxis = isWormGear(defA) ? axA : axB;
-      const wormClosest = isWormGear(defA) ? closestA : closestB;
-      const wormDef = isWormGear(defA) ? defA : defB;
-      const spurPos = isWormGear(defA) ? posB : posA;
-      const spurAxis = isWormGear(defA) ? axB : axA;
-      const spurClosest = isWormGear(defA) ? closestB : closestA;
-      const spurParams = isWormGear(defA) ? gearDefB.gearParams : gearDefA.gearParams;
-      const wormParams = isWormGear(defA) ? gearDefA.gearParams : gearDefB.gearParams;
-
-      const axialOnSpur = Math.abs(spurClosest.clone().sub(spurPos).dot(spurAxis));
-      const axialOnWorm = Math.abs(wormClosest.clone().sub(wormPos).dot(wormAxis));
-      const wormHalfLen = (wormDef.lengthStuds * STUD_PITCH) / 2 + 1.5;
-      if (axialOnSpur > 5.0 || axialOnWorm > wormHalfLen) return false;
-
-      const expectedDist = spurParams.pitchRadius + wormParams.pitchRadius;
-      return Math.abs(axisDist - expectedDist) <= 1.5;
-    }
-  }
-
-  return false;
+  const nodeA = toGearNodeInfo(partA.instanceId, defA, solvedA);
+  const nodeB = toGearNodeInfo(partB.instanceId, defB, solvedB);
+  if (!nodeA || !nodeB) return false;
+  return (
+    evaluateGearPairMesh(nodeA, nodeB) !== null ||
+    evaluateGearPairMesh(nodeB, nodeA) !== null
+  );
 }
 
 function isPinOrAxleInHole(
@@ -256,7 +205,7 @@ function shouldExcludePair(
 ): boolean {
   if (isLegitimateDirectMate(partA, partB, defA, defB)) return true;
   if (hasSecondaryLink(partA, partB, defA, defB, solvedA, solvedB)) return true;
-  if (areMeshingGears(defA, defB, solvedA, solvedB)) return true;
+  if (areMeshingGears(partA, partB, defA, defB, solvedA, solvedB)) return true;
   if (isPinOrAxleInHole(partA, defA, solvedA, defB, solvedB)) return true;
   if (isPinOrAxleInHole(partB, defB, solvedB, defA, solvedA)) return true;
   return false;

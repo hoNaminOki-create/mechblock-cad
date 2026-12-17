@@ -56,6 +56,8 @@ export interface PartDefinition {
   subcategory?: string;
   /** Authentic LEGO Technic color codes (e.g. 'BLK', 'LBG', 'RED') produced for this mold */
   availableColors?: string[];
+  /** Whether a pin / connector has friction ridges (true) or rotates freely (false) */
+  friction?: boolean;
   connectors: ConnectorDef[];
   geometrySpec?: {
     kind: string;

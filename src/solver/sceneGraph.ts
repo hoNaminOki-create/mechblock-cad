@@ -97,7 +97,6 @@ export function rerootSubtreeAt(
     let nextJointType = oldPc.jointType;
     if (
       nextJointType === 'rigid' &&
-      parentDef?.category !== 'pin' &&
       ((newParentConn?.type === 'PIN' && newChildConn?.type === 'PIN_HOLE') ||
         (newParentConn?.type === 'PIN_HOLE' && newChildConn?.type === 'PIN'))
     ) {

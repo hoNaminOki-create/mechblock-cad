@@ -15,10 +15,9 @@ import type {
 } from '../types/cad';
 import {
   applyDeltaToExtraRoots,
-  buildAssemblyGraph,
   computeConnectorSnapDelta,
-  getConnectedGroup,
-  hasGroundedInGroup,
+  getTreeComponentIds,
+  hasGroundedInTree,
 } from './groupTransform';
 import {
   evaluateForwardKinematics,
@@ -63,9 +62,12 @@ function computeRelativeConnectionParams(
 function inferAutoJointType(
   fastenerType: ConnectorType,
   holeType: ConnectorType,
+  fastenerLengthMm?: number,
 ): JointType {
   if (fastenerType === 'AXLE' && holeType === 'AXLE_HOLE') return 'rigid';
-  if (fastenerType === 'AXLE' && holeType === 'PIN_HOLE') return 'cylindrical';
+  if (fastenerType === 'AXLE' && holeType === 'PIN_HOLE') {
+    return fastenerLengthMm !== undefined && fastenerLengthMm <= 8.5 ? 'revolute' : 'cylindrical';
+  }
   if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') return 'revolute';
   return 'revolute';
 }
@@ -231,13 +233,12 @@ export function autoJoinNearbyFasteners(
       const holeConnId = aIsFastener ? bestCandidate.otherConnId : connDefA.id;
       const holeType = aIsFastener ? bestCandidate.otherType : connA.type;
 
-      const { partNodes, joints } = buildAssemblyGraph(workingParts, catalog, solvedScene);
-      const fastenerGroup = getConnectedGroup(fastenerId, partNodes, joints, false);
-      const holeGroup = getConnectedGroup(holeId, partNodes, joints, false);
-      const sameGroup = fastenerGroup.has(holeId);
+      const fastenerTree = getTreeComponentIds(workingParts, fastenerId);
+      const holeTree = getTreeComponentIds(workingParts, holeId);
+      const sameTree = fastenerTree.has(holeId);
 
-      const holeGrounded = hasGroundedInGroup(holeGroup, partNodes);
-      const fastenerGrounded = hasGroundedInGroup(fastenerGroup, partNodes);
+      const holeTreeGrounded = hasGroundedInTree(holeTree, workingParts);
+      const fastenerTreeGrounded = hasGroundedInTree(fastenerTree, workingParts);
 
       const holePart = workingParts[holeId];
       const fastenerPart = workingParts[fastenerId];
@@ -248,9 +249,9 @@ export function autoJoinNearbyFasteners(
       const fastenerDef = catalog[fastenerPart.partTypeId];
       const holeDef = catalog[holePart.partTypeId];
       const fastenerConnDef = fastenerDef?.connectors.find((c) => c.id === fastenerConnId);
-      const jointType = inferAutoJointType(fastenerType, holeType);
+      const jointType = inferAutoJointType(fastenerType, holeType, fastenerConnDef?.length);
 
-      if (!sameGroup && !holeGrounded && !holePart.grounded) {
+      if (!sameTree && !holeTreeGrounded && !holePart.grounded) {
         const rel = computeRelativeConnectionParams(
           fastenerConnSolved.worldMatrix,
           holeConnSolved.worldMatrix,
@@ -290,7 +291,7 @@ export function autoJoinNearbyFasteners(
           slideOffset: snapped.slideOffset,
           flipped: rel.flipped,
         };
-        applyDeltaToExtraRoots(candidateParts, holeGroup, holeId, deltaMat, solvedScene);
+        applyDeltaToExtraRoots(candidateParts, holeTree, holeId, deltaMat, solvedScene);
 
         const beforeCol = detectInterferences(workingParts, solvedScene, catalog);
         const candSolved = evaluateForwardKinematics(candidateParts, catalog).solvedScene;
@@ -298,7 +299,7 @@ export function autoJoinNearbyFasteners(
         if (hasNewInterferences(beforeCol, afterCol)) continue;
 
         workingParts = candidateParts;
-      } else if (!sameGroup && !fastenerGrounded && !fastenerPart.grounded) {
+      } else if (!sameTree && !fastenerTreeGrounded && !fastenerPart.grounded) {
         const rel = computeRelativeConnectionParams(
           holeConnSolved.worldMatrix,
           fastenerConnSolved.worldMatrix,
@@ -338,7 +339,7 @@ export function autoJoinNearbyFasteners(
           slideOffset: snapped.slideOffset,
           flipped: rel.flipped,
         };
-        applyDeltaToExtraRoots(candidateParts, fastenerGroup, fastenerId, deltaMat, solvedScene);
+        applyDeltaToExtraRoots(candidateParts, fastenerTree, fastenerId, deltaMat, solvedScene);
 
         const beforeCol = detectInterferences(workingParts, solvedScene, catalog);
         const candSolved = evaluateForwardKinematics(candidateParts, catalog).solvedScene;

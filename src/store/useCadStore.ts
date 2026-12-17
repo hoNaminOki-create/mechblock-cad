@@ -8,6 +8,10 @@ import {
   STUD_PITCH,
 } from '../catalog/partsCatalog';
 import { autoJoinNearbyFasteners } from '../engine/autoJoin';
+import {
+  findParallelGearMeshSnap,
+  getGearConnectorSpec,
+} from '../engine/gearMesh';
 import { createSet42088PresetParts } from '../engine/buildSet42088';
 import {
   analyzeJointConnection,
@@ -231,7 +235,9 @@ interface CadState {
     partTypeId?: string,
     color?: string,
     position?: [number, number, number],
+    quaternionOverride?: [number, number, number, number],
   ) => void;
+  replacePartType: (instanceId: string, newPartTypeId: string) => void;
   attachPartToConnector: (
     parentInstanceId: string,
     parentConnectorId: string,
@@ -272,7 +278,10 @@ interface CadState {
     myConnectorId?: string,
     overrides?: { slideOffset?: number; flipped?: boolean; rejectOnCollision?: boolean },
   ) => void;
-  commitMoveToRootPosition: (position: [number, number, number]) => void;
+  commitMoveToRootPosition: (
+    position: [number, number, number],
+    quaternionOverride?: [number, number, number, number],
+  ) => void;
   duplicateSelectedPart: () => void;
   rotatePlacement: (deltaRad: number) => void;
   slidePlacement: (deltaMm: number) => void;
@@ -860,6 +869,17 @@ export function collectOccupiedConnectorKeys(
   return occupied;
 }
 
+function isExactMatingPair(a: ConnectorDef['type'], b: ConnectorDef['type']): boolean {
+  const pair = [a, b].sort().join('+');
+  return (
+    pair === 'PIN+PIN_HOLE' ||
+    pair === 'AXLE+AXLE_HOLE' ||
+    pair === 'ANTI_STUD+STUD' ||
+    pair === 'TIRE_BORE+WHEEL_RIM' ||
+    pair === 'SLIDER_CARRIAGE+SLIDER_RAIL'
+  );
+}
+
 export function pickCompatibleConnector(
   childConnectors: ConnectorDef[],
   parentConnType: ConnectorDef['type'],
@@ -873,7 +893,16 @@ export function pickCompatibleConnector(
   const freeCompatible = occupiedConnectorIds
     ? allCompatible.filter((c) => !occupiedConnectorIds.has(c.id))
     : allCompatible;
-  const pool = freeCompatible.length > 0 ? freeCompatible : allCompatible;
+  const freeExact = freeCompatible.filter((c) => isExactMatingPair(parentConnType, c.type));
+  const allExact = allCompatible.filter((c) => isExactMatingPair(parentConnType, c.type));
+  const pool =
+    freeExact.length > 0
+      ? freeExact
+      : freeCompatible.length > 0
+        ? freeCompatible
+        : allExact.length > 0
+          ? allExact
+          : allCompatible;
   const idx = ((connectorIndex % pool.length) + pool.length) % pool.length;
   return pool[idx];
 }
@@ -882,6 +911,8 @@ function inferDefaultJointType(
   conn1Type: ConnectorDef['type'],
   conn2Type: ConnectorDef['type'],
   _childCategory?: PlacedPart['partTypeId'] extends string ? string : never,
+  conn1LengthMm?: number,
+  conn2LengthMm?: number,
 ): JointType {
   if (conn1Type === 'SLIDER_CARRIAGE' || conn2Type === 'SLIDER_RAIL') return 'slider';
   if (
@@ -902,7 +933,13 @@ function inferDefaultJointType(
   ) {
     return 'rigid';
   }
-  if (conn1Type === 'AXLE' || conn2Type === 'AXLE') return 'cylindrical';
+  if (conn1Type === 'AXLE' || conn2Type === 'AXLE') {
+    const axleLen = conn1Type === 'AXLE' ? conn1LengthMm : conn2LengthMm;
+    if (axleLen !== undefined && axleLen <= STUD_PITCH + 0.5) {
+      return 'revolute';
+    }
+    return 'cylindrical';
+  }
   if (
     (conn1Type === 'PIN' && conn2Type === 'PIN_HOLE') ||
     (conn1Type === 'PIN_HOLE' && conn2Type === 'PIN')
@@ -1879,12 +1916,56 @@ export const useCadStore = create<CadState>((set, get) => ({
       };
 
       const targetMats = buildTranslatedRecord(effectiveDelta);
-      if (!testMatricesCollide(targetMats)) {
-        previewMatrices = targetMats;
-        finalDelta = effectiveDelta;
-        nextLastValidDelta = effectiveDelta;
-        nextLastValidMatrices = targetMats;
-      } else {
+      let appliedGearSnap = false;
+
+      // Center-to-center gear meshing snap when dragging a free gear group near another gear
+      for (const memberId of gd.movingGroupIds) {
+        const memberPart = state.parts[memberId];
+        const memberDef = memberPart ? PARTS_CATALOG[memberPart.partTypeId] : undefined;
+        const memberMat = targetMats[memberId];
+        if (!memberDef || !memberMat || !getGearConnectorSpec(memberDef)) continue;
+
+        const gearSnap = findParallelGearMeshSnap(
+          memberDef,
+          memberMat,
+          state.parts,
+          PARTS_CATALOG,
+          solvedScene,
+          groupSet,
+        );
+        if (!gearSnap) continue;
+
+        const curPos = new THREE.Vector3().setFromMatrixPosition(memberMat);
+        const gearSnappedDelta: [number, number, number] = [
+          effectiveDelta[0] + (gearSnap.snappedCenter[0] - curPos.x),
+          effectiveDelta[1] + (gearSnap.snappedCenter[1] - curPos.y),
+          effectiveDelta[2] + (gearSnap.snappedCenter[2] - curPos.z),
+        ];
+        const snappedMats = buildTranslatedRecord(gearSnappedDelta);
+        if (groupSet.size === 1) {
+          snappedMats[memberId] = new THREE.Matrix4().compose(
+            new THREE.Vector3(...gearSnap.snappedCenter),
+            new THREE.Quaternion(...gearSnap.snappedQuaternion).normalize(),
+            new THREE.Vector3(1, 1, 1),
+          );
+        }
+        if (!testMatricesCollide(snappedMats)) {
+          previewMatrices = snappedMats;
+          finalDelta = gearSnappedDelta;
+          nextLastValidDelta = gearSnappedDelta;
+          nextLastValidMatrices = snappedMats;
+          appliedGearSnap = true;
+          break;
+        }
+      }
+
+      if (!appliedGearSnap) {
+        if (!testMatricesCollide(targetMats)) {
+          previewMatrices = targetMats;
+          finalDelta = effectiveDelta;
+          nextLastValidDelta = effectiveDelta;
+          nextLastValidMatrices = targetMats;
+        } else {
         isBlockedByCollision = true;
         const lastD = gd.lastValidDelta ?? [0, 0, 0];
         const slideChoices: [number, number, number][] = [
@@ -1943,6 +2024,7 @@ export const useCadStore = create<CadState>((set, get) => ({
           previewMatrices = gd.lastValidPreviewMatrices ?? gd.previewMatrices;
           finalDelta = lastD;
         }
+      }
       }
     }
 
@@ -2022,6 +2104,10 @@ export const useCadStore = create<CadState>((set, get) => ({
               myConnDef.type,
               targetConnSolved.type,
               grabbedDef.category,
+              myConnDef.length,
+              PARTS_CATALOG[nextParts[st.parentInstanceId]?.partTypeId ?? '']?.connectors.find(
+                (c) => c.id === st.parentConnectorId,
+              )?.length,
             ),
             angleOffset: snapAngle,
             slideOffset: st.slideOffset,
@@ -2141,7 +2227,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     }));
   },
 
-  addRootPart: (partTypeId, color, position) => {
+  addRootPart: (partTypeId, color, position, quaternionOverride) => {
     const state = get();
     const typeId = partTypeId ?? state.activePartTypeId;
     const partColor = resolveValidColorHex(typeId, color ?? state.activeColor);
@@ -2155,19 +2241,64 @@ export const useCadStore = create<CadState>((set, get) => ({
     const qz = Math.sin(angle / 2);
     const qw = Math.cos(angle / 2);
     const basePos: [number, number, number] = position ?? [0, existingRoots * 16, 0];
+    const baseQuat: [number, number, number, number] = quaternionOverride ?? [0, 0, qz, qw];
 
-    const resolvedRoot = state.interferenceEnabled
-      ? findCollisionFreeRootPosition(
+    let resolvedRootPos = basePos;
+    let hasCollision = false;
+    if (state.interferenceEnabled) {
+      if (quaternionOverride) {
+        const probeId = '__root_quat_probe__';
+        const probeParts: Record<string, PlacedPart> = {
+          ...state.parts,
+          [probeId]: {
+            instanceId: probeId,
+            partTypeId: typeId,
+            color: partColor,
+            rootTransform: {
+              position: basePos,
+              quaternion: baseQuat,
+            },
+            parentConnection: null,
+            secondaryConstraints: [],
+          },
+        };
+        const probeSolved = solveSceneGraph(probeParts, PARTS_CATALOG);
+        const beforeCols = detectInterferences(
+          state.parts,
+          state.computedAssembly.solvedScene,
+          PARTS_CATALOG,
+        );
+        const afterCols = detectInterferences(probeParts, probeSolved, PARTS_CATALOG);
+        if (!hasNewInterferences(beforeCols, afterCols)) {
+          resolvedRootPos = basePos;
+          hasCollision = false;
+        } else {
+          const fallback = findCollisionFreeRootPosition(
+            state.parts,
+            PARTS_CATALOG,
+            typeId,
+            partColor,
+            basePos,
+            angle,
+          );
+          resolvedRootPos = fallback.position;
+          hasCollision = fallback.hasCollision;
+        }
+      } else {
+        const resolvedRoot = findCollisionFreeRootPosition(
           state.parts,
           PARTS_CATALOG,
           typeId,
           partColor,
           basePos,
           angle,
-        )
-      : { position: basePos, hasCollision: false };
+        );
+        resolvedRootPos = resolvedRoot.position;
+        hasCollision = resolvedRoot.hasCollision;
+      }
+    }
 
-    if (state.interferenceEnabled && resolvedRoot.hasCollision) {
+    if (state.interferenceEnabled && hasCollision) {
       set({
         statusMessage: {
           type: 'error',
@@ -2183,8 +2314,8 @@ export const useCadStore = create<CadState>((set, get) => ({
       partTypeId: typeId,
       color: partColor,
       rootTransform: {
-        position: resolvedRoot.position,
-        quaternion: [0, 0, qz, qw],
+        position: resolvedRootPos,
+        quaternion: baseQuat,
       },
       parentConnection: null,
       secondaryConstraints: [],
@@ -2302,7 +2433,13 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     const rawJointType =
       overrides?.jointType ??
-      inferDefaultJointType(compatibleConn.type, parentConn.type, childDef.category);
+      inferDefaultJointType(
+        compatibleConn.type,
+        parentConn.type,
+        childDef.category,
+        compatibleConn.length,
+        parentConn.length,
+      );
     const jointType = sanitizeJointTypeForConnectors(
       rawJointType,
       parentConn.type,
@@ -2849,7 +2986,13 @@ export const useCadStore = create<CadState>((set, get) => ({
         : undefined;
     const rawJointType =
       existingJointType ??
-      inferDefaultJointType(chosenConn.type, parentConn.type, movingDef.category);
+      inferDefaultJointType(
+        chosenConn.type,
+        parentConn.type,
+        movingDef.category,
+        chosenConn.length,
+        parentConn.length,
+      );
     const sanitizedJointType = sanitizeJointTypeForConnectors(
       rawJointType,
       parentConn.type,
@@ -2909,7 +3052,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     }));
   },
 
-  commitMoveToRootPosition: (position) => {
+  commitMoveToRootPosition: (position, quaternionOverride) => {
     const state = get();
     const movingId = state.movingInstanceId;
     if (!movingId || !state.parts[movingId]) return;
@@ -2930,18 +3073,19 @@ export const useCadStore = create<CadState>((set, get) => ({
     const angle = state.placeAngleOffset;
     const qz = Math.sin(angle / 2);
     const qw = Math.cos(angle / 2);
+    const nextQuat: [number, number, number, number] = quaternionOverride ?? [0, 0, qz, qw];
     previewParts[movingId] = {
       ...previewParts[movingId],
       parentConnection: null,
       rootTransform: {
         position,
-        quaternion: [0, 0, qz, qw],
+        quaternion: nextQuat,
       },
     };
 
     const newMovingMatrix = new THREE.Matrix4().compose(
       new THREE.Vector3(position[0], position[1], position[2]),
-      new THREE.Quaternion(0, 0, qz, qw).normalize(),
+      new THREE.Quaternion(...nextQuat).normalize(),
       new THREE.Vector3(1, 1, 1),
     );
     const deltaMatrix = newMovingMatrix.multiply(oldMovingMatrix.invert());
@@ -2992,6 +3136,223 @@ export const useCadStore = create<CadState>((set, get) => ({
             ? `${movingGroupIds.size} 個の連結パーツを新しい位置へ剛体移動しました。`
             : 'パーツを新しい位置へ移動しました。') +
           (autoJoinedCount > 0 ? `（ピン自動接合: ${autoJoinedCount} 箇所）` : ''),
+      },
+    }));
+  },
+
+  replacePartType: (instanceId, newPartTypeId) => {
+    const state = get();
+    const target = state.parts[instanceId];
+    const oldDef = target ? PARTS_CATALOG[target.partTypeId] : undefined;
+    const newDef = PARTS_CATALOG[newPartTypeId];
+    if (!target || !oldDef || !newDef || target.partTypeId === newPartTypeId) return;
+
+    const nextParts = cloneParts(state.parts);
+    const replaced = nextParts[instanceId];
+    replaced.partTypeId = newPartTypeId;
+    replaced.color = resolveValidColorHex(newPartTypeId, replaced.color);
+
+    const usedNewConnIds = new Set<string>();
+    const pickNearestCompatibleConn = (
+      otherConnType: ConnectorDef['type'],
+      preferredOldConnId: string,
+      avoidUsed: boolean,
+    ): ConnectorDef | undefined => {
+      const oldConn = oldDef.connectors.find((c) => c.id === preferredOldConnId);
+      const exactMatches = newDef.connectors.filter(
+        (c) =>
+          isExactMatingPair(otherConnType, c.type) && (!avoidUsed || !usedNewConnIds.has(c.id)),
+      );
+      const allMatches = newDef.connectors.filter(
+        (c) =>
+          areConnectorsCompatible(otherConnType, c.type) &&
+          (!avoidUsed || !usedNewConnIds.has(c.id)),
+      );
+      const pool = exactMatches.length > 0 ? exactMatches : allMatches;
+      if (pool.length === 0) return undefined;
+      if (!oldConn) return pool[0];
+      return [...pool].sort((a, b) => {
+        const da = Math.hypot(
+          a.localPosition[0] - oldConn.localPosition[0],
+          a.localPosition[1] - oldConn.localPosition[1],
+          a.localPosition[2] - oldConn.localPosition[2],
+        );
+        const db = Math.hypot(
+          b.localPosition[0] - oldConn.localPosition[0],
+          b.localPosition[1] - oldConn.localPosition[1],
+          b.localPosition[2] - oldConn.localPosition[2],
+        );
+        return da - db;
+      })[0];
+    };
+
+    if (replaced.parentConnection) {
+      const pc = replaced.parentConnection;
+      const parentPart = nextParts[pc.parentInstanceId];
+      const parentDef = parentPart ? PARTS_CATALOG[parentPart.partTypeId] : undefined;
+      const parentConn = parentDef?.connectors.find((c) => c.id === pc.parentConnectorId);
+      if (!parentDef || !parentConn) {
+        set({
+          statusMessage: {
+            type: 'error',
+            text: `${newDef.name} の親接続先が見つからないため入れ替えできません。`,
+          },
+        });
+        return;
+      }
+      const mappedConn = pickNearestCompatibleConn(parentConn.type, pc.myConnectorId, false);
+      if (!mappedConn) {
+        set({
+          statusMessage: {
+            type: 'error',
+            text: `${newDef.name} には親コネクタ (${parentConn.type}) と互換性のある接続口がありません。`,
+          },
+        });
+        return;
+      }
+      usedNewConnIds.add(mappedConn.id);
+      pc.myConnectorId = mappedConn.id;
+      const rawJt = inferDefaultJointType(
+        mappedConn.type,
+        parentConn.type,
+        newDef.category,
+        mappedConn.length,
+        parentConn.length,
+      );
+      pc.jointType = sanitizeJointTypeForConnectors(rawJt, parentConn.type, mappedConn.type);
+      const isPinMate =
+        (parentConn.type === 'PIN' && mappedConn.type === 'PIN_HOLE') ||
+        (parentConn.type === 'PIN_HOLE' && mappedConn.type === 'PIN');
+      if (isPinMate) {
+        const pinIsParent = parentConn.type === 'PIN';
+        const flush = computeFlushPinSlideOffset(
+          pinIsParent ? parentConn : mappedConn,
+          pinIsParent ? newDef : parentDef,
+          pinIsParent,
+        );
+        pc.slideOffset = pinIsParent || !pc.flipped ? flush : -flush;
+      } else if (newDef.category === 'pin' || oldDef.category === 'pin') {
+        pc.slideOffset = 0;
+      }
+    }
+
+    const childIds: string[] = [];
+    for (const child of Object.values(nextParts)) {
+      if (child.parentConnection?.parentInstanceId !== instanceId) continue;
+      childIds.push(child.instanceId);
+      const cPc = child.parentConnection;
+      const childDef = PARTS_CATALOG[child.partTypeId];
+      const childConn = childDef?.connectors.find((c) => c.id === cPc.myConnectorId);
+      if (!childDef || !childConn) {
+        set({
+          statusMessage: {
+            type: 'error',
+            text: `${newDef.name} の子パーツ接続口解決に失敗しました。`,
+          },
+        });
+        return;
+      }
+      const mappedParentConn =
+        pickNearestCompatibleConn(childConn.type, cPc.parentConnectorId, true) ??
+        pickNearestCompatibleConn(childConn.type, cPc.parentConnectorId, false);
+      if (!mappedParentConn) {
+        set({
+          statusMessage: {
+            type: 'error',
+            text: `${newDef.name} には子パーツ (${childDef.name}) と互換性のある接続口がありません。`,
+          },
+        });
+        return;
+      }
+      usedNewConnIds.add(mappedParentConn.id);
+      cPc.parentConnectorId = mappedParentConn.id;
+      const rawChildJt = inferDefaultJointType(
+        childConn.type,
+        mappedParentConn.type,
+        childDef.category,
+        childConn.length,
+        mappedParentConn.length,
+      );
+      cPc.jointType = sanitizeJointTypeForConnectors(
+        rawChildJt,
+        mappedParentConn.type,
+        childConn.type,
+      );
+      const isPinMate =
+        (mappedParentConn.type === 'PIN' && childConn.type === 'PIN_HOLE') ||
+        (mappedParentConn.type === 'PIN_HOLE' && childConn.type === 'PIN');
+      if (isPinMate) {
+        const pinIsParent = mappedParentConn.type === 'PIN';
+        const flush = computeFlushPinSlideOffset(
+          pinIsParent ? mappedParentConn : childConn,
+          pinIsParent ? childDef : newDef,
+          pinIsParent,
+        );
+        cPc.slideOffset = pinIsParent || !cPc.flipped ? flush : -flush;
+      } else if (newDef.category === 'pin' || oldDef.category === 'pin') {
+        cPc.slideOffset = 0;
+      }
+    }
+
+    // Remap secondaryConstraints owned by or targeting `instanceId`
+    for (const p of Object.values(nextParts)) {
+      for (const sc of p.secondaryConstraints) {
+        if (p.instanceId === instanceId) {
+          const targetPart = nextParts[sc.targetInstanceId];
+          const targetConn = targetPart
+            ? PARTS_CATALOG[targetPart.partTypeId]?.connectors.find(
+                (c) => c.id === sc.targetConnectorId,
+              )
+            : undefined;
+          const mapped = targetConn
+            ? pickNearestCompatibleConn(targetConn.type, sc.myConnectorId, false)
+            : undefined;
+          if (mapped) sc.myConnectorId = mapped.id;
+        } else if (sc.targetInstanceId === instanceId) {
+          const ownerConn = PARTS_CATALOG[p.partTypeId]?.connectors.find(
+            (c) => c.id === sc.myConnectorId,
+          );
+          const mapped = ownerConn
+            ? pickNearestCompatibleConn(ownerConn.type, sc.targetConnectorId, false)
+            : undefined;
+          if (mapped) sc.targetConnectorId = mapped.id;
+        }
+      }
+    }
+
+    const finalParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, [instanceId, ...childIds]);
+    const computed = computeWithState(finalParts, 0);
+
+    if (state.interferenceEnabled) {
+      const beforeCols = detectInterferences(
+        state.parts,
+        state.computedAssembly.solvedScene,
+        PARTS_CATALOG,
+      );
+      const afterCols = detectInterferences(finalParts, computed.solvedScene, PARTS_CATALOG);
+      if (hasNewInterferences(beforeCols, afterCols)) {
+        set({
+          statusMessage: {
+            type: 'error',
+            text: `${newDef.name} に入れ替えると他のパーツと接触・干渉するため中止しました。`,
+          },
+        });
+        return;
+      }
+    }
+
+    state.pushHistorySnapshot();
+    set((prev) => ({
+      parts: finalParts,
+      isPlaying: false,
+      motionTimeSec: 0,
+      dragTarget: null,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+      statusMessage: {
+        type: 'success',
+        text: `${oldDef.name} を ${newDef.name} に入れ替えました。`,
       },
     }));
   },
@@ -3268,7 +3629,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     const jointType =
       conn1 && conn2
         ? sanitizeJointTypeForConnectors(
-            inferDefaultJointType(conn1.type, conn2.type, childCat),
+            inferDefaultJointType(conn1.type, conn2.type, childCat, conn1.length, conn2.length),
             conn1.type,
             conn2.type,
           )

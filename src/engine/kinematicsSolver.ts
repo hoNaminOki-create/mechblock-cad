@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import {
+  collectGearNodes,
+  computeGearPhaseDeltaRad,
+  evaluateGearPairMesh,
+  GEAR_AXIS_PARALLEL_DOT,
+  type GearMeshRelation,
+  type GearNodeInfo,
+} from './gearMesh';
 import type {
   AssemblyComputeResult,
   ClosedLoopConstraint,
@@ -22,9 +30,6 @@ import type {
 
 const EPS = 1e-6;
 const AXIS_PARALLEL_DOT = 0.985;
-const GEAR_AXIS_PARALLEL_DOT = 0.995;
-const GEAR_AXIAL_TOLERANCE_MM = 5.0;
-const GEAR_RADIAL_TOLERANCE_MM = 0.75;
 
 const _vX = new THREE.Vector3();
 const _vY = new THREE.Vector3();
@@ -499,15 +504,20 @@ function getEffectiveJointType(
   parentConnDef?: ConnectorDef,
   myConnDef?: ConnectorDef,
 ): JointType {
+  const isPinMate =
+    (parentConnDef?.type === 'PIN' && myConnDef?.type === 'PIN_HOLE') ||
+    (parentConnDef?.type === 'PIN_HOLE' && myConnDef?.type === 'PIN');
   const rawJointType: JointType = part.parentConnection?.jointType
     ? part.parentConnection.jointType
     : parentConnDef?.type === 'SLIDER_RAIL' || myConnDef?.type === 'SLIDER_CARRIAGE'
       ? 'slider'
       : parentConnDef?.type === 'WHEEL_RIM' || myConnDef?.type === 'TIRE_BORE'
         ? 'rigid'
-        : def?.category === 'pin'
-          ? 'rigid'
-          : 'revolute';
+        : isPinMate
+          ? 'revolute'
+          : def?.category === 'pin'
+            ? 'rigid'
+            : 'revolute';
   return sanitizeJointTypeForConnectors(
     rawJointType,
     parentConnDef?.type,
@@ -1254,177 +1264,6 @@ function computePureConstraintErrors(
   return { errors, maxError };
 }
 
-interface GearNode {
-  instanceId: string;
-  partTypeId: string;
-  teeth: number;
-  pitchRadius: number;
-  isBevelLike: boolean;
-  isWorm: boolean;
-  lengthStuds: number;
-  position: THREE.Vector3;
-  axis: THREE.Vector3;
-  worldMatrix: THREE.Matrix4;
-}
-
-function isBevelLikeGearDef(def: PartDefinition): boolean {
-  const kind = def.geometrySpec?.kind;
-  const variant = def.geometrySpec?.variant;
-  return (
-    kind === 'knob_wheel' ||
-    (kind === 'bevel_gear' &&
-      (variant === 'bevel' || variant === 'double_bevel' || variant === 'crown'))
-  );
-}
-
-function collectGearNodes(
-  parts: Record<string, PlacedPart>,
-  catalog: Record<string, PartDefinition>,
-  solvedScene: SolvedScene,
-): GearNode[] {
-  const gearNodes: GearNode[] = [];
-  for (const part of Object.values(parts)) {
-    const def = catalog[part.partTypeId];
-    const solvedPart = solvedScene[part.instanceId];
-    if (!def || !solvedPart) continue;
-    const isBevelLike = isBevelLikeGearDef(def);
-    const isWorm = def.geometrySpec?.kind === 'worm_gear';
-    for (const connDef of def.connectors) {
-      if (connDef.type === 'GEAR' && connDef.gearParams) {
-        const sc = solvedPart.connectors[connDef.id];
-        if (!sc) continue;
-        gearNodes.push({
-          instanceId: part.instanceId,
-          partTypeId: part.partTypeId,
-          teeth: connDef.gearParams.teeth,
-          pitchRadius: connDef.gearParams.pitchRadius,
-          isBevelLike,
-          isWorm,
-          lengthStuds: def.lengthStuds,
-          position: new THREE.Vector3(...sc.worldPosition),
-          axis: new THREE.Vector3(...sc.worldAxis).normalize(),
-          worldMatrix: sc.worldMatrix.clone(),
-        });
-      }
-    }
-  }
-  return gearNodes;
-}
-
-interface GearMeshRelation {
-  kind: 'parallel' | 'bevel90' | 'worm';
-  ratio: number;
-}
-
-function computeAxisIntersection(
-  posA: THREE.Vector3,
-  axA: THREE.Vector3,
-  posB: THREE.Vector3,
-  axB: THREE.Vector3,
-): { intersection: THREE.Vector3; closestA: THREE.Vector3; closestB: THREE.Vector3; axisDist: number } | null {
-  const dot = axA.dot(axB);
-  const cross = new THREE.Vector3().crossVectors(axA, axB);
-  const crossLen = cross.length();
-  if (crossLen < 1e-4) return null;
-  const diff = posB.clone().sub(posA);
-  const axisDist = Math.abs(diff.dot(cross)) / crossLen;
-  const denom = 1 - dot * dot;
-  if (denom < 1e-4) return null;
-  const dDotA = diff.dot(axA);
-  const dDotB = diff.dot(axB);
-  const s = (dDotA - dot * dDotB) / denom;
-  const t = (dot * dDotA - dDotB) / denom;
-  const cA = posA.clone().addScaledVector(axA, s);
-  const cB = posB.clone().addScaledVector(axB, t);
-  return {
-    intersection: cA.clone().add(cB).multiplyScalar(0.5),
-    closestA: cA,
-    closestB: cB,
-    axisDist,
-  };
-}
-
-function findMeshingGearRelation(
-  cur: GearNode,
-  neighbor: GearNode,
-): GearMeshRelation | null {
-  const axisDot = cur.axis.dot(neighbor.axis);
-
-  // 1. Parallel coplanar spur / double-bevel gears
-  if (Math.abs(axisDot) >= GEAR_AXIS_PARALLEL_DOT) {
-    if (cur.isWorm || neighbor.isWorm) return null;
-    const diff = neighbor.position.clone().sub(cur.position);
-    const axialOffset = Math.abs(diff.dot(cur.axis));
-    if (axialOffset > GEAR_AXIAL_TOLERANCE_MM) return null;
-    const perp = diff.addScaledVector(cur.axis, -diff.dot(cur.axis));
-    const centerDist = perp.length();
-    const expectedDist = cur.pitchRadius + neighbor.pitchRadius;
-    if (Math.abs(centerDist - expectedDist) > GEAR_RADIAL_TOLERANCE_MM) return null;
-    const axisSign = axisDot >= 0 ? 1 : -1;
-    return {
-      kind: 'parallel',
-      ratio: -(cur.teeth / neighbor.teeth) * axisSign,
-    };
-  }
-
-  // 2. 90-degree orthogonal bevel / double-bevel / crown / knob-wheel or worm -> spur
-  if (Math.abs(axisDot) <= 0.08) {
-    const res = computeAxisIntersection(
-      cur.position,
-      cur.axis,
-      neighbor.position,
-      neighbor.axis,
-    );
-    if (!res) return null;
-    const { intersection, closestA, closestB, axisDist } = res;
-
-    if (cur.isBevelLike && neighbor.isBevelLike) {
-      if (axisDist > 1.5) return null;
-      const distCur = cur.position.distanceTo(intersection);
-      const distNei = neighbor.position.distanceTo(intersection);
-      if (
-        Math.abs(distCur - neighbor.pitchRadius) > 2.2 ||
-        Math.abs(distNei - cur.pitchRadius) > 2.2
-      ) {
-        return null;
-      }
-      const rVecCur = neighbor.position.clone().sub(intersection);
-      const rVecNei = cur.position.clone().sub(intersection);
-      const tCur = new THREE.Vector3().crossVectors(cur.axis, rVecCur);
-      const tNei = new THREE.Vector3().crossVectors(neighbor.axis, rVecNei);
-      if (tCur.lengthSq() < 1e-6 || tNei.lengthSq() < 1e-6) return null;
-      const sign = tCur.dot(tNei) >= 0 ? 1 : -1;
-      return {
-        kind: 'bevel90',
-        ratio: sign * (cur.teeth / neighbor.teeth),
-      };
-    }
-
-    // Non-backdrivable worm gear driving a spur gear (axes are perpendicular skew lines spaced by r_worm + r_spur)
-    if (cur.isWorm && !neighbor.isWorm) {
-      const axialOnSpur = Math.abs(closestB.clone().sub(neighbor.position).dot(neighbor.axis));
-      const axialOnWorm = Math.abs(closestA.clone().sub(cur.position).dot(cur.axis));
-      const wormHalfLen = (cur.lengthStuds * 8.0) / 2 + 1.5;
-      if (axialOnSpur > 5.0 || axialOnWorm > wormHalfLen) return null;
-      const expectedDist = cur.pitchRadius + neighbor.pitchRadius;
-      if (Math.abs(axisDist - expectedDist) > 1.5) return null;
-
-      const tSpur = new THREE.Vector3().crossVectors(
-        neighbor.axis,
-        closestA.clone().sub(closestB),
-      );
-      if (tSpur.lengthSq() < 1e-6) return null;
-      const sign = tSpur.dot(cur.axis) >= 0 ? 1 : -1;
-      return {
-        kind: 'worm',
-        ratio: sign * (1 / neighbor.teeth),
-      };
-    }
-  }
-
-  return null;
-}
-
 function propagateGearTrainDeltas(
   workingParts: Record<string, PlacedPart>,
   baseAngles: Record<string, number>,
@@ -1439,7 +1278,7 @@ function propagateGearTrainDeltas(
 
   let propagatedAny = false;
   const gearDeltas: Record<string, number> = {};
-  const queue: GearNode[] = [];
+  const queue: GearNodeInfo[] = [];
 
   for (const node of gearNodes) {
     const eff = getEffectiveGearDelta(
@@ -1482,7 +1321,7 @@ function propagateGearTrainDeltas(
       if (neighbor.instanceId === cur.instanceId) continue;
       if (gearDeltas[neighbor.instanceId] !== undefined) continue;
 
-      const rel = findMeshingGearRelation(cur, neighbor);
+      const rel = evaluateGearPairMesh(cur, neighbor);
       if (!rel) continue;
 
       const neighborDelta = curDelta * rel.ratio;
@@ -1665,12 +1504,12 @@ export function alignMeshingGearPhases(
       const gTarget = gearNodes.find((g) => g.instanceId === tId);
       if (!gTarget) continue;
 
-      let refNode: GearNode | null = null;
+      let refNode: GearNodeInfo | null = null;
       let refRel: GearMeshRelation | null = null;
       for (const fId of fixedGearIds) {
         const gRef = gearNodes.find((g) => g.instanceId === fId);
         if (!gRef) continue;
-        const rel = findMeshingGearRelation(gRef, gTarget);
+        const rel = evaluateGearPairMesh(gRef, gTarget);
         if (rel && (rel.kind === 'parallel' || rel.kind === 'bevel90')) {
           refNode = gRef;
           refRel = rel;
@@ -1683,60 +1522,12 @@ export function alignMeshingGearPhases(
       fixedGearIds.add(tId);
       progressed = true;
 
-      const eA = refNode.worldMatrix.elements;
-      const xA = new THREE.Vector3(eA[0], eA[1], eA[2]).normalize();
-      const yA = new THREE.Vector3(eA[4], eA[5], eA[6]).normalize();
-      const eB = gTarget.worldMatrix.elements;
-      const xB = new THREE.Vector3(eB[0], eB[1], eB[2]).normalize();
-      const yB = new THREE.Vector3(eB[4], eB[5], eB[6]).normalize();
+      const deltaGear =
+        refRel.kind === 'parallel' || refRel.kind === 'bevel90'
+          ? computeGearPhaseDeltaRad(refNode, gTarget, refRel.kind)
+          : null;
 
-      let deltaGear: number | null = null;
-      if (refRel.kind === 'parallel') {
-        const u = gTarget.position.clone().sub(refNode.position);
-        u.addScaledVector(refNode.axis, -u.dot(refNode.axis));
-        if (u.lengthSq() < 1e-6) continue;
-        u.normalize();
-
-        const thetaA = Math.atan2(u.dot(yA), u.dot(xA));
-        const negU = u.clone().negate();
-        const thetaB = Math.atan2(negU.dot(yB), negU.dot(xB));
-        const s = refNode.axis.dot(gTarget.axis) >= 0 ? 1 : -1;
-        const err = normalizeAngle(
-          refNode.teeth * thetaA + s * gTarget.teeth * thetaB - Math.PI,
-        );
-        if (Math.abs(err) > 1e-4) {
-          deltaGear = (s * err) / gTarget.teeth;
-        }
-      } else if (refRel.kind === 'bevel90') {
-        const res = computeAxisIntersection(
-          refNode.position,
-          refNode.axis,
-          gTarget.position,
-          gTarget.axis,
-        );
-        if (!res) continue;
-        const uA = gTarget.position.clone().sub(refNode.position);
-        uA.addScaledVector(refNode.axis, -uA.dot(refNode.axis));
-        const uB = refNode.position.clone().sub(gTarget.position);
-        uB.addScaledVector(gTarget.axis, -uB.dot(gTarget.axis));
-        if (uA.lengthSq() < 1e-6 || uB.lengthSq() < 1e-6) continue;
-        uA.normalize();
-        uB.normalize();
-
-        const tA = new THREE.Vector3().crossVectors(refNode.axis, uA);
-        const tB = new THREE.Vector3().crossVectors(gTarget.axis, uB);
-        const s90 = tA.dot(tB) >= 0 ? 1 : -1;
-        const thetaA = Math.atan2(uA.dot(yA), uA.dot(xA));
-        const thetaB = Math.atan2(uB.dot(yB), uB.dot(xB));
-        const err = normalizeAngle(
-          refNode.teeth * thetaA - s90 * gTarget.teeth * thetaB - Math.PI,
-        );
-        if (Math.abs(err) > 1e-4) {
-          deltaGear = -(s90 * err) / gTarget.teeth;
-        }
-      }
-
-      if (deltaGear !== null) {
+      if (deltaGear !== null && Math.abs(deltaGear) > 1e-6) {
         const rot = findCoaxialRotatableAncestor(
           gTarget.instanceId,
           gTarget.position,
@@ -1751,6 +1542,70 @@ export function alignMeshingGearPhases(
           anyUpdated = true;
           baseSolved = evaluateForwardKinematics(workingParts, catalog).solvedScene;
           gearNodes = collectGearNodes(workingParts, catalog, baseSolved);
+        } else {
+          // Walk rigid ancestors to rotate a non-grounded root gear into tooth-to-valley phase
+          let curRootId: string | undefined = gTarget.instanceId;
+          let canRotateRoot = true;
+          const seen = new Set<string>();
+          while (curRootId && workingParts[curRootId] && !seen.has(curRootId)) {
+            seen.add(curRootId);
+            const curP: PlacedPart = workingParts[curRootId];
+            if (curP.grounded) {
+              canRotateRoot = false;
+              break;
+            }
+            if (!curP.parentConnection) break;
+            const cDef = catalog[curP.partTypeId];
+            const pPart = workingParts[curP.parentConnection.parentInstanceId];
+            const pDef = pPart ? catalog[pPart.partTypeId] : undefined;
+            const jt = getEffectiveJointType(
+              curP,
+              cDef,
+              pDef?.connectors.find((c) => c.id === curP.parentConnection!.parentConnectorId),
+              cDef?.connectors.find((c) => c.id === curP.parentConnection!.myConnectorId),
+            );
+            if (jt !== 'rigid') {
+              canRotateRoot = false;
+              break;
+            }
+            curRootId = curP.parentConnection.parentInstanceId;
+          }
+          const rootPart = curRootId ? workingParts[curRootId] : undefined;
+          if (canRotateRoot && rootPart && !rootPart.grounded && !rootPart.parentConnection) {
+            const solvedRoot = baseSolved[rootPart.instanceId];
+            const basePos = rootPart.rootTransform?.position ??
+              solvedRoot?.worldTransform.position ?? [0, 0, 0];
+            const baseQuat = rootPart.rootTransform?.quaternion ??
+              solvedRoot?.worldTransform.quaternion ?? [0, 0, 0, 1];
+            const rootMat = new THREE.Matrix4().compose(
+              new THREE.Vector3(...basePos),
+              new THREE.Quaternion(...baseQuat).normalize(),
+              new THREE.Vector3(1, 1, 1),
+            );
+            const rotMat = new THREE.Matrix4()
+              .makeTranslation(gTarget.position.x, gTarget.position.y, gTarget.position.z)
+              .multiply(new THREE.Matrix4().makeRotationAxis(gTarget.axis, deltaGear))
+              .multiply(
+                new THREE.Matrix4().makeTranslation(
+                  -gTarget.position.x,
+                  -gTarget.position.y,
+                  -gTarget.position.z,
+                ),
+              );
+            const nextRootMat = new THREE.Matrix4().multiplyMatrices(rotMat, rootMat);
+            const nextPos = new THREE.Vector3();
+            const nextQuat = new THREE.Quaternion();
+            const nextScale = new THREE.Vector3();
+            nextRootMat.decompose(nextPos, nextQuat, nextScale);
+            nextQuat.normalize();
+            rootPart.rootTransform = {
+              position: [nextPos.x, nextPos.y, nextPos.z],
+              quaternion: [nextQuat.x, nextQuat.y, nextQuat.z, nextQuat.w],
+            };
+            anyUpdated = true;
+            baseSolved = evaluateForwardKinematics(workingParts, catalog).solvedScene;
+            gearNodes = collectGearNodes(workingParts, catalog, baseSolved);
+          }
         }
       }
     }
@@ -2117,7 +1972,7 @@ export function computeAssembly(
             const sA = nodeShafts.get(gA.instanceId);
             const sB = nodeShafts.get(gB.instanceId);
             if (!sA || !sB || sA === sB) continue;
-            if (findMeshingGearRelation(gA, gB) || findMeshingGearRelation(gB, gA)) {
+            if (evaluateGearPairMesh(gA, gB) || evaluateGearPairMesh(gB, gA)) {
               adj.get(sA)!.add(sB);
               adj.get(sB)!.add(sA);
             }
@@ -2395,7 +2250,6 @@ function rerootSubtreeAtLocal(
     let nextJointType = oldPc.jointType;
     if (
       nextJointType === 'rigid' &&
-      parentDef?.category !== 'pin' &&
       ((newParentConn?.type === 'PIN' && newChildConn?.type === 'PIN_HOLE') ||
         (newParentConn?.type === 'PIN_HOLE' && newChildConn?.type === 'PIN'))
     ) {
