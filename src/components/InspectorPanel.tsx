@@ -141,7 +141,7 @@ export function InspectorPanel() {
 
   if (toolMode === 'joint') {
     return (
-      <aside className="w-72 border-l border-slate-800/90 bg-slate-900/90 flex flex-col overflow-hidden shrink-0">
+      <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
         <JointDialog />
       </aside>
     );
@@ -162,13 +162,13 @@ export function InspectorPanel() {
     const batchColors = Array.from(unionColorsMap.values());
 
     return (
-      <aside className="w-72 border-l border-slate-800/90 bg-slate-900/90 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
-        <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
+      <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
+        <div className="flex items-start justify-between gap-2 pb-2 border-b border-neutral-200">
           <div>
-            <h2 className="text-sm font-semibold text-sky-300">
+            <h2 className="text-sm font-bold text-neutral-950">
               複数選択 ({selectedList.length} 個)
             </h2>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-neutral-500">
               一括ドラッグ移動・カラー変更・削除が可能です
             </p>
           </div>
@@ -176,14 +176,14 @@ export function InspectorPanel() {
             type="button"
             onClick={deleteSelectedParts}
             title="選択パーツをまとめて削除 (Delete)"
-            className="p-1.5 rounded text-rose-400 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer"
+            className="p-1.5 rounded text-red-600 hover:bg-red-50 cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
           </button>
         </div>
 
         <div>
-          <div className="text-xs font-medium text-slate-300 mb-1.5">
+          <div className="text-xs font-semibold text-neutral-800 mb-1.5">
             一括カラー変更（各パーツの実在色のみ反映）
           </div>
           <div className="grid grid-cols-8 gap-1">
@@ -193,7 +193,7 @@ export function InspectorPanel() {
                 type="button"
                 title={`${c.code} - ${c.name}`}
                 onClick={() => updateSelectedPartsColor(c.hex)}
-                className="h-5 rounded border border-slate-700 hover:scale-105 transition-transform cursor-pointer"
+                className="h-5 rounded border border-neutral-300 hover:scale-105 transition-transform cursor-pointer"
                 style={{ backgroundColor: c.hex }}
               />
             ))}
@@ -201,12 +201,12 @@ export function InspectorPanel() {
         </div>
 
         <div className="flex-1 min-h-0 flex flex-col gap-1">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-neutral-600">
             <span>選択中パーツ</span>
             <button
               type="button"
               onClick={() => setSelectedParts([])}
-              className="text-[11px] text-slate-400 hover:text-slate-200 underline cursor-pointer"
+              className="text-[11px] text-red-600 hover:text-red-700 underline cursor-pointer"
             >
               選択解除
             </button>
@@ -219,14 +219,14 @@ export function InspectorPanel() {
                   key={sp.instanceId}
                   type="button"
                   onClick={() => selectPart(sp.instanceId)}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded bg-slate-950/70 hover:bg-slate-800 border border-slate-800 text-left text-xs text-slate-200 cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded bg-neutral-50 hover:bg-red-50 border border-neutral-200 hover:border-red-300 text-left text-xs text-neutral-900 cursor-pointer"
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-xs border border-black/40 shrink-0"
+                    className="w-2.5 h-2.5 rounded-xs border border-black/30 shrink-0"
                     style={{ backgroundColor: sp.color }}
                   />
                   <span className="truncate flex-1">{spDef?.name ?? sp.partTypeId}</span>
-                  <span className="text-[10px] font-mono text-slate-500">
+                  <span className="text-[10px] font-mono text-neutral-500">
                     {sp.instanceId}
                   </span>
                 </button>
@@ -238,7 +238,7 @@ export function InspectorPanel() {
         <button
           type="button"
           onClick={deleteSelectedParts}
-          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 cursor-pointer"
+          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
           <span>{selectedList.length} 個をまとめて削除</span>
@@ -355,19 +355,19 @@ export function InspectorPanel() {
   };
 
   return (
-    <aside className="w-72 border-l border-slate-800/90 bg-slate-900/90 flex flex-col overflow-hidden shrink-0">
+    <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
       {/* Header + Distinct Part Action Toolbar */}
-      <div className="px-2.5 pt-2.5 pb-2 border-b border-slate-800/90 space-y-2 shrink-0 bg-slate-950/50">
+      <div className="px-2.5 pt-2.5 pb-2 border-b border-neutral-200 space-y-2 shrink-0 bg-neutral-50">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-slate-100 leading-snug break-words">
+            <h2 className="text-sm font-bold text-neutral-950 leading-snug break-words">
               {def.name}
             </h2>
-            <p className="text-[11px] font-mono text-slate-500">{selected.instanceId}</p>
+            <p className="text-[11px] font-mono text-neutral-500">{selected.instanceId}</p>
           </div>
           {selected.grounded && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-medium shrink-0">
-              <Anchor className="w-2.5 h-2.5" />
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-900 text-white border border-neutral-900 text-[10px] font-medium shrink-0">
+              <Anchor className="w-2.5 h-2.5 text-red-400" />
               固定
             </span>
           )}
@@ -375,16 +375,16 @@ export function InspectorPanel() {
 
         {/* One-shot Action Toolbar (visually separated from tabs below) */}
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-medium text-slate-500 shrink-0 mr-0.5">操作</span>
+          <span className="text-[10px] font-semibold text-neutral-500 shrink-0 mr-0.5">操作</span>
           <button
             type="button"
             onClick={() => startMovingPart(selected.instanceId)}
             title="パーツを移動・付け替え (M)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-white hover:bg-neutral-100 text-neutral-900 border border-neutral-300 cursor-pointer"
           >
-            <Move className="w-3 h-3 text-cyan-400" />
+            <Move className="w-3 h-3 text-red-600" />
             <span>移動</span>
-            <kbd className="text-[9px] font-mono px-1 rounded bg-slate-900/80 text-slate-400">
+            <kbd className="text-[9px] font-mono px-1 rounded bg-neutral-900 text-white">
               M
             </kbd>
           </button>
@@ -392,11 +392,11 @@ export function InspectorPanel() {
             type="button"
             onClick={duplicateSelectedPart}
             title="選択パーツを複製 (D)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-white hover:bg-neutral-100 text-neutral-900 border border-neutral-300 cursor-pointer"
           >
-            <Copy className="w-3 h-3 text-sky-400" />
+            <Copy className="w-3 h-3 text-neutral-800" />
             <span>複製</span>
-            <kbd className="text-[9px] font-mono px-1 rounded bg-slate-900/80 text-slate-400">
+            <kbd className="text-[9px] font-mono px-1 rounded bg-neutral-900 text-white">
               D
             </kbd>
           </button>
@@ -405,7 +405,7 @@ export function InspectorPanel() {
             type="button"
             onClick={() => deletePart(selected.instanceId)}
             title="パーツ（および子パーツ）を削除 (Delete)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
             <span>削除</span>
@@ -417,7 +417,7 @@ export function InspectorPanel() {
       <div
         role="tablist"
         aria-label="インスペクタ表示切替"
-        className="grid grid-cols-3 border-b border-slate-800 bg-slate-950/60 shrink-0"
+        className="grid grid-cols-3 border-b border-neutral-200 bg-white shrink-0"
       >
         <button
           type="button"
@@ -426,8 +426,8 @@ export function InspectorPanel() {
           onClick={() => setActiveTab('basic')}
           className={`flex items-center justify-center gap-1.5 py-2.5 text-xs border-b-2 transition-colors cursor-pointer ${
             activeTab === 'basic'
-              ? 'border-sky-400 text-sky-300 bg-slate-900/90 font-semibold'
-              : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/40'
+              ? 'border-red-600 text-red-600 bg-red-50/40 font-semibold'
+              : 'border-transparent text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50'
           }`}
         >
           <Sliders className="w-3.5 h-3.5 shrink-0" />
@@ -441,8 +441,8 @@ export function InspectorPanel() {
           onClick={() => setActiveTab('joints')}
           className={`flex items-center justify-center gap-1 py-2.5 text-xs border-b-2 transition-colors cursor-pointer ${
             activeTab === 'joints'
-              ? 'border-sky-400 text-sky-300 bg-slate-900/90 font-semibold'
-              : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/40'
+              ? 'border-red-600 text-red-600 bg-red-50/40 font-semibold'
+              : 'border-transparent text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50'
           }`}
         >
           <GitCommitHorizontal className="w-3.5 h-3.5 shrink-0" />
@@ -450,8 +450,8 @@ export function InspectorPanel() {
           <span
             className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
               unifiedJoints.length > 0
-                ? 'bg-sky-500/20 text-sky-200'
-                : 'bg-slate-800 text-slate-500'
+                ? 'bg-neutral-900 text-white'
+                : 'bg-neutral-200 text-neutral-600'
             }`}
           >
             {unifiedJoints.length}
@@ -465,15 +465,15 @@ export function InspectorPanel() {
           onClick={() => setActiveTab('drive')}
           className={`flex items-center justify-center gap-1.5 py-2.5 text-xs border-b-2 transition-colors cursor-pointer ${
             activeTab === 'drive'
-              ? 'border-sky-400 text-sky-300 bg-slate-900/90 font-semibold'
-              : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/40'
+              ? 'border-red-600 text-red-600 bg-red-50/40 font-semibold'
+              : 'border-transparent text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50'
           }`}
         >
           <RotateCw className="w-3.5 h-3.5 shrink-0" />
           <span>駆動</span>
           {driver.enabled && canDrive && (
             <span
-              className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+              className="w-1.5 h-1.5 rounded-full bg-red-600 shrink-0"
               title="駆動ON"
             />
           )}
@@ -481,7 +481,7 @@ export function InspectorPanel() {
       </div>
 
       {/* Tab Content Area */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+      <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
         {activeTab === 'basic' && (
           <>
             {/* Grounded (Spatial Anchor) Toggle */}
@@ -490,17 +490,17 @@ export function InspectorPanel() {
               onClick={() => togglePartGrounded(selected.instanceId)}
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
                 selected.grounded
-                  ? 'bg-amber-500/20 text-amber-200 border-amber-500/50 hover:bg-amber-500/30'
-                  : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800'
+                  ? 'bg-neutral-900 text-white border-neutral-900 hover:bg-neutral-800'
+                  : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:bg-neutral-100'
               }`}
             >
               <span className="flex items-center gap-1.5">
-                <Anchor className="w-3.5 h-3.5 text-amber-400" />
+                <Anchor className={`w-3.5 h-3.5 ${selected.grounded ? 'text-red-400' : 'text-neutral-500'}`} />
                 <span>空間固定 (Grounded)</span>
               </span>
               <span
                 className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
-                  selected.grounded ? 'bg-amber-500/30 text-amber-100' : 'bg-slate-800 text-slate-400'
+                  selected.grounded ? 'bg-red-600 text-white' : 'bg-neutral-200 text-neutral-700'
                 }`}
               >
                 {selected.grounded ? 'FIXED' : 'FREE'}
@@ -509,9 +509,9 @@ export function InspectorPanel() {
 
             {/* Authentic Color Swatches */}
             <div>
-              <div className="flex items-center justify-between text-xs font-medium text-slate-300 mb-1.5">
-                <span>パーツカラー (実在色: {availableColors.length}色)</span>
-                <span className="font-mono text-[11px] text-slate-400 truncate max-w-[140px]">
+              <div className="flex items-center justify-between text-xs font-semibold text-neutral-800 mb-1.5">
+                <span>パーツカラー ({availableColors.length}色)</span>
+                <span className="font-mono text-[11px] text-neutral-500 truncate max-w-[140px]">
                   {colorInfo ? `${colorInfo.code} (${colorInfo.name})` : selected.color}
                 </span>
               </div>
@@ -524,8 +524,8 @@ export function InspectorPanel() {
                     onClick={() => updatePartColor(selected.instanceId, c.hex)}
                     className={`h-5 rounded border transition-transform cursor-pointer ${
                       selected.color.toUpperCase() === c.hex.toUpperCase()
-                        ? 'border-sky-400 scale-110 ring-2 ring-sky-400/40'
-                        : 'border-slate-700 hover:scale-105'
+                        ? 'border-red-600 scale-110 ring-2 ring-red-600/35'
+                        : 'border-neutral-300 hover:scale-105'
                     }`}
                     style={{ backgroundColor: c.hex }}
                   />
@@ -535,16 +535,16 @@ export function InspectorPanel() {
 
             {/* Root Part 3D Transform */}
             {!pc && (
-              <div className="space-y-3 p-3 rounded-lg bg-slate-950/60 border border-slate-800">
+              <div className="space-y-2.5 p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200">3D位置・回転 (ルート)</span>
+                  <span className="text-xs font-semibold text-neutral-900">3D位置・回転 (ルート)</span>
                   <button
                     type="button"
                     onClick={toggleTransformGizmo}
                     className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer ${
                       showTransformGizmo
-                        ? 'bg-sky-500/25 text-sky-200 border-sky-500/50'
-                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                        ? 'bg-red-600 text-white border-red-600'
+                        : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100'
                     }`}
                   >
                     3Dギズモ: {showTransformGizmo ? 'ON' : 'OFF'}
@@ -561,11 +561,11 @@ export function InspectorPanel() {
                   };
                   return (
                     <div key={axisLabel} className="flex items-center gap-1.5 text-xs">
-                      <span className="w-4 font-mono text-slate-400">{axisLabel}</span>
+                      <span className="w-4 font-mono font-semibold text-neutral-600">{axisLabel}</span>
                       <button
                         type="button"
                         onClick={() => updateAxis(val - STUD_PITCH, true)}
-                        className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                        className="px-1.5 py-0.5 text-[10px] rounded bg-white hover:bg-neutral-100 text-neutral-800 border border-neutral-300 cursor-pointer"
                       >
                         -8
                       </button>
@@ -578,12 +578,12 @@ export function InspectorPanel() {
                           const num = Number.parseFloat(e.target.value);
                           if (!Number.isNaN(num)) updateAxis(num, false);
                         }}
-                        className="flex-1 min-w-0 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                        className="flex-1 min-w-0 px-1.5 py-0.5 text-right text-xs font-mono bg-white border border-neutral-300 rounded text-neutral-900"
                       />
                       <button
                         type="button"
                         onClick={() => updateAxis(val + STUD_PITCH, true)}
-                        className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                        className="px-1.5 py-0.5 text-[10px] rounded bg-white hover:bg-neutral-100 text-neutral-800 border border-neutral-300 cursor-pointer"
                       >
                         +8
                       </button>
@@ -592,14 +592,14 @@ export function InspectorPanel() {
                 })}
 
                 <div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                  <div className="flex items-center justify-between text-[11px] text-neutral-600 mb-1">
                     <span>90° 姿勢回転</span>
                     <button
                       type="button"
                       onClick={() =>
                         updateRootTransform(selected.instanceId, { quaternion: [0, 0, 0, 1] }, true)
                       }
-                      className="text-[10px] text-sky-400 hover:underline cursor-pointer"
+                      className="text-[10px] text-red-600 hover:underline cursor-pointer"
                     >
                       リセット
                     </button>
@@ -623,7 +623,7 @@ export function InspectorPanel() {
                             true,
                           );
                         }}
-                        className="py-1 text-[10px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+                        className="py-1 text-[10px] font-mono rounded bg-white hover:bg-neutral-900 hover:text-white text-neutral-800 border border-neutral-300 cursor-pointer transition-colors"
                       >
                         R{ax} +90°
                       </button>
@@ -654,8 +654,8 @@ export function InspectorPanel() {
                 }).slice(0, 6);
                 if (candidates.length === 0) return null;
                 return (
-                  <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
-                    <div className="text-[11px] font-semibold text-sky-300">
+                  <div className="p-2 rounded-lg bg-neutral-50 border border-neutral-200 space-y-1.5 text-xs">
+                    <div className="text-[11px] font-semibold text-red-600">
                       {isWheel ? '対応ゴムタイヤを装着' : '対応ホイールを装着'}
                     </div>
                     <div className="space-y-1">
@@ -666,10 +666,10 @@ export function InspectorPanel() {
                           onClick={() =>
                             attachMatchingPartToWheelOrTire(selected.instanceId, cand.id)
                           }
-                          className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-200 border border-slate-800 cursor-pointer text-left"
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-white hover:bg-red-50 text-[11px] text-neutral-800 border border-neutral-200 hover:border-red-300 cursor-pointer text-left"
                         >
                           <span className="truncate">{cand.name}</span>
-                          <Plus className="w-3 h-3 text-sky-400 shrink-0" />
+                          <Plus className="w-3 h-3 text-red-600 shrink-0" />
                         </button>
                       ))}
                     </div>
@@ -688,11 +688,11 @@ export function InspectorPanel() {
                   computedAssembly.solvedScene,
                 );
                 return (
-                  <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
+                  <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-emerald-300">ギア噛み合い情報</span>
+                      <span className="font-semibold text-neutral-900">ギア噛み合い情報</span>
                       {myGearSpec && (
-                        <span className="font-mono text-[10px] text-slate-400">
+                        <span className="font-mono text-[10px] text-neutral-500">
                           {myGearSpec.teeth}T / r={myGearSpec.pitchRadius.toFixed(1)}mm
                         </span>
                       )}
@@ -702,24 +702,24 @@ export function InspectorPanel() {
                         {meshedPartners.map((mp) => (
                           <div
                             key={mp.partnerId}
-                            className="px-2 py-1.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[11px] space-y-0.5"
+                            className="px-2 py-1.5 rounded bg-red-50 border border-red-200 text-[11px] space-y-0.5"
                           >
                             <div className="flex items-center justify-between gap-1">
-                              <span className="text-emerald-200 truncate font-medium">
+                              <span className="text-red-900 truncate font-medium">
                                 {mp.myTeeth}T ↔ {mp.partnerName}
                               </span>
-                              <span className="font-mono text-[10px] text-emerald-300 shrink-0">
+                              <span className="font-mono text-[10px] text-red-700 font-semibold shrink-0">
                                 比 {Math.abs(mp.ratio).toFixed(2)}x
                               </span>
                             </div>
-                            <div className="text-[10px] font-mono text-slate-300">
+                            <div className="text-[10px] font-mono text-neutral-600">
                               中心距離: {mp.actualCenterDist.toFixed(1)}mm (理想 {mp.idealCenterDist.toFixed(1)}mm)
                             </div>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                      <p className="text-[11px] text-neutral-500 leading-relaxed">
                         他ギアと中心距離 r₁ + r₂ で配置・ドラッグすると自動で歯がかみ合います。
                       </p>
                     )}
@@ -762,13 +762,13 @@ export function InspectorPanel() {
                 : preferredDefault;
 
               return (
-                <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
-                  <div className="text-[11px] font-semibold text-slate-300">パーツ入替</div>
+                <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-1.5 text-xs">
+                  <div className="text-[11px] font-semibold text-neutral-800">パーツ入替</div>
                   <div className="flex items-center gap-1.5">
                     <select
                       value={effectiveSwapId}
                       onChange={(e) => setSwapTargetId(e.target.value)}
-                      className="flex-1 min-w-0 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100"
+                      className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-neutral-300 text-xs text-neutral-900"
                     >
                       {swapOptions.map((opt) => (
                         <option key={opt.id} value={opt.id}>
@@ -779,7 +779,7 @@ export function InspectorPanel() {
                     <button
                       type="button"
                       onClick={() => replacePartType(selected.instanceId, effectiveSwapId)}
-                      className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-xs font-medium shrink-0 cursor-pointer"
+                      className="px-2.5 py-1 rounded bg-neutral-900 hover:bg-red-600 text-white text-xs font-medium shrink-0 cursor-pointer transition-colors"
                     >
                       入替
                     </button>
@@ -789,28 +789,28 @@ export function InspectorPanel() {
             })()}
 
             {/* Quick Summary Links to Joints & Drive Tabs */}
-            <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-2 text-xs">
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400">ジョイント</span>
+                <span className="text-neutral-600">ジョイント</span>
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-200 font-medium">
+                  <span className="text-neutral-900 font-semibold">
                     {unifiedJoints.length} 件接続中
                   </span>
                   <button
                     type="button"
                     onClick={() => setActiveTab('joints')}
-                    className="text-[11px] text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                    className="text-[11px] text-red-600 hover:text-red-700 font-medium underline cursor-pointer"
                   >
                     編集 →
                   </button>
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
-                <span className="text-slate-400">回転駆動</span>
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-neutral-200">
+                <span className="text-neutral-600">回転駆動</span>
                 <div className="flex items-center gap-2">
                   <span
-                    className={`font-medium ${
-                      driver.enabled && canDrive ? 'text-emerald-300' : 'text-slate-400'
+                    className={`font-semibold ${
+                      driver.enabled && canDrive ? 'text-red-600' : 'text-neutral-500'
                     }`}
                   >
                     {driver.enabled && canDrive
@@ -822,7 +822,7 @@ export function InspectorPanel() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('drive')}
-                    className="text-[11px] text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                    className="text-[11px] text-red-600 hover:text-red-700 font-medium underline cursor-pointer"
                   >
                     設定 →
                   </button>
@@ -837,19 +837,19 @@ export function InspectorPanel() {
             <button
               type="button"
               onClick={() => openJointToolForPart(selected.instanceId)}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 border border-violet-500/40 cursor-pointer transition-colors"
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-neutral-900 hover:bg-red-600 text-white cursor-pointer transition-colors"
             >
               <span className="flex items-center gap-1.5">
-                <Plus className="w-3.5 h-3.5 text-violet-300" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>ジョイントを追加</span>
               </span>
-              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-violet-950/70 text-violet-300 border border-violet-500/30">
+              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/15 text-white">
                 J
               </kbd>
             </button>
 
             {unifiedJoints.length === 0 ? (
-              <div className="border border-dashed border-slate-800 rounded-lg p-4 text-center text-xs text-slate-400 leading-relaxed">
+              <div className="border border-dashed border-neutral-300 rounded-lg p-4 text-center text-xs text-neutral-500 leading-relaxed">
                 接続されているジョイントはありません。
                 <br />
                 上の「+ ジョイントを追加」から他のパーツと接続できます。
@@ -921,10 +921,10 @@ export function InspectorPanel() {
                   return (
                     <div
                       key={item.key}
-                      className="rounded-lg bg-slate-950/65 border border-slate-800 overflow-hidden"
+                      className="rounded-lg bg-neutral-50 border border-neutral-200 overflow-hidden"
                     >
                       {/* Unified Joint Card Header (no nested <button> inside <button>) */}
-                      <div className="flex items-start justify-between gap-1.5 px-2.5 py-2 hover:bg-slate-900/60 transition-colors">
+                      <div className="flex items-start justify-between gap-1.5 px-2.5 py-2 hover:bg-neutral-100/80 transition-colors">
                         <button
                           type="button"
                           onClick={() =>
@@ -933,22 +933,22 @@ export function InspectorPanel() {
                           className="flex-1 min-w-0 flex items-start gap-1.5 text-left cursor-pointer"
                         >
                           {isExpanded ? (
-                            <ChevronDown className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
+                            <ChevronDown className="w-3.5 h-3.5 text-neutral-500 mt-0.5 shrink-0" />
                           ) : (
-                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
+                            <ChevronRight className="w-3.5 h-3.5 text-neutral-500 mt-0.5 shrink-0" />
                           )}
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-slate-100 truncate">
+                            <div className="text-xs font-semibold text-neutral-900 truncate">
                               {partnerDef?.name ?? item.partnerId}
                             </div>
-                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                            <div className="text-[10px] text-neutral-500 truncate mt-0.5">
                               {myConnLabel} ⇄ {partnerConnLabel}
                             </div>
                           </div>
                         </button>
 
                         <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 text-[10px] font-medium">
+                          <span className="px-1.5 py-0.5 rounded bg-neutral-900 text-white text-[10px] font-medium">
                             {item.kind === 'tree'
                               ? JOINT_SHORT_LABEL[itemJointType]
                               : '閉ループ'}
@@ -960,7 +960,7 @@ export function InspectorPanel() {
                               selectPart(item.partnerId);
                             }}
                             title="相手パーツを選択"
-                            className="p-1 rounded text-slate-400 hover:text-sky-300 hover:bg-slate-800 cursor-pointer"
+                            className="p-1 rounded text-neutral-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                           >
                             <ArrowUpRight className="w-3.5 h-3.5" />
                           </button>
@@ -975,7 +975,7 @@ export function InspectorPanel() {
                               }
                             }}
                             title="このジョイントを解除"
-                            className="p-1 rounded text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+                            className="p-1 rounded text-neutral-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                           >
                             <Unlink className="w-3.5 h-3.5" />
                           </button>
@@ -984,9 +984,9 @@ export function InspectorPanel() {
 
                       {/* Expanded Joint Controls */}
                       {isExpanded && item.kind === 'tree' && (
-                        <div className="px-3 pb-3 pt-2.5 border-t border-slate-800/80 space-y-3">
+                        <div className="px-3 pb-3 pt-2.5 border-t border-neutral-200 bg-white space-y-3">
                           <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">
+                            <label className="block text-[11px] text-neutral-600 font-medium mb-1">
                               ジョイント種別
                             </label>
                             <select
@@ -998,7 +998,7 @@ export function InspectorPanel() {
                                   true,
                                 )
                               }
-                              className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-700 rounded text-slate-200"
+                              className="w-full px-2 py-1 text-xs bg-white border border-neutral-300 rounded text-neutral-900"
                             >
                               {JOINT_OPTIONS.map((opt) => {
                                 const disabledOpt =
@@ -1012,7 +1012,7 @@ export function InspectorPanel() {
                               })}
                             </select>
                             {itemCrossLocked && (
-                              <p className="mt-1 text-[10px] text-amber-300/90">
+                              <p className="mt-1 text-[10px] text-red-600 font-medium">
                                 十字軸×十字穴は回転固定（剛性/スライダ）
                               </p>
                             )}
@@ -1025,9 +1025,9 @@ export function InspectorPanel() {
                                 <AngleDial
                                   angleDeg={itemAngleDeg}
                                   size={26}
-                                  accentColor={itemCanRotate ? '#38bdf8' : '#475569'}
+                                  accentColor={itemCanRotate ? '#dc2626' : '#a3a3a3'}
                                 />
-                                <span className="text-slate-300 font-medium">回転角</span>
+                                <span className="text-neutral-800 font-medium">回転角</span>
                               </div>
                               <div className="flex items-center gap-1">
                                 <input
@@ -1044,9 +1044,9 @@ export function InspectorPanel() {
                                       });
                                     }
                                   }}
-                                  className="w-16 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                                  className="w-16 px-1.5 py-0.5 text-right text-xs font-mono bg-white border border-neutral-300 rounded text-neutral-900"
                                 />
-                                <span className="text-slate-400">°</span>
+                                <span className="text-neutral-500">°</span>
                               </div>
                             </div>
                             <input
@@ -1062,7 +1062,7 @@ export function InspectorPanel() {
                                   angleOffset: Number.parseFloat(e.target.value) * DEG_TO_RAD,
                                 })
                               }
-                              className="w-full accent-sky-500 cursor-pointer"
+                              className="w-full accent-red-600 cursor-pointer"
                             />
                             <div className="grid grid-cols-7 gap-1 mt-1.5">
                               {[-90, -45, -15, 0, 15, 45, 90].map((preset) => (
@@ -1078,7 +1078,7 @@ export function InspectorPanel() {
                                       true,
                                     );
                                   }}
-                                  className="py-0.5 text-[10px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                                  className="py-0.5 text-[10px] font-mono rounded bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 cursor-pointer"
                                 >
                                   {preset === 0 ? '0°' : `${preset > 0 ? '+' : ''}${preset}`}
                                 </button>
@@ -1092,7 +1092,7 @@ export function InspectorPanel() {
                             valueMm={item.pc.slideOffset}
                             minMm={-40}
                             maxMm={40}
-                            accentClass="accent-sky-500"
+                            accentClass="accent-red-600"
                             onCommitStart={() => pushHistorySnapshot()}
                             onChange={(mm) =>
                               updateParentConnection(item.ownerId, { slideOffset: mm })
@@ -1104,7 +1104,7 @@ export function InspectorPanel() {
 
                           {/* Selected Part's Connector ID for this joint */}
                           <div>
-                            <label className="block text-xs text-slate-400 mb-1">
+                            <label className="block text-xs text-neutral-600 font-medium mb-1">
                               このパーツの接続コネクタ
                             </label>
                             <select
@@ -1118,7 +1118,7 @@ export function InspectorPanel() {
                                   true,
                                 )
                               }
-                              className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-700 rounded text-slate-200"
+                              className="w-full px-2 py-1 text-xs bg-white border border-neutral-300 rounded text-neutral-900"
                             >
                               {compatibleSelectedConnectors.map((c) => (
                                 <option key={c.id} value={c.id}>
@@ -1129,9 +1129,9 @@ export function InspectorPanel() {
                           </div>
 
                           {/* Flipped Toggle */}
-                          <label className="flex items-center justify-between text-xs text-slate-300 pt-1 cursor-pointer">
+                          <label className="flex items-center justify-between text-xs text-neutral-800 pt-1 cursor-pointer">
                             <span className="flex items-center gap-1.5">
-                              <FlipHorizontal2 className="w-3.5 h-3.5 text-slate-400" />
+                              <FlipHorizontal2 className="w-3.5 h-3.5 text-neutral-500" />
                               向きを反転 (180°)
                             </span>
                             <input
@@ -1144,21 +1144,21 @@ export function InspectorPanel() {
                                   true,
                                 )
                               }
-                              className="accent-sky-500"
+                              className="accent-red-600"
                             />
                           </label>
                         </div>
                       )}
 
                       {isExpanded && item.kind === 'loop' && (
-                        <div className="px-3 pb-3 pt-2.5 border-t border-slate-800/80 space-y-2.5">
-                          <p className="text-[11px] text-slate-400 leading-relaxed">
+                        <div className="px-3 pb-3 pt-2.5 border-t border-neutral-200 bg-white space-y-2.5">
+                          <p className="text-[11px] text-neutral-600 leading-relaxed">
                             閉ループを形成する拘束ジョイントです。リンク機構に合わせて自動で追従します。
                           </p>
                           <button
                             type="button"
                             onClick={() => flipMateSolution(item.ownerId, item.constraintIndex)}
-                            className="w-full py-1.5 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+                            className="w-full py-1.5 rounded text-xs font-medium bg-neutral-100 hover:bg-neutral-200 text-neutral-900 border border-neutral-300 cursor-pointer"
                           >
                             合致解を反転 (解 #{(item.sc.solutionIndex ?? 0) === 0 ? 2 : 1} へ)
                           </button>
@@ -1193,16 +1193,16 @@ export function InspectorPanel() {
               <div
                 className={`space-y-2.5 p-2.5 rounded-lg border ${
                   driver.enabled && canDrive
-                    ? 'bg-emerald-500/12 border-emerald-500/40'
-                    : 'bg-slate-950/60 border-slate-800'
+                    ? 'bg-red-50/70 border-red-300'
+                    : 'bg-neutral-50 border-neutral-200'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-slate-200">
+                  <span className="flex items-center gap-1.5 min-w-0 text-xs font-bold text-neutral-900">
                     <AngleDial
                       angleDeg={driverAngleDeg}
                       size={22}
-                      accentColor={driver.enabled && canDrive ? '#10b981' : '#64748b'}
+                      accentColor={driver.enabled && canDrive ? '#dc2626' : '#737373'}
                     />
                     <span className="truncate">
                       {isSelectedMotor ? 'モーター駆動設定' : '軸回転ドライバ'}
@@ -1224,8 +1224,8 @@ export function InspectorPanel() {
                       }
                       className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
                         driver.enabled
-                          ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50'
-                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
+                          ? 'bg-red-600 text-white border-red-600'
+                          : 'bg-white text-neutral-600 border-neutral-300 hover:text-neutral-900'
                       }`}
                     >
                       {driver.enabled ? '駆動 ON' : '駆動 OFF'}
@@ -1234,8 +1234,8 @@ export function InspectorPanel() {
                 </div>
 
                 {isSelectedMotor && def.motorSpec?.label && (
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px]">
-                    <Cpu className="w-3 h-3" />
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-900 text-white text-[10px]">
+                    <Cpu className="w-3 h-3 text-red-400" />
                     <span>
                       {def.motorSpec.label} (推奨 {def.motorSpec.defaultRpm} RPM)
                     </span>
@@ -1244,13 +1244,13 @@ export function InspectorPanel() {
 
                 {isSelectedMotor && !canDrive && (
                   <div className="space-y-2 pt-0.5">
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                    <p className="text-[11px] text-neutral-600 leading-relaxed">
                       出力軸（十字穴）にアクスルを挿すとモーターから回転駆動できます。
                     </p>
                     <button
                       type="button"
                       onClick={() => attachAxleToMotorOutput(selected.instanceId)}
-                      className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                      className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5" />
                       <span>出力軸 (4Lアクスル) を自動接続して駆動ON</span>
@@ -1260,13 +1260,13 @@ export function InspectorPanel() {
 
                 {!isSelectedMotor && !canDrive && (
                   <div className="space-y-2 pt-0.5">
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                    <p className="text-[11px] text-neutral-600 leading-relaxed">
                       このパーツ（および同軸の連動パーツ）に回転可能なジョイントがありません。「ジョイント」タブで回転または円柱ジョイントを設定すると駆動できます。
                     </p>
                     <button
                       type="button"
                       onClick={() => setActiveTab('joints')}
-                      className="w-full py-1.5 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 cursor-pointer"
+                      className="w-full py-1.5 rounded text-xs font-medium bg-white hover:bg-neutral-100 text-neutral-900 border border-neutral-300 cursor-pointer"
                     >
                       ジョイントタブを開く
                     </button>
@@ -1276,8 +1276,8 @@ export function InspectorPanel() {
                 {canDrive &&
                   driveTargetPart &&
                   driveTargetPart.instanceId !== selected.instanceId && (
-                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-[11px]">
-                      <span className="text-emerald-200/90 truncate">
+                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white border border-red-200 text-[11px]">
+                      <span className="text-neutral-800 truncate">
                         連動軸:{' '}
                         {PARTS_CATALOG[driveTargetPart.partTypeId]?.name ??
                           driveTargetPart.instanceId}
@@ -1286,7 +1286,7 @@ export function InspectorPanel() {
                         type="button"
                         onClick={() => selectPart(driveTargetPart.instanceId)}
                         title="連動軸パーツを選択"
-                        className="text-emerald-300 hover:text-emerald-200 shrink-0 cursor-pointer"
+                        className="text-red-600 hover:text-red-700 shrink-0 cursor-pointer"
                       >
                         <ArrowUpRight className="w-3.5 h-3.5" />
                       </button>
@@ -1297,7 +1297,7 @@ export function InspectorPanel() {
                   <button
                     type="button"
                     onClick={() => enableDriverAndPlay(driverTargetInstanceId, def.motorSpec)}
-                    className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                    className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5" />
                     <span>駆動ONにして回転</span>
@@ -1312,8 +1312,8 @@ export function InspectorPanel() {
                         onClick={togglePlay}
                         className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
                           isPlaying
-                            ? 'bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 border-amber-500/50'
-                            : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
+                            ? 'bg-neutral-900 hover:bg-neutral-800 text-white border-neutral-900'
+                            : 'bg-red-600 hover:bg-red-700 text-white border-red-600'
                         }`}
                       >
                         {isPlaying ? (
@@ -1331,7 +1331,7 @@ export function InspectorPanel() {
                       <button
                         type="button"
                         onClick={resetMotion}
-                        className="flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+                        className="flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium bg-white hover:bg-neutral-100 text-neutral-800 border border-neutral-300 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>0°リセット</span>
@@ -1340,7 +1340,7 @@ export function InspectorPanel() {
 
                     <div className="space-y-2 pt-1">
                       <div>
-                        <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
+                        <div className="flex items-center justify-between text-[11px] text-neutral-700 mb-1">
                           <span>回転速度 (RPM)</span>
                           <div className="flex items-center gap-1">
                             {[15, 30, 60, 120].map((presetRpm) => (
@@ -1350,10 +1350,10 @@ export function InspectorPanel() {
                                 onClick={() =>
                                   updatePartDriver(driverTargetInstanceId, { ...driver, rpm: presetRpm })
                                 }
-                                className={`px-1 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
+                                className={`px-1 py-0.5 rounded text-[10px] font-mono cursor-pointer border ${
                                   Math.round(driver.rpm) === presetRpm
-                                    ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-500/50'
-                                    : 'bg-slate-900 text-slate-400 border border-slate-700'
+                                    ? 'bg-red-600 text-white border-red-600'
+                                    : 'bg-white text-neutral-700 border-neutral-300'
                                 }`}
                               >
                                 {presetRpm}
@@ -1371,7 +1371,7 @@ export function InspectorPanel() {
                                   updatePartDriver(driverTargetInstanceId, { ...driver, rpm: val });
                                 }
                               }}
-                              className="w-11 px-1 py-0.5 text-right text-[11px] font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                              className="w-11 px-1 py-0.5 text-right text-[11px] font-mono bg-white border border-neutral-300 rounded text-neutral-900"
                             />
                           </div>
                         </div>
@@ -1387,11 +1387,11 @@ export function InspectorPanel() {
                               rpm: Number.parseFloat(e.target.value),
                             })
                           }
-                          className="w-full accent-emerald-500 cursor-pointer"
+                          className="w-full accent-red-600 cursor-pointer"
                         />
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] text-slate-300">
+                      <div className="flex items-center justify-between text-[11px] text-neutral-700">
                         <span>回転方向</span>
                         <div className="flex gap-1">
                           <button
@@ -1399,10 +1399,10 @@ export function InspectorPanel() {
                             onClick={() =>
                               updatePartDriver(driverTargetInstanceId, { ...driver, direction: 1 })
                             }
-                            className={`px-2 py-0.5 rounded text-[10px] cursor-pointer ${
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer border ${
                               driver.direction === 1
-                                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/50'
-                                : 'bg-slate-900 text-slate-400 border border-slate-700'
+                                ? 'bg-neutral-900 text-white border-neutral-900'
+                                : 'bg-white text-neutral-600 border-neutral-300'
                             }`}
                           >
                             ↺ 反時計 (+)
@@ -1412,10 +1412,10 @@ export function InspectorPanel() {
                             onClick={() =>
                               updatePartDriver(driverTargetInstanceId, { ...driver, direction: -1 })
                             }
-                            className={`px-2 py-0.5 rounded text-[10px] cursor-pointer ${
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer border ${
                               driver.direction === -1
-                                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/50'
-                                : 'bg-slate-900 text-slate-400 border border-slate-700'
+                                ? 'bg-neutral-900 text-white border-neutral-900'
+                                : 'bg-white text-neutral-600 border-neutral-300'
                             }`}
                           >
                             ↻ 時計 (-)
@@ -1424,8 +1424,8 @@ export function InspectorPanel() {
                       </div>
 
                       {/* Motion Mode & Angle Limits */}
-                      <div className="pt-1.5 border-t border-emerald-500/20 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-slate-300">
+                      <div className="pt-1.5 border-t border-red-200 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-neutral-700">
                           <span>動作モード</span>
                           <div className="grid grid-cols-3 gap-1">
                             {(
@@ -1454,8 +1454,8 @@ export function InspectorPanel() {
                                 }
                                 className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer border ${
                                   driverMode === m.id
-                                    ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50'
-                                    : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200'
+                                    ? 'bg-red-600 text-white border-red-600'
+                                    : 'bg-white text-neutral-600 border-neutral-300 hover:text-neutral-900'
                                 }`}
                               >
                                 {m.label}
@@ -1467,7 +1467,7 @@ export function InspectorPanel() {
                         {driverMode !== 'continuous' && (
                           <div className="space-y-1.5">
                             <div className="grid grid-cols-2 gap-2 text-[11px]">
-                              <label className="flex items-center justify-between gap-1 text-slate-300">
+                              <label className="flex items-center justify-between gap-1 text-neutral-700">
                                 <span>下限 (°)</span>
                                 <input
                                   type="number"
@@ -1486,10 +1486,10 @@ export function InspectorPanel() {
                                       });
                                     }
                                   }}
-                                  className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                                  className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-white border border-neutral-300 rounded text-neutral-900"
                                 />
                               </label>
-                              <label className="flex items-center justify-between gap-1 text-slate-300">
+                              <label className="flex items-center justify-between gap-1 text-neutral-700">
                                 <span>上限 (°)</span>
                                 <input
                                   type="number"
@@ -1508,7 +1508,7 @@ export function InspectorPanel() {
                                       });
                                     }
                                   }}
-                                  className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+                                  className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-white border border-neutral-300 rounded text-neutral-900"
                                 />
                               </label>
                             </div>
@@ -1530,7 +1530,7 @@ export function InspectorPanel() {
                                       maxDeg: rng.max,
                                     })
                                   }
-                                  className="py-0.5 text-[10px] font-mono rounded bg-slate-900 hover:bg-slate-800 text-emerald-200/90 border border-slate-700 cursor-pointer"
+                                  className="py-0.5 text-[10px] font-mono rounded bg-white hover:bg-neutral-100 text-neutral-800 border border-neutral-300 cursor-pointer"
                                 >
                                   {rng.label}
                                 </button>
@@ -1546,8 +1546,8 @@ export function InspectorPanel() {
 
               {/* Drivetrain Speed / Gear Ratio Summary */}
               {driveChain.length > 0 && (
-                <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-sky-300">
+                <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-1.5">
+                  <div className="text-[11px] font-bold text-neutral-900">
                     動力伝達チェーン ({driveChain.length} パーツ)
                   </div>
                   <div className="space-y-1">
@@ -1556,15 +1556,15 @@ export function InspectorPanel() {
                         key={node.instanceId}
                         type="button"
                         onClick={() => selectPart(node.instanceId)}
-                        className="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-left text-[11px] cursor-pointer"
+                        className="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-white hover:bg-red-50 border border-neutral-200 hover:border-red-300 text-left text-[11px] cursor-pointer"
                       >
                         <span
-                          className={`px-1 rounded text-[9px] font-mono shrink-0 ${
+                          className={`px-1 rounded text-[9px] font-mono font-semibold shrink-0 ${
                             node.kind === 'source'
-                              ? 'bg-emerald-500/20 text-emerald-300'
+                              ? 'bg-red-600 text-white'
                               : node.kind === 'coaxial'
-                                ? 'bg-sky-500/20 text-sky-300'
-                                : 'bg-amber-500/20 text-amber-300'
+                                ? 'bg-neutral-900 text-white'
+                                : 'bg-neutral-200 text-neutral-800'
                           }`}
                         >
                           {node.kind === 'source'
@@ -1573,8 +1573,8 @@ export function InspectorPanel() {
                               ? '同軸'
                               : `${node.teeth ?? ''}T`}
                         </span>
-                        <span className="truncate flex-1 text-slate-200">{node.name}</span>
-                        <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                        <span className="truncate flex-1 text-neutral-900">{node.name}</span>
+                        <span className="font-mono text-[10px] font-semibold text-neutral-700 shrink-0">
                           {node.ratioFromDriver < 0 ? '逆 ' : ''}
                           {node.rpm} RPM
                         </span>
@@ -1585,13 +1585,13 @@ export function InspectorPanel() {
               )}
 
               {/* Active Drivers & Scene Motors List */}
-              <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-300">
+              <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-1.5">
+                <div className="text-[11px] font-semibold text-neutral-800">
                   駆動中 ({activeDrivers.length})
                   {sceneMotors.length > 0 ? ` / モーター (${sceneMotors.length})` : ''}
                 </div>
                 {activeDrivers.length === 0 && sceneMotors.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">現在ONのドライバはありません。</p>
+                  <p className="text-[11px] text-neutral-500">現在ONのドライバはありません。</p>
                 ) : (
                   <div className="space-y-1">
                     {activeDrivers.map((dp) => {
@@ -1602,18 +1602,18 @@ export function InspectorPanel() {
                           key={dp.instanceId}
                           className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[11px] border ${
                             isCurrentTarget
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                              : 'bg-slate-900/70 border-slate-800 text-slate-300'
+                              ? 'bg-red-50 border-red-400 text-red-950'
+                              : 'bg-white border-neutral-200 text-neutral-800'
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => selectPart(dp.instanceId)}
-                            className="truncate flex-1 text-left cursor-pointer hover:underline"
+                            className="truncate flex-1 text-left cursor-pointer hover:underline font-medium"
                           >
                             {dpDef?.name ?? dp.instanceId}
                           </button>
-                          <span className="font-mono text-[10px] text-emerald-300 shrink-0">
+                          <span className="font-mono text-[10px] font-semibold text-red-600 shrink-0">
                             {dp.driver?.rpm ?? 30} RPM
                           </span>
                           <button
@@ -1624,7 +1624,7 @@ export function InspectorPanel() {
                                 enabled: false,
                               })
                             }
-                            className="px-1 py-0.5 rounded text-[9px] bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer"
+                            className="px-1.5 py-0.5 rounded text-[9px] bg-neutral-900 hover:bg-red-600 text-white cursor-pointer"
                           >
                             OFF
                           </button>
@@ -1646,7 +1646,7 @@ export function InspectorPanel() {
                       return (
                         <div
                           key={mp.instanceId}
-                          className="flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[11px] border bg-slate-900/70 border-slate-800 text-slate-300"
+                          className="flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[11px] border bg-white border-neutral-200 text-neutral-800"
                         >
                           <button
                             type="button"
@@ -1664,7 +1664,7 @@ export function InspectorPanel() {
                                 attachAxleToMotorOutput(mp.instanceId);
                               }
                             }}
-                            className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer shrink-0"
+                            className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer shrink-0"
                           >
                             {mAxisId ? '駆動ON' : '軸接続'}
                           </button>

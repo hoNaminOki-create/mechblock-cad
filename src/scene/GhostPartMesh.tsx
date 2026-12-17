@@ -524,7 +524,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             ghostGroupRef.current.quaternion.set(wq[0], wq[1], wq[2], wq[3]);
           }
 
-          setAllEmissive(resolved.hasCollision ? '#ef4444' : isMeshedPreview ? '#34d399' : '#38bdf8');
+          setAllEmissive(resolved.hasCollision ? '#ef4444' : isMeshedPreview ? '#16a34a' : '#dc2626');
 
           if (snapRingRef.current) {
             snapRingRef.current.visible = true;
@@ -532,7 +532,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             tmpAxis.set(...bestConnector.parentConnAxis).normalize();
             snapRingRef.current.quaternion.setFromUnitVectors(zAxis, tmpAxis);
             if (snapRingMatRef.current) {
-              snapRingMatRef.current.color.set(isMeshedPreview ? '#34d399' : '#22d3ee');
+              snapRingMatRef.current.color.set(isMeshedPreview ? '#16a34a' : '#dc2626');
             }
           }
 
@@ -645,7 +645,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         ghostGroupRef.current.quaternion.set(...finalWorldQuat);
       }
 
-      setAllEmissive(hasCollision ? '#ef4444' : isGearMeshSnap ? '#34d399' : '#38bdf8');
+      setAllEmissive(hasCollision ? '#ef4444' : isGearMeshSnap ? '#16a34a' : '#dc2626');
 
       snapTargetRef.current = {
         kind: 'free',
@@ -815,8 +815,8 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
                 transparent
                 opacity={0.55}
                 depthWrite={false}
-                emissive="#38bdf8"
-                emissiveIntensity={0.3}
+                emissive="#dc2626"
+                emissiveIntensity={0.22}
               />
             </mesh>
           </group>
@@ -830,8 +830,8 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
               transparent
               opacity={0.55}
               depthWrite={false}
-              emissive="#38bdf8"
-              emissiveIntensity={0.3}
+              emissive="#dc2626"
+              emissiveIntensity={0.22}
             />
           </mesh>
         </group>
@@ -841,7 +841,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         <torusGeometry args={[3.4, 0.45, 12, 32]} />
         <meshBasicMaterial
           ref={snapRingMatRef}
-          color="#22d3ee"
+          color="#dc2626"
           transparent
           opacity={0.9}
           depthTest={false}

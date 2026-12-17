@@ -20,10 +20,10 @@ const PAD_X = 12;
 const PAD_Y = 12;
 
 const EDGE_COLOR: Record<JointType, string> = {
-  rigid: '#64748b',
-  revolute: '#38bdf8',
-  slider: '#f59e0b',
-  cylindrical: '#10b981',
+  rigid: '#52525b',
+  revolute: '#dc2626',
+  slider: '#d97706',
+  cylindrical: '#059669',
 };
 
 export function AssemblyGraphView() {
@@ -167,7 +167,7 @@ export function AssemblyGraphView() {
 
   if (nodes.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-[11px] text-slate-500 p-3 text-center">
+      <div className="h-full flex items-center justify-center text-[11px] text-neutral-500 p-3 text-center">
         パーツがありません。左上のカタログから配置してください。
       </div>
     );
@@ -176,19 +176,19 @@ export function AssemblyGraphView() {
   return (
     <div className="h-full flex flex-col">
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 py-1 border-b border-slate-800/80 bg-slate-950/50 text-[9px] text-slate-400 shrink-0">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 py-1 border-b border-neutral-200 bg-white text-[9px] text-neutral-600 shrink-0">
         <span className="inline-flex items-center gap-1">
-          <span className="w-2.5 h-0.5 bg-sky-400 inline-block" /> 回転
+          <span className="w-2.5 h-0.5 bg-red-600 inline-block" /> 回転
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="w-2.5 h-0.5 bg-slate-500 inline-block" /> 固定
+          <span className="w-2.5 h-0.5 bg-neutral-600 inline-block" /> 固定
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="w-2.5 h-0.5 border-t border-dashed border-violet-400 inline-block" /> 閉ループ
+          <span className="w-2.5 h-0.5 border-t border-dashed border-neutral-900 inline-block" /> 閉ループ
         </span>
       </div>
 
-      <div className="flex-1 overflow-auto relative bg-slate-950/35">
+      <div className="flex-1 overflow-auto relative bg-neutral-50">
         <svg
           width={svgWidth}
           height={svgHeight}
@@ -235,10 +235,10 @@ export function AssemblyGraphView() {
                 key={edge.key}
                 d={d}
                 fill="none"
-                stroke="#a78bfa"
+                stroke="#171717"
                 strokeWidth={1.6}
                 strokeDasharray="4 3"
-                strokeOpacity={0.9}
+                strokeOpacity={0.85}
               />
             );
           })}
@@ -275,27 +275,27 @@ export function AssemblyGraphView() {
               }}
               className={`absolute flex items-center gap-1.5 px-1.5 rounded-md border text-left transition-colors cursor-pointer ${
                 isSelected
-                  ? 'bg-sky-500/20 border-sky-400 text-sky-100 shadow-sm shadow-sky-500/20'
-                  : 'bg-slate-900/95 border-slate-700/80 text-slate-200 hover:border-slate-500'
+                  ? 'bg-red-50 border-red-600 text-neutral-950 shadow-xs'
+                  : 'bg-white border-neutral-300 text-neutral-900 hover:border-neutral-900'
               }`}
             >
               <span
-                className="w-2.5 h-2.5 rounded-xs border border-black/40 shrink-0"
+                className="w-2.5 h-2.5 rounded-xs border border-black/30 shrink-0"
                 style={{ backgroundColor: part.color }}
               />
               <div className="min-w-0 flex-1">
                 <div className="text-[10px] font-medium truncate leading-tight">
                   {def?.name ?? part.partTypeId}
                 </div>
-                <div className="text-[8px] text-slate-400 truncate leading-tight flex items-center gap-1">
+                <div className="text-[8px] text-neutral-500 truncate leading-tight flex items-center gap-1">
                   <span>{part.instanceId}</span>
                 </div>
               </div>
               {part.grounded && (
-                <Anchor className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                <Anchor className="w-2.5 h-2.5 text-neutral-900 shrink-0" />
               )}
               {part.driver?.enabled && (
-                <Play className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                <Play className="w-2.5 h-2.5 text-red-600 shrink-0" />
               )}
             </button>
           );

@@ -98,7 +98,7 @@ function StudioFloor() {
   ];
   return (
     <group>
-      {/* Infinite-feel semi-transparent studio stage floor */}
+      {/* Bright studio stage floor for crisp white/red/black part contrast */}
       <mesh
         position={[0, -24.12, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -107,17 +107,17 @@ function StudioFloor() {
       >
         <planeGeometry args={[1800, 1800]} />
         <meshStandardMaterial
-          color="#131d2e"
-          roughness={0.92}
-          metalness={0.05}
+          color="#eceef2"
+          roughness={0.95}
+          metalness={0.02}
           transparent
-          opacity={0.34}
+          opacity={0.75}
           depthWrite={false}
           side={THREE.DoubleSide}
         />
       </mesh>
 
-      {/* BrickLink Studio-style semi-transparent build mat */}
+      {/* White Studio build mat */}
       <mesh
         position={[0, -24.06, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -126,17 +126,17 @@ function StudioFloor() {
       >
         <planeGeometry args={[320, 320]} />
         <meshStandardMaterial
-          color="#1b283f"
-          roughness={0.84}
-          metalness={0.08}
+          color="#ffffff"
+          roughness={0.88}
+          metalness={0.04}
           transparent
-          opacity={0.46}
+          opacity={0.9}
           depthWrite={false}
           side={THREE.DoubleSide}
         />
       </mesh>
 
-      <Line points={borderPoints} color="#334155" lineWidth={1.2} transparent opacity={0.55} />
+      <Line points={borderPoints} color="#171717" lineWidth={1.2} transparent opacity={0.28} />
     </group>
   );
 }
@@ -619,7 +619,7 @@ export function CadViewport() {
 
   return (
     <div
-      className="relative flex-1 h-full bg-slate-950 select-none"
+      className="relative flex-1 h-full bg-[#f4f4f6] select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Floating Restore Pills when Panels Are Collapsed + Quick Camera View Strip */}
@@ -627,9 +627,9 @@ export function CadViewport() {
         <button
           type="button"
           onClick={toggleLeftPanel}
-          className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium backdrop-blur-sm shadow-lg cursor-pointer"
+          className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1 px-2.5 py-1 rounded-md bg-neutral-900/90 hover:bg-red-600 border border-neutral-800 text-white text-[11px] font-medium backdrop-blur-sm shadow-md cursor-pointer transition-colors"
         >
-          <PanelLeft className="w-3.5 h-3.5 text-sky-400" />
+          <PanelLeft className="w-3.5 h-3.5 text-red-400" />
           <span>パーツ</span>
         </button>
       )}
@@ -638,9 +638,9 @@ export function CadViewport() {
         <button
           type="button"
           onClick={toggleRightPanel}
-          className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-[11px] font-medium backdrop-blur-sm shadow-lg cursor-pointer"
+          className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 px-2.5 py-1 rounded-md bg-neutral-900/90 hover:bg-red-600 border border-neutral-800 text-white text-[11px] font-medium backdrop-blur-sm shadow-md cursor-pointer transition-colors"
         >
-          <PanelRight className="w-3.5 h-3.5 text-sky-400" />
+          <PanelRight className="w-3.5 h-3.5 text-red-400" />
           <span>詳細</span>
         </button>
       )}
@@ -649,14 +649,14 @@ export function CadViewport() {
         <button
           type="button"
           onClick={toggleMotionBar}
-          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-emerald-300 text-[11px] font-medium backdrop-blur-sm shadow-lg cursor-pointer"
+          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900/90 hover:bg-red-600 border border-neutral-800 text-white text-[11px] font-medium backdrop-blur-sm shadow-md cursor-pointer transition-colors"
         >
-          <Play className="w-3 h-3" />
+          <Play className="w-3 h-3 text-red-400" />
           <span>駆動バー</span>
         </button>
       )}
 
-      <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center bg-slate-900/75 backdrop-blur-sm p-0.5 rounded-md border border-slate-800/80">
+      <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center bg-neutral-900/90 backdrop-blur-sm p-0.5 rounded-md border border-neutral-800 shadow-md">
         {(
           [
             { id: 'iso', label: 'Iso' },
@@ -669,7 +669,7 @@ export function CadViewport() {
             key={v.id}
             type="button"
             onClick={() => setCameraPreset(v.id)}
-            className="px-1.5 py-0.5 text-[10px] rounded text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+            className="px-1.5 py-0.5 text-[10px] rounded text-neutral-200 hover:bg-red-600 hover:text-white cursor-pointer transition-colors"
           >
             {v.label}
           </button>
@@ -677,14 +677,14 @@ export function CadViewport() {
       </div>
 
       {interferenceEnabled && collisions.length > 0 && (
-        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/50 text-rose-200 text-xs font-medium backdrop-blur-sm">
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-600 border border-red-700 text-white text-xs font-semibold shadow-md">
+          <AlertTriangle className="w-4 h-4 text-white shrink-0" />
           <span>干渉検出: {collisions.length} 箇所</span>
         </div>
       )}
 
       {interferenceEnabled && groupDrag?.isBlockedByCollision && collisions.length === 0 && (
-        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-200 text-xs font-medium backdrop-blur-sm">
+        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 text-amber-300 text-xs font-semibold shadow-md">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
           <span>接触のため移動を制限中</span>
         </div>
@@ -692,7 +692,7 @@ export function CadViewport() {
 
       {marqueeRect && (
         <div
-          className="pointer-events-none absolute z-30 border-2 border-dashed border-sky-400 bg-sky-400/15 rounded-xs"
+          className="pointer-events-none absolute z-30 border-2 border-dashed border-red-600 bg-red-500/10 rounded-xs"
           style={{
             left: marqueeRect.left,
             top: marqueeRect.top,
@@ -713,13 +713,13 @@ export function CadViewport() {
           }
         }}
       >
-        <color attach="background" args={['#0f172a']} />
-        <fog attach="fog" args={['#0f172a', 340, 1100]} />
-        <ambientLight intensity={0.75} />
-        <hemisphereLight args={['#f1f5f9', '#1e293b', 0.45]} />
+        <color attach="background" args={['#f4f4f6']} />
+        <fog attach="fog" args={['#f4f4f6', 450, 1400]} />
+        <ambientLight intensity={0.85} />
+        <hemisphereLight args={['#ffffff', '#d4d4d8', 0.65]} />
         <directionalLight
           position={[85, 140, 95]}
-          intensity={1.05}
+          intensity={1.15}
           castShadow
           shadow-mapSize={[2048, 2048]}
           shadow-bias={-0.0004}
@@ -730,7 +730,7 @@ export function CadViewport() {
           shadow-camera-near={10}
           shadow-camera-far={500}
         />
-        <directionalLight position={[-60, -40, -70]} intensity={0.35} />
+        <directionalLight position={[-60, 40, -70]} intensity={0.45} />
 
         {showFloor && <StudioFloor />}
 
@@ -739,10 +739,10 @@ export function CadViewport() {
           args={[320, 320]}
           cellSize={8}
           cellThickness={0.55}
-          cellColor="#26354d"
+          cellColor="#d4d4d8"
           sectionSize={40}
           sectionThickness={1.1}
-          sectionColor="#475569"
+          sectionColor="#a1a1aa"
           fadeDistance={showFloor ? 480 : 280}
           fadeStrength={1}
           infiniteGrid={!showFloor}
@@ -779,12 +779,12 @@ export function CadViewport() {
           <group>
             <mesh position={dragLinePoints.end}>
               <sphereGeometry args={[1.6, 14, 14]} />
-              <meshBasicMaterial color="#38bdf8" transparent opacity={0.85} depthTest={false} />
+              <meshBasicMaterial color="#dc2626" transparent opacity={0.9} depthTest={false} />
             </mesh>
             <Line
               points={[dragLinePoints.start, dragLinePoints.end]}
-              color="#38bdf8"
-              lineWidth={1.5}
+              color="#dc2626"
+              lineWidth={1.8}
               dashed
               dashSize={2}
               gapSize={1.5}
@@ -797,7 +797,7 @@ export function CadViewport() {
         {groupSnapRing && (
           <mesh position={groupSnapRing.position} quaternion={groupSnapRing.quaternion}>
             <torusGeometry args={[3.4, 0.45, 12, 32]} />
-            <meshBasicMaterial color="#22d3ee" transparent opacity={0.9} depthTest={false} />
+            <meshBasicMaterial color="#dc2626" transparent opacity={0.9} depthTest={false} />
           </mesh>
         )}
 
@@ -815,8 +815,8 @@ export function CadViewport() {
 
         <GizmoHelper alignment="bottom-right" margin={[72, 72]}>
           <GizmoViewport
-            axisColors={['#ef4444', '#22c55e', '#3b82f6']}
-            labelColor="#f8fafc"
+            axisColors={['#dc2626', '#16a34a', '#2563eb']}
+            labelColor="#111827"
           />
         </GizmoHelper>
       </Canvas>

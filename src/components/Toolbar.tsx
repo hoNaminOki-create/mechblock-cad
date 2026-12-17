@@ -98,7 +98,7 @@ export function Toolbar() {
   };
 
   return (
-    <header className="h-10 border-b border-slate-800/90 bg-slate-950/95 px-2.5 flex items-center justify-between gap-2 shrink-0 relative z-30">
+    <header className="h-10 border-b border-neutral-800 bg-neutral-950 px-2.5 flex items-center justify-between gap-2 shrink-0 relative z-30 text-white">
       {(viewMenuOpen || fileMenuOpen) && (
         <div
           className="fixed inset-0 z-30"
@@ -117,23 +117,23 @@ export function Toolbar() {
           title={leftPanelOpen ? 'パーツ一覧を隠す' : 'パーツ一覧を表示'}
           className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
             leftPanelOpen
-              ? 'bg-slate-800/90 text-sky-300 border-slate-700'
-              : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+              ? 'bg-red-600 text-white border-red-500'
+              : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
           }`}
         >
           <PanelLeft className="w-3.5 h-3.5" />
         </button>
 
         <div className="flex items-center gap-1.5 pr-1">
-          <div className="w-6 h-6 rounded bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400">
+          <div className="w-6 h-6 rounded bg-red-600 flex items-center justify-center text-white shadow-xs">
             <Box className="w-3.5 h-3.5" />
           </div>
-          <span className="hidden md:inline font-semibold text-xs tracking-tight text-slate-200">
+          <span className="hidden md:inline font-semibold text-xs tracking-tight text-white">
             MechBlock CAD
           </span>
         </div>
 
-        <div className="flex items-center bg-slate-900/90 p-0.5 rounded-md border border-slate-800 gap-0.5">
+        <div className="flex items-center bg-neutral-900 p-0.5 rounded-md border border-neutral-800 gap-0.5">
           {modes.map((m) => {
             const Icon = m.icon;
             const active = toolMode === m.id && !movingInstanceId;
@@ -145,12 +145,8 @@ export function Toolbar() {
                 onClick={() => setToolMode(m.id)}
                 className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                   active
-                    ? m.id === 'mate'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : m.id === 'joint'
-                        ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
-                        : 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 border border-transparent'
+                    ? 'bg-red-600 text-white border border-red-500'
+                    : 'text-neutral-300 hover:text-white hover:bg-neutral-800 border border-transparent'
                 }`}
               >
                 <Icon className="w-3 h-3" />
@@ -169,7 +165,7 @@ export function Toolbar() {
             onClick={undo}
             disabled={pastLen === 0}
             title="元に戻す (Ctrl/Cmd+Z)"
-            className="p-1.5 rounded-md text-slate-300 hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+            className="p-1.5 rounded-md text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
           >
             <Undo2 className="w-3.5 h-3.5" />
           </button>
@@ -178,7 +174,7 @@ export function Toolbar() {
             onClick={redo}
             disabled={futureLen === 0}
             title="やり直し (Ctrl/Cmd+Shift+Z)"
-            className="p-1.5 rounded-md text-slate-300 hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+            className="p-1.5 rounded-md text-neutral-300 hover:bg-neutral-800 hover:text-white disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>
@@ -192,19 +188,19 @@ export function Toolbar() {
               setViewMenuOpen((v) => !v);
               setFileMenuOpen(false);
             }}
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 cursor-pointer"
           >
-            <SlidersHorizontal className="w-3 h-3 text-slate-400" />
+            <SlidersHorizontal className="w-3 h-3 text-neutral-400" />
             <span>表示・設定</span>
             {!interferenceEnabled && (
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="干渉判定OFF" />
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500" title="干渉判定OFF" />
             )}
-            <ChevronDown className="w-3 h-3 text-slate-500" />
+            <ChevronDown className="w-3 h-3 text-neutral-400" />
           </button>
 
           {viewMenuOpen && (
-            <div className="absolute right-0 mt-1.5 w-60 rounded-lg bg-slate-900 border border-slate-700/90 shadow-2xl p-2 space-y-2 text-xs z-50">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1">
+            <div className="absolute right-0 mt-1.5 w-60 rounded-lg bg-white text-neutral-900 border border-neutral-200 shadow-xl p-2 space-y-2 text-xs z-50">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 px-1">
                 物理・スナップ
               </div>
               <button
@@ -212,8 +208,8 @@ export function Toolbar() {
                 onClick={toggleInterference}
                 className={`w-full flex items-center justify-between px-2 py-1.5 rounded border cursor-pointer ${
                   interferenceEnabled
-                    ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/40'
-                    : 'bg-slate-950/60 text-slate-400 border-slate-800'
+                    ? 'bg-red-50 text-red-700 border-red-300'
+                    : 'bg-neutral-50 text-neutral-600 border-neutral-200'
                 }`}
               >
                 <span className="flex items-center gap-1.5">
@@ -224,7 +220,7 @@ export function Toolbar() {
                   )}
                   <span>BVH 干渉判定</span>
                 </span>
-                <span className="font-mono text-[10px]">
+                <span className="font-mono text-[10px] font-semibold">
                   {interferenceEnabled ? 'ON' : 'OFF'}
                 </span>
               </button>
@@ -234,30 +230,30 @@ export function Toolbar() {
                 onClick={toggleAutoPinJoin}
                 className={`w-full flex items-center justify-between px-2 py-1.5 rounded border cursor-pointer ${
                   autoPinJoinEnabled
-                    ? 'bg-amber-500/15 text-amber-200 border-amber-500/40'
-                    : 'bg-slate-950/60 text-slate-400 border-slate-800'
+                    ? 'bg-neutral-900 text-white border-neutral-900'
+                    : 'bg-neutral-50 text-neutral-600 border-neutral-200'
                 }`}
               >
                 <span className="flex items-center gap-1.5">
                   <Magnet className="w-3.5 h-3.5" />
                   <span>ピン自動接合</span>
                 </span>
-                <span className="font-mono text-[10px]">
+                <span className="font-mono text-[10px] font-semibold">
                   {autoPinJoinEnabled ? 'ON' : 'OFF'}
                 </span>
               </button>
 
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1 pt-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 px-1 pt-1">
                 3D 表示
               </div>
               <div className="grid grid-cols-3 gap-1">
                 <button
                   type="button"
                   onClick={toggleShowEdges}
-                  className={`py-1 rounded border text-[11px] cursor-pointer ${
+                  className={`py-1 rounded border text-[11px] font-medium cursor-pointer ${
                     showEdges
-                      ? 'bg-slate-700/80 text-slate-100 border-slate-600'
-                      : 'bg-slate-950/60 text-slate-400 border-slate-800'
+                      ? 'bg-neutral-900 text-white border-neutral-900'
+                      : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100'
                   }`}
                 >
                   輪郭線
@@ -265,10 +261,10 @@ export function Toolbar() {
                 <button
                   type="button"
                   onClick={toggleShowFloor}
-                  className={`py-1 rounded border text-[11px] cursor-pointer ${
+                  className={`py-1 rounded border text-[11px] font-medium cursor-pointer ${
                     showFloor
-                      ? 'bg-slate-700/80 text-slate-100 border-slate-600'
-                      : 'bg-slate-950/60 text-slate-400 border-slate-800'
+                      ? 'bg-neutral-900 text-white border-neutral-900'
+                      : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100'
                   }`}
                 >
                   床ステージ
@@ -276,10 +272,10 @@ export function Toolbar() {
                 <button
                   type="button"
                   onClick={toggleShowJointOrigins}
-                  className={`flex items-center justify-center gap-1 py-1 rounded border text-[11px] cursor-pointer ${
+                  className={`flex items-center justify-center gap-1 py-1 rounded border text-[11px] font-medium cursor-pointer ${
                     showJointOrigins
-                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-                      : 'bg-slate-950/60 text-slate-400 border-slate-800'
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100'
                   }`}
                 >
                   <Crosshair className="w-3 h-3" />
@@ -287,7 +283,7 @@ export function Toolbar() {
                 </button>
               </div>
 
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1 pt-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 px-1 pt-1">
                 カメラ視点
               </div>
               <div className="grid grid-cols-4 gap-1">
@@ -299,7 +295,7 @@ export function Toolbar() {
                       setCameraPreset(v.id);
                       setViewMenuOpen(false);
                     }}
-                    className="py-1 rounded bg-slate-950/70 hover:bg-slate-800 text-slate-200 border border-slate-800 text-[11px] cursor-pointer"
+                    className="py-1 rounded bg-neutral-100 hover:bg-red-600 hover:text-white text-neutral-800 border border-neutral-200 text-[11px] font-medium cursor-pointer transition-colors"
                   >
                     {v.label}
                   </button>
@@ -313,7 +309,7 @@ export function Toolbar() {
           value={activePresetId}
           onChange={(e) => loadPreset(e.target.value as PresetId)}
           title="機構プリセットを読み込み"
-          className="px-2 py-1 rounded-md text-[11px] font-medium bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-800 cursor-pointer max-w-[175px]"
+          className="px-2 py-1 rounded-md text-[11px] font-medium bg-neutral-900 hover:bg-neutral-800 text-white border border-neutral-700 cursor-pointer max-w-[175px]"
         >
           {PRESET_LABELS.map((p) => (
             <option key={p.id} value={p.id}>
@@ -330,40 +326,40 @@ export function Toolbar() {
               setFileMenuOpen((v) => !v);
               setViewMenuOpen(false);
             }}
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 cursor-pointer"
           >
-            <FolderOpen className="w-3 h-3 text-slate-400" />
+            <FolderOpen className="w-3 h-3 text-neutral-400" />
             <span className="hidden sm:inline">ファイル</span>
-            <ChevronDown className="w-3 h-3 text-slate-500" />
+            <ChevronDown className="w-3 h-3 text-neutral-400" />
           </button>
 
           {fileMenuOpen && (
-            <div className="absolute right-0 mt-1.5 w-44 rounded-lg bg-slate-900 border border-slate-700/90 shadow-2xl p-1.5 space-y-1 text-xs z-50">
+            <div className="absolute right-0 mt-1.5 w-44 rounded-lg bg-white text-neutral-900 border border-neutral-200 shadow-xl p-1.5 space-y-1 text-xs z-50">
               <button
                 type="button"
                 onClick={() => {
                   clearScene();
                   setFileMenuOpen(false);
                 }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-800 text-slate-200 cursor-pointer"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-neutral-100 text-neutral-800 cursor-pointer"
               >
-                <FilePlus2 className="w-3.5 h-3.5 text-slate-400" />
+                <FilePlus2 className="w-3.5 h-3.5 text-neutral-500" />
                 <span>新規シーン</span>
               </button>
               <button
                 type="button"
                 onClick={handleSave}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-800 text-slate-200 cursor-pointer"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-red-50 hover:text-red-700 text-neutral-800 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-sky-400" />
+                <Download className="w-3.5 h-3.5 text-red-600" />
                 <span>保存 (.gbc)</span>
               </button>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-800 text-slate-200 cursor-pointer"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-neutral-100 text-neutral-800 cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                <Upload className="w-3.5 h-3.5 text-neutral-700" />
                 <span>読込 (.gbc / .json)</span>
               </button>
             </div>
@@ -376,8 +372,8 @@ export function Toolbar() {
           title={rightPanelOpen ? '詳細パネルを隠す' : '詳細パネルを表示'}
           className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
             rightPanelOpen
-              ? 'bg-slate-800/90 text-sky-300 border-slate-700'
-              : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+              ? 'bg-red-600 text-white border-red-500'
+              : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
           }`}
         >
           <PanelRight className="w-3.5 h-3.5" />

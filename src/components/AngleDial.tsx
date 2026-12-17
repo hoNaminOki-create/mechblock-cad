@@ -8,7 +8,7 @@ interface AngleDialProps {
 export function AngleDial({
   angleDeg,
   size = 28,
-  accentColor = '#38bdf8',
+  accentColor = '#dc2626',
 }: AngleDialProps) {
   const cx = size / 2;
   const cy = size / 2;
@@ -29,8 +29,8 @@ export function AngleDial({
         cx={cx}
         cy={cy}
         r={r}
-        fill="#020617"
-        stroke="#334155"
+        fill="#ffffff"
+        stroke="#171717"
         strokeWidth={1.5}
       />
       <line
@@ -38,7 +38,7 @@ export function AngleDial({
         y1={2.5}
         x2={cx}
         y2={5.5}
-        stroke="#64748b"
+        stroke="#a3a3a3"
         strokeWidth={1.2}
       />
       <line

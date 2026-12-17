@@ -47,7 +47,7 @@ export function PartThumbnail({ partTypeId, color }: PartThumbnailProps) {
   return (
     <div
       ref={containerRef}
-      className="w-full h-14 flex items-center justify-center rounded bg-slate-900/60 overflow-hidden"
+      className="w-full h-14 flex items-center justify-center rounded bg-neutral-100 border border-neutral-200/80 overflow-hidden"
     >
       {dataUrl ? (
         <img
@@ -57,7 +57,7 @@ export function PartThumbnail({ partTypeId, color }: PartThumbnailProps) {
           className="w-full h-full object-contain pointer-events-none select-none"
         />
       ) : (
-        <div className="w-10 h-6 rounded bg-slate-800/70 animate-pulse" />
+        <div className="w-10 h-6 rounded bg-neutral-200 animate-pulse" />
       )}
     </div>
   );

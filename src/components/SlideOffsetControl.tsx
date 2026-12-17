@@ -22,7 +22,7 @@ export function SlideOffsetControl({
   valueMm,
   minMm = -40,
   maxMm = 40,
-  accentClass = 'accent-sky-500',
+  accentClass = 'accent-red-600',
   onChange,
   onCommitStart,
   onQuickCommit,
@@ -51,9 +51,9 @@ export function SlideOffsetControl({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-1 text-xs">
         <div className="flex items-center gap-1 min-w-0">
-          <span className="text-slate-300 font-medium truncate">{label}</span>
+          <span className="text-neutral-700 font-medium truncate">{label}</span>
           {altHeld && (
-            <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-mono shrink-0">
+            <span className="px-1 py-0.2 rounded bg-red-50 text-red-700 border border-red-300 text-[9px] font-mono shrink-0">
               Alt微調整
             </span>
           )}
@@ -63,7 +63,7 @@ export function SlideOffsetControl({
             type="button"
             onClick={() => setNotchStep((prev) => (prev === 4 ? 8 : 4))}
             title="ノッチ吸着刻みを 4mm (0.5L) / 8mm (1L) で切替（Alt押下で0.5mm微調整）"
-            className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 cursor-pointer"
+            className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-neutral-900 hover:bg-neutral-800 text-white border border-neutral-900 cursor-pointer"
           >
             {notchStep === 4 ? '4mm (0.5L)' : '8mm (1L)'}
           </button>
@@ -78,9 +78,9 @@ export function SlideOffsetControl({
                 onChange(Math.max(minMm, Math.min(maxMm, v)));
               }
             }}
-            className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
+            className="w-14 px-1 py-0.5 text-right text-xs font-mono bg-white border border-neutral-300 rounded text-neutral-900"
           />
-          <span className="text-[11px] text-slate-400">mm</span>
+          <span className="text-[11px] text-neutral-500">mm</span>
         </div>
       </div>
 
@@ -110,10 +110,10 @@ export function SlideOffsetControl({
                 key={t}
                 className={`block w-px ${
                   t === 0
-                    ? 'h-2 bg-cyan-400/80'
+                    ? 'h-2 bg-red-600'
                     : isMajor
-                      ? 'h-1.5 bg-slate-500/70'
-                      : 'h-1 bg-slate-700/80'
+                      ? 'h-1.5 bg-neutral-400'
+                      : 'h-1 bg-neutral-300'
                 }`}
               />
             );
@@ -136,7 +136,7 @@ export function SlideOffsetControl({
                     });
               commitQuick(Math.max(minMm, Math.min(maxMm, target)));
             }}
-            className="py-0.5 text-[10px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+            className="py-0.5 text-[10px] font-mono rounded bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 cursor-pointer"
           >
             {delta === 0 ? '0mm' : `${delta > 0 ? '+' : ''}${delta}`}
           </button>

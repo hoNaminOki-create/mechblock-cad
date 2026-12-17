@@ -86,16 +86,16 @@ export function JointDialog() {
   ]);
 
   return (
-    <div className="p-3 flex flex-col gap-3 text-xs h-full overflow-y-auto">
-      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-        <div className="font-semibold text-slate-100 flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-violet-400" />
+    <div className="p-3 flex flex-col gap-3 text-xs h-full overflow-y-auto bg-white text-neutral-900">
+      <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
+        <div className="font-bold text-neutral-950 flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-red-600" />
           ジョイント (Joint)
         </div>
         <button
           type="button"
           onClick={cancelJoint}
-          className="text-slate-400 hover:text-slate-200 cursor-pointer"
+          className="text-neutral-400 hover:text-neutral-900 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -103,14 +103,14 @@ export function JointDialog() {
 
       {/* Multi-joint mode switcher when component1 already has a parent joint (only allow replace across distinct non-grounded trees) */}
       {canSwitchToReplace && (
-        <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+        <div className="grid grid-cols-2 gap-1 bg-neutral-100 p-1 rounded-lg border border-neutral-200">
           <button
             type="button"
             onClick={() => updateJointDraft({ mode: 'add', isPreviewAnimating: false })}
             className={`py-1 rounded text-[11px] font-medium cursor-pointer ${
               jointDraft.mode === 'add'
-                ? 'bg-violet-500/25 text-violet-200 border border-violet-500/40'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-neutral-900 text-white'
+                : 'text-neutral-600 hover:text-neutral-950'
             }`}
           >
             追加 (複数ジョイント)
@@ -120,8 +120,8 @@ export function JointDialog() {
             onClick={() => updateJointDraft({ mode: 'replace' })}
             className={`py-1 rounded text-[11px] font-medium cursor-pointer ${
               jointDraft.mode === 'replace'
-                ? 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-red-600 text-white'
+                : 'text-neutral-600 hover:text-neutral-950'
             }`}
           >
             グループごと移動して置換
@@ -134,8 +134,8 @@ export function JointDialog() {
         <div
           className={`flex items-center justify-between px-2.5 py-1.5 rounded border ${
             jointDraft.component1
-              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
-              : 'bg-sky-500/15 border-sky-500/50 text-sky-200 animate-pulse'
+              ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+              : 'bg-red-50 border-red-400 text-red-900 animate-pulse'
           }`}
         >
           <span className="text-[11px] truncate">
@@ -150,7 +150,7 @@ export function JointDialog() {
             <button
               type="button"
               onClick={() => updateJointDraft({ component1: null, component2: null })}
-              className="text-slate-400 hover:text-white ml-1 cursor-pointer"
+              className="text-neutral-500 hover:text-neutral-950 ml-1 cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -160,10 +160,10 @@ export function JointDialog() {
         <div
           className={`flex items-center justify-between px-2.5 py-1.5 rounded border ${
             jointDraft.component2
-              ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
+              ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
               : jointDraft.component1
-                ? 'bg-sky-500/15 border-sky-500/50 text-sky-200 animate-pulse'
-                : 'bg-slate-950/60 border-slate-800 text-slate-500'
+                ? 'bg-red-50 border-red-400 text-red-900 animate-pulse'
+                : 'bg-neutral-50 border-neutral-200 text-neutral-500'
           }`}
         >
           <span className="text-[11px] truncate">
@@ -190,7 +190,7 @@ export function JointDialog() {
               onClick={() =>
                 updateJointDraft({ component2: null, isPreviewAnimating: false })
               }
-              className="text-slate-400 hover:text-white ml-1 cursor-pointer"
+              className="text-neutral-500 hover:text-neutral-950 ml-1 cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -200,7 +200,7 @@ export function JointDialog() {
 
       {/* Motion Type */}
       <div>
-        <div className="text-[11px] text-slate-400 mb-1.5">モーションタイプ</div>
+        <div className="text-[11px] font-medium text-neutral-600 mb-1.5">モーションタイプ</div>
         <div className="grid grid-cols-2 gap-1.5">
           {JOINT_TYPES.map((jt) => {
             const Icon = jt.icon;
@@ -216,8 +216,8 @@ export function JointDialog() {
                 onClick={() => updateJointDraft({ jointType: jt.id })}
                 className={`flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                   active
-                    ? 'bg-violet-500/20 text-violet-200 border-violet-500/50'
-                    : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800'
+                    ? 'bg-red-600 text-white border-red-600'
+                    : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:bg-neutral-100'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -234,8 +234,8 @@ export function JointDialog() {
           <div
             className={`p-2.5 rounded border text-[11px] leading-relaxed ${
               multiPreview && !multiPreview.ok
-                ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
-                : 'bg-violet-500/10 border-violet-500/30 text-violet-200'
+                ? 'bg-red-50 border-red-300 text-red-900'
+                : 'bg-neutral-50 border-neutral-200 text-neutral-800'
             }`}
           >
             {multiPreview ? (
@@ -256,7 +256,7 @@ export function JointDialog() {
                 <>
                   {multiPreview.reason}
                   {bothTreesGrounded && !sameTree && (
-                    <div className="mt-1 text-amber-200/90">
+                    <div className="mt-1 text-red-700 font-medium">
                       片方の空間固定 (Grounded) を解除すると一体移動して接続できます。
                     </div>
                   )}
@@ -274,7 +274,7 @@ export function JointDialog() {
                   solutionIndex: jointDraft.solutionIndex === 0 ? 1 : 0,
                 })
               }
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded text-[11px] font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 cursor-pointer"
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded text-[11px] font-medium bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer"
             >
               <Link2 className="w-3.5 h-3.5" />
               <span>別解へ切替 (現在: 解 #{jointDraft.solutionIndex + 1})</span>
@@ -282,14 +282,14 @@ export function JointDialog() {
           )}
         </div>
       ) : (
-        <div className="space-y-2.5 pt-1 border-t border-slate-800">
+        <div className="space-y-2.5 pt-1 border-t border-neutral-200">
           <div>
-            <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
+            <div className="flex items-center justify-between text-[11px] text-neutral-700 mb-1">
               <div className="flex items-center gap-1.5">
-                <AngleDial angleDeg={jointDraft.angleOffsetDeg} size={24} accentColor="#a78bfa" />
-                <span>回転角度</span>
+                <AngleDial angleDeg={jointDraft.angleOffsetDeg} size={24} accentColor="#dc2626" />
+                <span className="font-medium">回転角度</span>
               </div>
-              <span className="font-mono text-slate-100">
+              <span className="font-mono font-semibold text-neutral-950">
                 {jointDraft.angleOffsetDeg.toFixed(1)}°
               </span>
             </div>
@@ -302,7 +302,7 @@ export function JointDialog() {
               onChange={(e) =>
                 updateJointDraft({ angleOffsetDeg: Number.parseFloat(e.target.value) })
               }
-              className="w-full accent-violet-500 cursor-pointer"
+              className="w-full accent-red-600 cursor-pointer"
             />
             <div className={`grid ${isCrossLocked ? 'grid-cols-4' : 'grid-cols-5'} gap-1 mt-1.5`}>
               {(isCrossLocked ? [-90, 0, 90, 180] : [-90, -45, 0, 45, 90]).map((preset) => (
@@ -310,7 +310,7 @@ export function JointDialog() {
                   key={preset}
                   type="button"
                   onClick={() => updateJointDraft({ angleOffsetDeg: preset })}
-                  className="py-0.5 text-[10px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                  className="py-0.5 text-[10px] font-mono rounded bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 cursor-pointer"
                 >
                   {preset > 0 ? `+${preset}°` : `${preset}°`}
                 </button>
@@ -323,19 +323,19 @@ export function JointDialog() {
             valueMm={jointDraft.slideOffsetMm}
             minMm={-32}
             maxMm={32}
-            accentClass="accent-violet-500"
+            accentClass="accent-red-600"
             onChange={(mm) => updateJointDraft({ slideOffsetMm: mm })}
           />
 
           <div className="flex items-center justify-between pt-0.5">
-            <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-neutral-800 cursor-pointer">
               <input
                 type="checkbox"
                 checked={jointDraft.flipped}
                 onChange={(e) => updateJointDraft({ flipped: e.target.checked })}
-                className="accent-violet-500"
+                className="accent-red-600"
               />
-              <FlipHorizontal2 className="w-3.5 h-3.5 text-slate-400" />
+              <FlipHorizontal2 className="w-3.5 h-3.5 text-neutral-500" />
               <span>反転 (Flip)</span>
             </label>
 
@@ -349,8 +349,8 @@ export function JointDialog() {
               }
               className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border cursor-pointer disabled:opacity-30 ${
                 jointDraft.isPreviewAnimating
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  ? 'bg-neutral-900 text-white border-neutral-900'
+                  : 'bg-white hover:bg-neutral-100 text-neutral-800 border-neutral-300'
               }`}
             >
               {jointDraft.isPreviewAnimating ? (
@@ -365,11 +365,11 @@ export function JointDialog() {
       )}
 
       {/* Footer Actions */}
-      <div className="flex gap-2 pt-2 border-t border-slate-800">
+      <div className="flex gap-2 pt-2 border-t border-neutral-200">
         <button
           type="button"
           onClick={cancelJoint}
-          className="flex-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+          className="flex-1 py-1.5 rounded bg-white hover:bg-neutral-100 text-neutral-800 border border-neutral-300 cursor-pointer"
         >
           キャンセル
         </button>
@@ -377,7 +377,7 @@ export function JointDialog() {
           type="button"
           disabled={!ready}
           onClick={commitJoint}
-          className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded bg-violet-600 hover:bg-violet-500 text-white font-semibold disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+          className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
         >
           <Check className="w-3.5 h-3.5" />
           <span>OK</span>

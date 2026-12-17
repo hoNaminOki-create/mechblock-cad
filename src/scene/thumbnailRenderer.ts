@@ -43,19 +43,19 @@ function ensureRenderer(): boolean {
     renderer.setClearColor(0x000000, 0);
 
     scene = new THREE.Scene();
-    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
-    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.5));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.05));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xd4d4d8, 0.6));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
     keyLight.position.set(60, 90, 80);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.45);
-    fillLight.position.set(-70, -40, -50);
+    const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.65);
+    fillLight.position.set(-70, 40, -50);
     scene.add(fillLight);
 
     camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 2000);
 
     edgeMat = new THREE.LineBasicMaterial({
-      color: 0x0f172a,
+      color: 0x171717,
       transparent: true,
       opacity: 0.72,
     });

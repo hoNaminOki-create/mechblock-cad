@@ -122,9 +122,9 @@ export function MotionTimeline() {
   if (!motionBarOpen) return null;
 
   return (
-    <section className="h-11 border-t border-slate-800/90 bg-slate-950/95 px-2.5 flex items-center gap-2.5 shrink-0">
+    <section className="h-11 border-t border-neutral-200 bg-white text-neutral-900 px-2.5 flex items-center gap-2.5 shrink-0">
       <div className="flex items-center gap-1 shrink-0">
-        <span className="hidden md:inline text-[10px] font-semibold text-emerald-400 uppercase tracking-wider mr-0.5">
+        <span className="hidden md:inline text-[10px] font-bold text-red-600 uppercase tracking-wider mr-0.5">
           駆動
         </span>
 
@@ -132,7 +132,7 @@ export function MotionTimeline() {
           type="button"
           onClick={resetMotion}
           title="0°へリセット"
-          className="p-1.5 rounded-md text-slate-300 hover:bg-slate-800 border border-slate-800 cursor-pointer"
+          className="p-1.5 rounded-md text-neutral-700 hover:bg-neutral-100 border border-neutral-200 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
@@ -142,7 +142,7 @@ export function MotionTimeline() {
           onClick={() => stepMotionDeg(-5)}
           disabled={!primaryDriver}
           title="-5°ステップ"
-          className="px-1.5 py-1 rounded-md text-[11px] font-mono text-slate-300 hover:bg-slate-800 border border-slate-800 disabled:opacity-30 cursor-pointer"
+          className="px-1.5 py-1 rounded-md text-[11px] font-mono text-neutral-700 hover:bg-neutral-100 border border-neutral-200 disabled:opacity-30 cursor-pointer"
         >
           -5°
         </button>
@@ -152,7 +152,7 @@ export function MotionTimeline() {
           onClick={() => stepMotionDeg(-1)}
           disabled={!primaryDriver}
           title="-1°"
-          className="p-1 rounded-md text-slate-300 hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+          className="p-1 rounded-md text-neutral-700 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -162,10 +162,10 @@ export function MotionTimeline() {
           onClick={togglePlay}
           disabled={!primaryDriver}
           title="再生 / 停止 (Space)"
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-30 shadow-xs ${
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-30 shadow-xs border ${
             isPlaying
-              ? 'bg-amber-500/25 text-amber-200 border border-amber-500/50'
-              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+              ? 'bg-neutral-900 text-white border-neutral-900 hover:bg-neutral-800'
+              : 'bg-red-600 hover:bg-red-700 text-white border-red-600'
           }`}
         >
           {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -177,7 +177,7 @@ export function MotionTimeline() {
           onClick={() => stepMotionDeg(1)}
           disabled={!primaryDriver}
           title="+1°"
-          className="p-1 rounded-md text-slate-300 hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+          className="p-1 rounded-md text-neutral-700 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -187,7 +187,7 @@ export function MotionTimeline() {
           onClick={() => stepMotionDeg(5)}
           disabled={!primaryDriver}
           title="+5°ステップ"
-          className="px-1.5 py-1 rounded-md text-[11px] font-mono text-slate-300 hover:bg-slate-800 border border-slate-800 disabled:opacity-30 cursor-pointer"
+          className="px-1.5 py-1 rounded-md text-[11px] font-mono text-neutral-700 hover:bg-neutral-100 border border-neutral-200 disabled:opacity-30 cursor-pointer"
         >
           +5°
         </button>
@@ -195,13 +195,13 @@ export function MotionTimeline() {
 
       {/* Live Angle Dial + Freely Editable Scrubber */}
       <div
-        className="flex-1 flex items-center gap-2.5 min-w-0 bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1"
+        className="flex-1 flex items-center gap-2.5 min-w-0 bg-neutral-50 border border-neutral-200 rounded-lg px-2.5 py-1"
         title={`1サイクル周期: ${cycleSec.toFixed(1)} 秒`}
       >
         <AngleDial
           angleDeg={currentAngleDeg}
           size={30}
-          accentColor={primaryDriver ? '#10b981' : '#475569'}
+          accentColor={primaryDriver ? '#dc2626' : '#a3a3a3'}
         />
         <input
           type="range"
@@ -216,10 +216,10 @@ export function MotionTimeline() {
             const deg = Number.parseFloat(e.target.value);
             setMotionTimeSec(computeDriverTimeForDeg(primaryDriver, deg));
           }}
-          className="flex-1 accent-emerald-500 cursor-pointer disabled:opacity-30"
+          className="flex-1 accent-red-600 cursor-pointer disabled:opacity-30"
         />
         {playMode !== 'continuous' && (
-          <span className="hidden lg:inline text-[10px] font-mono text-emerald-300/80 shrink-0">
+          <span className="hidden lg:inline text-[10px] font-mono text-red-600 font-medium shrink-0">
             [{limits.minDeg}°〜{limits.maxDeg}°]
           </span>
         )}
@@ -237,9 +237,9 @@ export function MotionTimeline() {
                 setMotionTimeSec(computeDriverTimeForDeg(primaryDriver, deg));
               }
             }}
-            className="w-15 px-1.5 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100 disabled:opacity-30"
+            className="w-15 px-1.5 py-0.5 text-right text-xs font-mono bg-white border border-neutral-300 rounded text-neutral-900 disabled:opacity-30"
           />
-          <span className="text-xs text-slate-400">°</span>
+          <span className="text-xs text-neutral-500">°</span>
         </div>
       </div>
 
@@ -250,7 +250,7 @@ export function MotionTimeline() {
             <select
               value={primaryDriverEntry.instanceId}
               onChange={(e) => selectPart(e.target.value)}
-              className="hidden xl:block px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] text-slate-200 max-w-36"
+              className="hidden xl:block px-1.5 py-0.5 rounded bg-white border border-neutral-300 text-[11px] text-neutral-900 max-w-36"
             >
               {activeDrivers.map((d) => (
                 <option key={d.instanceId} value={d.instanceId}>
@@ -259,12 +259,12 @@ export function MotionTimeline() {
               ))}
             </select>
           ) : (
-            <span className="text-[11px] text-slate-300 hidden xl:inline font-medium truncate max-w-36">
+            <span className="text-[11px] text-neutral-700 hidden xl:inline font-medium truncate max-w-36">
               {PARTS_CATALOG[primaryDriverEntry.partTypeId]?.name}
             </span>
           )}
 
-          <div className="flex items-center gap-0.5 bg-slate-900/80 p-0.5 rounded-md border border-slate-800">
+          <div className="flex items-center gap-0.5 bg-neutral-100 p-0.5 rounded-md border border-neutral-200">
             {[15, 30, 60].map((presetRpm) => (
               <button
                 key={presetRpm}
@@ -275,10 +275,10 @@ export function MotionTimeline() {
                     rpm: presetRpm,
                   })
                 }
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer border ${
                   Math.round(driverRpm) === presetRpm
-                    ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-red-600 text-white border-red-600'
+                    : 'text-neutral-600 hover:text-neutral-950 border-transparent'
                 }`}
               >
                 {presetRpm}
@@ -299,9 +299,9 @@ export function MotionTimeline() {
                   });
                 }
               }}
-              className="w-10 px-1 py-0.5 text-right text-[11px] font-mono bg-slate-950 border border-slate-700 rounded text-slate-100"
+              className="w-10 px-1 py-0.5 text-right text-[11px] font-mono bg-white border border-neutral-300 rounded text-neutral-900"
             />
-            <span className="text-[10px] text-slate-400 pr-1">RPM</span>
+            <span className="text-[10px] text-neutral-500 pr-1">RPM</span>
           </div>
 
           <button
@@ -320,11 +320,9 @@ export function MotionTimeline() {
             }}
             title="再生モード切替（連続 / 往復Ping-Pong / リミット停止）"
             className={`px-2 py-1 rounded-md text-[10px] font-medium border cursor-pointer ${
-              playMode === 'pingpong'
-                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/50'
-                : playMode === 'clamp'
-                  ? 'bg-amber-500/20 text-amber-200 border-amber-500/50'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+              playMode !== 'continuous'
+                ? 'bg-red-50 text-red-700 border-red-300'
+                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border-neutral-300'
             }`}
           >
             {MODE_LABEL[playMode]}
@@ -339,7 +337,7 @@ export function MotionTimeline() {
               })
             }
             title="回転方向を反転"
-            className="px-2 py-1 rounded-md text-[10px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+            className="px-2 py-1 rounded-md text-[10px] font-mono bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 cursor-pointer"
           >
             {primaryDriver.direction === 1 ? '↺ CCW' : '↻ CW'}
           </button>
@@ -348,7 +346,7 @@ export function MotionTimeline() {
             type="button"
             onClick={applyCurrentMotionPose}
             title="現在の回転姿勢をモデルの基本姿勢として確定・編集可能にする"
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-sky-600/90 hover:bg-sky-500 text-white cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer"
           >
             <Check className="w-3 h-3" />
             <span>姿勢確定</span>
@@ -361,19 +359,19 @@ export function MotionTimeline() {
             const pDef = PARTS_CATALOG[quickCandidate.partTypeId];
             enableDriverAndPlay(quickCandidate.instanceId, pDef?.motorSpec);
           }}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shrink-0"
+          className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer shrink-0"
         >
           <Zap className="w-3 h-3" />
           <span>駆動軸を自動ONにして回転</span>
         </button>
       ) : (
-        <span className="text-[11px] text-slate-500 shrink-0">
+        <span className="text-[11px] text-neutral-500 shrink-0">
           回転可能な軸またはモーターを選択すると駆動できます
         </span>
       )}
 
       {frameWarnings.length > 0 && (
-        <span className="text-[10px] px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 truncate max-w-40">
+        <span className="text-[10px] px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-300 truncate max-w-40">
           {frameWarnings[0]}
         </span>
       )}
@@ -382,7 +380,7 @@ export function MotionTimeline() {
         type="button"
         onClick={toggleMotionBar}
         title="駆動バーを折りたたむ"
-        className="p-1 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer shrink-0"
+        className="p-1 rounded text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 cursor-pointer shrink-0"
       >
         <ChevronDown className="w-3.5 h-3.5" />
       </button>

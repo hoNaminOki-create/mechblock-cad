@@ -187,7 +187,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+    <div className="h-screen w-screen flex flex-col bg-white text-neutral-900 overflow-hidden">
       <Toolbar />
       <main className="flex-1 flex min-h-0 overflow-hidden relative">
         <LeftSidebar />

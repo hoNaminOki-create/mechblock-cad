@@ -69,14 +69,14 @@ export function PartContextMenu() {
       ref={menuRef}
       style={{ left, top }}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-50 w-56 rounded-lg bg-slate-900/95 backdrop-blur-md border border-slate-700 shadow-2xl py-1.5 text-xs text-slate-200 select-none"
+      className="fixed z-50 w-56 rounded-lg bg-white/95 backdrop-blur-md border border-neutral-300 shadow-2xl overflow-hidden text-xs text-neutral-800 select-none"
     >
-      <div className="px-3 py-1.5 border-b border-slate-800 flex items-center gap-2">
+      <div className="px-3 py-1.5 bg-neutral-950 text-white flex items-center gap-2">
         <span
-          className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/20"
+          className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/30"
           style={{ backgroundColor: part.color }}
         />
-        <span className="font-semibold text-slate-100 truncate">
+        <span className="font-semibold text-white truncate">
           {def?.name ?? part.partTypeId}
         </span>
       </div>
@@ -86,9 +86,9 @@ export function PartContextMenu() {
         <button
           type="button"
           onClick={() => openJointToolForPart(part.instanceId)}
-          className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-violet-500/20 hover:text-violet-200 text-left cursor-pointer"
+          className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 hover:text-red-700 text-left cursor-pointer"
         >
-          <GitCommitHorizontal className="w-3.5 h-3.5 text-violet-400" />
+          <GitCommitHorizontal className="w-3.5 h-3.5 text-red-600" />
           <span>ジョイントを作成 (Joint)</span>
         </button>
 
@@ -96,9 +96,9 @@ export function PartContextMenu() {
           <button
             type="button"
             onClick={() => editExistingJoint(part.instanceId)}
-            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-violet-500/20 hover:text-violet-200 text-left cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 hover:text-red-700 text-left cursor-pointer"
           >
-            <Sliders className="w-3.5 h-3.5 text-violet-400" />
+            <Sliders className="w-3.5 h-3.5 text-red-600" />
             <span>ジョイントを編集</span>
           </button>
         )}
@@ -107,9 +107,9 @@ export function PartContextMenu() {
           <button
             type="button"
             onClick={() => detachJoint(part.instanceId)}
-            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-800 text-left cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-neutral-100 text-left cursor-pointer"
           >
-            <Unlink className="w-3.5 h-3.5 text-amber-400" />
+            <Unlink className="w-3.5 h-3.5 text-neutral-700" />
             <span>ジョイントを解除 (ルート化)</span>
           </button>
         )}
@@ -117,15 +117,15 @@ export function PartContextMenu() {
         <button
           type="button"
           onClick={() => togglePartGrounded(part.instanceId)}
-          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-amber-500/15 hover:text-amber-200 text-left cursor-pointer"
+          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-neutral-100 text-left cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Anchor className="w-3.5 h-3.5 text-amber-400" />
+            <Anchor className="w-3.5 h-3.5 text-neutral-800" />
             <span>{part.grounded ? '空間固定を解除' : '空間固定 (Ground)'}</span>
           </span>
           <span
             className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
-              part.grounded ? 'bg-amber-500/25 text-amber-300' : 'bg-slate-800 text-slate-400'
+              part.grounded ? 'bg-neutral-900 text-white' : 'bg-neutral-200 text-neutral-700'
             }`}
           >
             {part.grounded ? 'FIXED' : 'FREE'}
@@ -148,17 +148,17 @@ export function PartContextMenu() {
               });
               closeContextMenu();
             }}
-            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-emerald-500/15 hover:text-emerald-200 text-left cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-red-50 hover:text-red-700 text-left cursor-pointer"
           >
             <span className="flex items-center gap-2">
-              <PlayCircle className="w-3.5 h-3.5 text-emerald-400" />
+              <PlayCircle className="w-3.5 h-3.5 text-red-600" />
               <span>軸回転ドライバ</span>
             </span>
             <span
               className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
                 isDriving
-                  ? 'bg-emerald-500/25 text-emerald-300'
-                  : 'bg-slate-800 text-slate-400'
+                  ? 'bg-red-600 text-white'
+                  : 'bg-neutral-200 text-neutral-700'
               }`}
             >
               {isDriving ? 'ON' : 'OFF'}
@@ -167,20 +167,20 @@ export function PartContextMenu() {
         )}
       </div>
 
-      <div className="my-1 border-t border-slate-800" />
+      <div className="my-1 border-t border-neutral-200" />
 
       {/* Studio Manipulation section */}
       <div className="py-1">
         <button
           type="button"
           onClick={() => startMovingPart(part.instanceId, 'click')}
-          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-slate-800 text-left cursor-pointer"
+          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-neutral-100 text-left cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Move className="w-3.5 h-3.5 text-cyan-400" />
+            <Move className="w-3.5 h-3.5 text-neutral-800" />
             <span>移動してスナップ</span>
           </span>
-          <span className="text-[10px] text-slate-500 font-mono">M</span>
+          <span className="text-[10px] text-neutral-500 font-mono">M</span>
         </button>
 
         <button
@@ -189,25 +189,25 @@ export function PartContextMenu() {
             closeContextMenu();
             duplicateSelectedPart();
           }}
-          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-slate-800 text-left cursor-pointer"
+          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-neutral-100 text-left cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Copy className="w-3.5 h-3.5 text-sky-400" />
+            <Copy className="w-3.5 h-3.5 text-neutral-800" />
             <span>複製</span>
           </span>
-          <span className="text-[10px] text-slate-500 font-mono">D</span>
+          <span className="text-[10px] text-neutral-500 font-mono">D</span>
         </button>
 
         <button
           type="button"
           onClick={() => deletePart(part.instanceId)}
-          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-rose-500/20 text-rose-300 text-left cursor-pointer"
+          className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-red-50 text-red-600 text-left cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+            <Trash2 className="w-3.5 h-3.5 text-red-600" />
             <span>削除</span>
           </span>
-          <span className="text-[10px] text-rose-400/70 font-mono">Del</span>
+          <span className="text-[10px] text-red-500 font-mono">Del</span>
         </button>
       </div>
     </div>

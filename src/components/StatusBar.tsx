@@ -13,13 +13,13 @@ export function StatusBar() {
     statusMessage?.type === 'success' ? (
       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
     ) : statusMessage?.type === 'error' ? (
-      <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+      <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
     ) : (
-      <Info className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+      <Info className="w-3.5 h-3.5 text-red-400 shrink-0" />
     );
 
   return (
-    <footer className="h-6 border-t border-slate-800/90 bg-slate-950/95 px-2.5 flex items-center justify-between text-[10px] shrink-0 gap-3">
+    <footer className="h-6 border-t border-neutral-800 bg-neutral-950 px-2.5 flex items-center justify-between text-[10px] text-neutral-300 shrink-0 gap-3">
       <div className="flex items-center gap-2 min-w-0">
         {statusMessage ? (
           <>
@@ -27,10 +27,10 @@ export function StatusBar() {
             <span
               className={`truncate ${
                 statusMessage.type === 'error'
-                  ? 'text-rose-300'
+                  ? 'text-red-400'
                   : statusMessage.type === 'success'
-                    ? 'text-emerald-300'
-                    : 'text-slate-300'
+                    ? 'text-emerald-400'
+                    : 'text-neutral-200'
               }`}
             >
               {statusMessage.text}
@@ -43,13 +43,13 @@ export function StatusBar() {
             <button
               type="button"
               onClick={clearStatus}
-              className="text-slate-500 hover:text-slate-300 ml-1 cursor-pointer"
+              className="text-neutral-400 hover:text-white ml-1 cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
           </>
         ) : (
-          <span className="text-slate-400">
+          <span className="text-neutral-300">
             {movingInstanceId
               ? '移動中: ←/→(90°回転), ↑/↓(スライド), Tab(接続穴), F(反転), Esc(取消)'
               : toolMode === 'joint'
@@ -63,7 +63,7 @@ export function StatusBar() {
         )}
       </div>
 
-      <div className="text-slate-500 shrink-0 font-mono">
+      <div className="text-neutral-400 shrink-0 font-mono">
         1 Stud = 8.0 mm | 干渉判定: {interferenceEnabled ? 'ON' : 'OFF'} | パーツ数: {partsCount}
       </div>
     </footer>

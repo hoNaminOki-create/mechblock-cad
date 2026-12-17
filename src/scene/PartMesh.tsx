@@ -402,16 +402,16 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const emissiveColor = isColliding
     ? '#ef4444'
     : isSelected
-      ? '#38bdf8'
+      ? '#dc2626'
       : hoveredPart
-        ? '#94a3b8'
+        ? '#52525b'
         : '#000000';
   const emissiveIntensity = isColliding
     ? 0.55
     : isSelected
-      ? 0.22
+      ? 0.18
       : hoveredPart
-        ? 0.1
+        ? 0.08
         : 0;
 
   return (
@@ -463,10 +463,10 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
               isColliding
                 ? '#fecaca'
                 : isSelected
-                  ? '#7dd3fc'
+                  ? '#dc2626'
                   : isRubber
-                    ? '#0b0f14'
-                    : '#0f172a'
+                    ? '#09090b'
+                    : '#171717'
             }
           />
         )}
@@ -484,9 +484,9 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
           >
             <mesh geometry={DRIVE_ARC_GEOM} renderOrder={12}>
               <meshBasicMaterial
-                color={isPlaying ? '#10b981' : '#34d399'}
+                color={isPlaying ? '#dc2626' : '#171717'}
                 transparent
-                opacity={isPlaying ? 0.95 : 0.72}
+                opacity={isPlaying ? 0.95 : 0.78}
                 depthTest={false}
                 side={THREE.DoubleSide}
               />
@@ -498,9 +498,9 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
               renderOrder={12}
             >
               <meshBasicMaterial
-                color={isPlaying ? '#10b981' : '#34d399'}
+                color={isPlaying ? '#dc2626' : '#171717'}
                 transparent
-                opacity={isPlaying ? 0.95 : 0.72}
+                opacity={isPlaying ? 0.95 : 0.78}
                 depthTest={false}
                 side={THREE.DoubleSide}
               />
@@ -550,26 +550,26 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
           !isJoint1;
 
         const markerColor = isJoint1
-          ? '#a855f7'
+          ? '#dc2626'
           : isJoint2 || isMateFirst
-            ? '#22c55e'
+            ? '#16a34a'
             : toolMode === 'joint'
               ? isJoint2Candidate
                 ? isHovered
-                  ? '#34d399'
-                  : '#10b981'
+                  ? '#22c55e'
+                  : '#16a34a'
                 : isHovered
-                  ? '#c084fc'
-                  : '#8b5cf6'
+                  ? '#ef4444'
+                  : '#dc2626'
               : toolMode === 'mate'
                 ? isHovered
-                  ? '#4ade80'
-                  : '#f59e0b'
+                  ? '#16a34a'
+                  : '#d97706'
                 : toolMode === 'place'
                   ? isHovered
-                    ? '#38bdf8'
-                    : '#0ea5e9'
-                  : '#cbd5e1';
+                    ? '#ef4444'
+                    : '#dc2626'
+                  : '#52525b';
 
         const ringQuat = computeConnectorOrientation(conn.localDirection);
         const radius = isPinned || isHovered ? 2.8 : 2.1;

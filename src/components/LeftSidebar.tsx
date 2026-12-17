@@ -148,26 +148,26 @@ export function LeftSidebar() {
   if (!leftPanelOpen) return null;
 
   return (
-    <aside className="w-64 border-r border-slate-800/90 bg-slate-900/90 flex flex-col shrink-0 overflow-hidden select-none">
+    <aside className="w-64 border-r border-neutral-200 bg-white text-neutral-900 flex flex-col shrink-0 overflow-hidden select-none">
       {/* Studio-style Visual Parts Palette */}
-      <div className="p-2.5 border-b border-slate-800/90 flex-1 flex flex-col min-h-0 overflow-hidden">
+      <div className="p-2.5 border-b border-neutral-200 flex-1 flex flex-col min-h-0 overflow-hidden">
         <div className="flex items-center justify-between mb-1.5 shrink-0">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <PackagePlus className="w-3.5 h-3.5 text-sky-400" />
+          <h2 className="text-[11px] font-bold uppercase tracking-wider text-neutral-900 flex items-center gap-1.5">
+            <PackagePlus className="w-3.5 h-3.5 text-red-600" />
             パーツ ({filteredParts.length})
           </h2>
-          <span className="text-[10px] text-slate-500">クリック/ドラッグ</span>
+          <span className="text-[10px] text-neutral-500">クリック/ドラッグ</span>
         </div>
 
         {/* Search Input */}
         <div className="relative mb-1.5 shrink-0">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="検索 (モーター, ゴム, タイヤ, 24T...)"
-            className="w-full pl-7 pr-2 py-1 text-[11px] bg-slate-950/90 border border-slate-800 rounded text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500/60"
+            className="w-full pl-7 pr-2 py-1 text-[11px] bg-neutral-50 border border-neutral-300 rounded text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-red-600 focus:bg-white"
           />
         </div>
 
@@ -176,22 +176,22 @@ export function LeftSidebar() {
           <button
             type="button"
             onClick={() => setPaletteColorsOpen((v) => !v)}
-            className="w-full flex items-center justify-between text-[11px] text-slate-400 hover:text-slate-200 px-1.5 py-1 rounded bg-slate-950/60 border border-slate-800/80 cursor-pointer"
+            className="w-full flex items-center justify-between text-[11px] text-neutral-700 hover:text-neutral-950 px-1.5 py-1 rounded bg-neutral-50 border border-neutral-200 cursor-pointer"
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <span
-                className="w-3 h-3 rounded-xs border border-black/50 shrink-0"
+                className="w-3 h-3 rounded-xs border border-black/30 shrink-0"
                 style={{ backgroundColor: activeColor }}
               />
-              <span className="truncate font-mono text-[10px] text-slate-200">
+              <span className="truncate font-mono text-[10px] font-semibold text-neutral-900">
                 {activeColorInfo ? `${activeColorInfo.code}` : activeColor}
               </span>
-              <span className="text-[10px] text-slate-500">({availableColors.length}色)</span>
+              <span className="text-[10px] text-neutral-500">({availableColors.length}色)</span>
             </span>
             {paletteColorsOpen ? (
-              <ChevronDown className="w-3 h-3 text-slate-500 shrink-0" />
+              <ChevronDown className="w-3 h-3 text-neutral-500 shrink-0" />
             ) : (
-              <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />
+              <ChevronRight className="w-3 h-3 text-neutral-500 shrink-0" />
             )}
           </button>
           {paletteColorsOpen && (
@@ -204,8 +204,8 @@ export function LeftSidebar() {
                   onClick={() => setActiveColor(c.hex)}
                   className={`h-4 rounded border transition-transform cursor-pointer ${
                     activeColor.toUpperCase() === c.hex.toUpperCase()
-                      ? 'border-sky-400 scale-110 ring-1 ring-sky-400/50'
-                      : 'border-slate-700 hover:scale-105'
+                      ? 'border-red-600 scale-110 ring-2 ring-red-600/30'
+                      : 'border-neutral-300 hover:scale-105'
                   }`}
                   style={{ backgroundColor: c.hex }}
                 />
@@ -221,10 +221,10 @@ export function LeftSidebar() {
               key={tab.id}
               type="button"
               onClick={() => setCategoryFilter(tab.id)}
-              className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors ${
+              className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors border ${
                 categoryFilter === tab.id
-                  ? 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
-                  : 'bg-slate-800/70 text-slate-400 hover:text-slate-200 border border-slate-800'
+                  ? 'bg-red-600 text-white border-red-600'
+                  : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 hover:text-neutral-950 border-neutral-200'
               }`}
             >
               {tab.label}
@@ -235,7 +235,7 @@ export function LeftSidebar() {
         {/* 2-Column Visual Part Cards Grid */}
         <div className="flex-1 overflow-y-auto pr-1">
           {filteredParts.length === 0 ? (
-            <p className="text-xs text-slate-500 text-center py-6">
+            <p className="text-xs text-neutral-500 text-center py-6">
               一致するパーツがありません
             </p>
           ) : (
@@ -263,8 +263,8 @@ export function LeftSidebar() {
                     title="ドラッグして3Dへドロップ、またはクリックで連続配置"
                     className={`rounded-lg p-1.5 flex flex-col items-center border transition-colors cursor-grab active:cursor-grabbing ${
                       active
-                        ? 'bg-sky-500/20 border-sky-500/60 text-sky-100'
-                        : 'bg-slate-950/70 border-slate-800 hover:border-slate-600 hover:bg-slate-800/70 text-slate-300'
+                        ? 'bg-red-50 border-red-600 text-red-950 shadow-xs'
+                        : 'bg-white border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-neutral-800'
                     }`}
                   >
                     <PartThumbnail partTypeId={item.id} color={thumbColor} />
@@ -281,7 +281,7 @@ export function LeftSidebar() {
 
       {/* Collapsible Hierarchical Assembly Graph & Joints Browser */}
       <div
-        className={`flex flex-col overflow-hidden bg-slate-950/60 shrink-0 ${
+        className={`flex flex-col overflow-hidden bg-neutral-50 shrink-0 ${
           structureOpen ? 'h-48 p-2' : 'px-2 py-1.5'
         }`}
       >
@@ -289,7 +289,7 @@ export function LeftSidebar() {
           <button
             type="button"
             onClick={() => setStructureOpen((v) => !v)}
-            className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+            className="p-1 rounded hover:bg-neutral-200 text-neutral-600 hover:text-neutral-900 cursor-pointer"
             title={structureOpen ? '構造ツリーを折りたたむ' : '構造ツリー・ジョイント一覧を開く'}
           >
             {structureOpen ? (
@@ -298,7 +298,7 @@ export function LeftSidebar() {
               <ChevronRight className="w-3.5 h-3.5" />
             )}
           </button>
-          <div className="flex-1 grid grid-cols-2 gap-1 bg-slate-900 p-0.5 rounded-md border border-slate-800">
+          <div className="flex-1 grid grid-cols-2 gap-1 bg-neutral-200/80 p-0.5 rounded-md border border-neutral-300">
             <button
               type="button"
               onClick={() => {
@@ -307,11 +307,11 @@ export function LeftSidebar() {
               }}
               className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
                 structureOpen && browserTab === 'components'
-                  ? 'bg-slate-800 text-slate-100'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-neutral-900 text-white'
+                  : 'text-neutral-700 hover:text-neutral-950'
               }`}
             >
-              <Network className="w-3 h-3 text-emerald-400" />
+              <Network className="w-3 h-3 text-red-500" />
               <span>グラフ ({allParts.length})</span>
             </button>
             <button
@@ -322,11 +322,11 @@ export function LeftSidebar() {
               }}
               className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
                 structureOpen && browserTab === 'joints'
-                  ? 'bg-slate-800 text-slate-100'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-neutral-900 text-white'
+                  : 'text-neutral-700 hover:text-neutral-950'
               }`}
             >
-              <GitCommitHorizontal className="w-3 h-3 text-violet-400" />
+              <GitCommitHorizontal className="w-3 h-3 text-red-500" />
               <span>ジョイント ({jointItems.length})</span>
             </button>
           </div>
@@ -339,7 +339,7 @@ export function LeftSidebar() {
           ) : (
             <div className="h-full overflow-y-auto space-y-0.5 pr-1">
               {jointItems.length === 0 ? (
-                <p className="text-xs text-slate-500 py-4 text-center">
+                <p className="text-xs text-neutral-500 py-4 text-center">
                   ジョイントがありません
                 </p>
               ) : (
@@ -349,14 +349,14 @@ export function LeftSidebar() {
                 onClick={() => selectPart(j.instanceId)}
                 className={`flex items-center justify-between gap-1.5 px-2 py-1.5 rounded text-[11px] border cursor-pointer ${
                   selectedInstanceId === j.instanceId
-                    ? 'bg-violet-500/15 border-violet-500/40 text-slate-100'
-                    : 'bg-slate-900/70 border-slate-800/80 text-slate-300 hover:bg-slate-800/70'
+                    ? 'bg-red-50 border-red-500 text-neutral-950'
+                    : 'bg-white border-neutral-200 text-neutral-800 hover:border-neutral-400'
                 }`}
               >
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{j.label}</div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
-                    <span className="px-1 rounded bg-slate-800 text-violet-300 font-mono">
+                  <div className="flex items-center gap-1.5 text-[10px] text-neutral-500">
+                    <span className="px-1 rounded bg-neutral-900 text-white font-mono">
                       {j.badge}
                     </span>
                     <span className="truncate">{j.sublabel}</span>
@@ -372,7 +372,7 @@ export function LeftSidebar() {
                           e.stopPropagation();
                           editExistingJoint(j.instanceId);
                         }}
-                        className="p-1 rounded hover:bg-slate-700 text-violet-300 cursor-pointer"
+                        className="p-1 rounded hover:bg-neutral-200 text-neutral-700 cursor-pointer"
                       >
                         <GitCommitHorizontal className="w-3 h-3" />
                       </button>
@@ -383,7 +383,7 @@ export function LeftSidebar() {
                           e.stopPropagation();
                           detachJoint(j.instanceId);
                         }}
-                        className="p-1 rounded hover:bg-rose-500/20 text-rose-400 cursor-pointer"
+                        className="p-1 rounded hover:bg-red-100 text-red-600 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -397,7 +397,7 @@ export function LeftSidebar() {
                           e.stopPropagation();
                           flipMateSolution(j.instanceId, j.secondaryIndex);
                         }}
-                        className="p-1 rounded hover:bg-slate-700 text-amber-300 cursor-pointer"
+                        className="p-1 rounded hover:bg-neutral-200 text-neutral-800 cursor-pointer"
                       >
                         <Link2 className="w-3 h-3" />
                       </button>
@@ -408,7 +408,7 @@ export function LeftSidebar() {
                           e.stopPropagation();
                           removeSecondaryConstraint(j.instanceId, j.secondaryIndex!);
                         }}
-                        className="p-1 rounded hover:bg-rose-500/20 text-rose-400 cursor-pointer"
+                        className="p-1 rounded hover:bg-red-100 text-red-600 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
