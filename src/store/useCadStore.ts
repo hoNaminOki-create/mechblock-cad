@@ -50,6 +50,7 @@ import {
 import {
   areConnectorsCompatible,
   areJointConnectorsCompatible,
+  formatConnectorMismatchReason,
 } from '../solver/mateSolver';
 import {
   rerootSubtreeAt,
@@ -326,6 +327,47 @@ function cloneParts(parts: Record<string, PlacedPart>): Record<string, PlacedPar
   return JSON.parse(JSON.stringify(parts)) as Record<string, PlacedPart>;
 }
 
+/**
+ * 移動・再接続された部分木または連結グループ (`movingGroupIds`) と、
+ * それ以外の静止側パーツとの間を結んでいた secondaryConstraints を解除する。
+ * （例: ピンを別の穴へ移動した際に、元のビームとの古い閉ループ拘束が残ってピン無しジョイントになるのを防ぐ）
+ */
+function pruneCrossBoundarySecondaryConstraints(
+  parts: Record<string, PlacedPart>,
+  movingGroupIds: Set<string>,
+): void {
+  for (const part of Object.values(parts)) {
+    if (part.secondaryConstraints.length === 0) continue;
+    const ownerInGroup = movingGroupIds.has(part.instanceId);
+    part.secondaryConstraints = part.secondaryConstraints.filter((sc) => {
+      const targetInGroup = movingGroupIds.has(sc.targetInstanceId);
+      return ownerInGroup === targetInGroup;
+    });
+  }
+}
+
+/**
+ * プロジェクト読み込み時に、物理的な締結ペアを持たない不正な secondaryConstraints
+ * （PIN_HOLE 同士の直接接続など）を除去する。
+ */
+function sanitizeIncompatibleSecondaryConstraints(
+  parts: Record<string, PlacedPart>,
+): Record<string, PlacedPart> {
+  const nextParts = cloneParts(parts);
+  for (const part of Object.values(nextParts)) {
+    if (part.secondaryConstraints.length === 0) continue;
+    const ownerDef = PARTS_CATALOG[part.partTypeId];
+    part.secondaryConstraints = part.secondaryConstraints.filter((sc) => {
+      const targetPart = nextParts[sc.targetInstanceId];
+      const targetDef = targetPart ? PARTS_CATALOG[targetPart.partTypeId] : undefined;
+      const connA = ownerDef?.connectors.find((c) => c.id === sc.myConnectorId);
+      const connB = targetDef?.connectors.find((c) => c.id === sc.targetConnectorId);
+      return Boolean(connA && connB && areJointConnectorsCompatible(connA.type, connB.type));
+    });
+  }
+  return nextParts;
+}
+
 let idCounter = 1;
 function createInstanceId(prefix: string): string {
   const id = `${prefix}_${Date.now().toString(36)}_${idCounter}`;
@@ -430,8 +472,8 @@ function createPresetParts(presetId: PresetId): {
             {
               kind: 'slider_mate',
               myConnectorId: 'hole_6',
-              targetInstanceId: 'piston',
-              targetConnectorId: 'pin_hole',
+              targetInstanceId: 'pin_piston',
+              targetConnectorId: 'pin_b',
               solutionIndex: 0,
             },
           ],
@@ -568,8 +610,8 @@ function createPresetParts(presetId: PresetId): {
             {
               kind: 'revolute_mate',
               myConnectorId: 'hole_6',
-              targetInstanceId: 'rocker',
-              targetConnectorId: 'hole_4',
+              targetInstanceId: 'pin_joint_end',
+              targetConnectorId: 'pin_b',
               solutionIndex: 0,
             },
           ],
@@ -623,7 +665,7 @@ function createPresetParts(presetId: PresetId): {
   if (presetId === 'mate_demo') {
     return {
       selectedId: 'arm_left',
-      info: '2点合致デモを読み込みました。「2点合致 (Mate)」モードで赤ビーム先端と青ビーム先端をクリックしてください。',
+      info: '2点合致デモを読み込みました。「2点合致 (Mate)」モードで赤ビーム先端の穴と青ビーム先端のピンをクリックしてください。',
       parts: {
         base_beam: {
           instanceId: 'base_beam',
@@ -635,7 +677,7 @@ function createPresetParts(presetId: PresetId): {
         },
         pin_left: {
           instanceId: 'pin_left',
-          partTypeId: 'pin_2L',
+          partTypeId: 'pin_3L',
           color: BLK,
           parentConnection: {
             parentInstanceId: 'base_beam',
@@ -684,8 +726,22 @@ function createPresetParts(presetId: PresetId): {
             parentConnectorId: 'pin_b',
             myConnectorId: 'hole_0',
             jointType: 'revolute',
-            angleOffset: (130 * Math.PI) / 180,
-            slideOffset: STUD_PITCH,
+            angleOffset: (65 * Math.PI) / 180,
+            slideOffset: 0,
+          },
+          secondaryConstraints: [],
+        },
+        pin_mate: {
+          instanceId: 'pin_mate',
+          partTypeId: 'pin_2L',
+          color: BLK,
+          parentConnection: {
+            parentInstanceId: 'arm_right',
+            parentConnectorId: 'hole_4',
+            myConnectorId: 'pin_a',
+            jointType: 'rigid',
+            angleOffset: 0,
+            slideOffset: 0,
           },
           secondaryConstraints: [],
         },
@@ -765,8 +821,8 @@ function createPresetParts(presetId: PresetId): {
           {
             kind: 'revolute_mate',
             myConnectorId: 'hole_6',
-            targetInstanceId: 'rocker',
-            targetConnectorId: 'hole_4',
+            targetInstanceId: 'pin_joint_end',
+            targetConnectorId: 'pin_b',
             solutionIndex: 0,
           },
         ],
@@ -1740,9 +1796,7 @@ export const useCadStore = create<CadState>((set, get) => ({
 
             otherConnPos.set(...otherConn.worldPosition);
             const dist = myConnPos.distanceTo(otherConnPos);
-            const maxSnapDist =
-              otherConn.type === 'PIN_HOLE' && myConn.type === 'PIN_HOLE' ? 2.0 : SNAP_RADIUS_MM;
-            if (dist > maxSnapDist) continue;
+            if (dist > SNAP_RADIUS_MM) continue;
 
             otherConnAxis.set(...otherConn.worldAxis).normalize();
             if (Math.abs(myConnAxis.dot(otherConnAxis)) < 0.75) continue;
@@ -1828,8 +1882,6 @@ export const useCadStore = create<CadState>((set, get) => ({
       const isPinMate =
         (bestMatch.parentConnType === 'PIN' && bestMatch.myConnType === 'PIN_HOLE') ||
         (bestMatch.parentConnType === 'PIN_HOLE' && bestMatch.myConnType === 'PIN');
-      const isHoleToHole =
-        bestMatch.parentConnType === 'PIN_HOLE' && bestMatch.myConnType === 'PIN_HOLE';
 
       const snapCandidates: { slideOffset: number; flipped: boolean }[] = [];
       if (isPinMate) {
@@ -1844,13 +1896,6 @@ export const useCadStore = create<CadState>((set, get) => ({
         snapCandidates.push(
           { slideOffset: sA, flipped: defaultFlipped },
           { slideOffset: sB, flipped: !defaultFlipped },
-        );
-      } else if (isHoleToHole) {
-        snapCandidates.push(
-          { slideOffset: STUD_PITCH, flipped: defaultFlipped },
-          { slideOffset: -STUD_PITCH, flipped: defaultFlipped },
-          { slideOffset: STUD_PITCH, flipped: !defaultFlipped },
-          { slideOffset: -STUD_PITCH, flipped: !defaultFlipped },
         );
       } else {
         snapCandidates.push(
@@ -2062,6 +2107,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     state.pushHistorySnapshot();
     const groupSet = new Set(gd.movingGroupIds);
     let nextParts = cloneParts(state.parts);
+    pruneCrossBoundarySecondaryConstraints(nextParts, groupSet);
     const solvedScene = state.computedAssembly.solvedScene;
     let statusText = `${groupSet.size} 個の連結パーツを剛体として一体移動しました。`;
 
@@ -2377,25 +2423,32 @@ export const useCadStore = create<CadState>((set, get) => ({
       return;
     }
 
+    if (!areConnectorsCompatible(parentConn.type, compatibleConn.type)) {
+      set({
+        statusMessage: {
+          type: 'error',
+          text: formatConnectorMismatchReason(parentConn.type, compatibleConn.type),
+        },
+      });
+      return;
+    }
+
     const desiredAngle = overrides?.angleOffset ?? state.placeAngleOffset;
     const desiredFlipped = overrides?.flipped ?? state.placeFlipped;
     const isPinMate =
       (parentConn.type === 'PIN' && compatibleConn.type === 'PIN_HOLE') ||
       (parentConn.type === 'PIN_HOLE' && compatibleConn.type === 'PIN');
     const pinIsParent = parentConn.type === 'PIN';
-    const baseSlide =
-      parentConn.type === 'PIN_HOLE' && compatibleConn.type === 'PIN_HOLE'
-        ? STUD_PITCH
-        : isPinMate
-          ? (() => {
-              const flush = computeFlushPinSlideOffset(
-                pinIsParent ? parentConn : compatibleConn,
-                pinIsParent ? childDef : parentDef,
-                pinIsParent,
-              );
-              return pinIsParent || !desiredFlipped ? flush : -flush;
-            })()
-          : 0;
+    const baseSlide = isPinMate
+      ? (() => {
+          const flush = computeFlushPinSlideOffset(
+            pinIsParent ? parentConn : compatibleConn,
+            pinIsParent ? childDef : parentDef,
+            pinIsParent,
+          );
+          return pinIsParent || !desiredFlipped ? flush : -flush;
+        })()
+      : 0;
     const desiredSlide = overrides?.slideOffset ?? baseSlide + state.placeSlideOffset;
 
     const resolvedOffset =
@@ -2895,6 +2948,16 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     if (!chosenConn) return;
 
+    if (!areConnectorsCompatible(parentConn.type, chosenConn.type)) {
+      set({
+        statusMessage: {
+          type: 'error',
+          text: formatConnectorMismatchReason(parentConn.type, chosenConn.type),
+        },
+      });
+      return;
+    }
+
     const filteredParts: Record<string, PlacedPart> = {};
     for (const [id, p] of Object.entries(state.parts)) {
       if (!movingGroupIds.has(id)) filteredParts[id] = p;
@@ -2906,19 +2969,16 @@ export const useCadStore = create<CadState>((set, get) => ({
       (parentConn.type === 'PIN' && chosenConn.type === 'PIN_HOLE') ||
       (parentConn.type === 'PIN_HOLE' && chosenConn.type === 'PIN');
     const pinIsParent = parentConn.type === 'PIN';
-    const baseSlide =
-      parentConn.type === 'PIN_HOLE' && chosenConn.type === 'PIN_HOLE'
-        ? STUD_PITCH
-        : isPinMate
-          ? (() => {
-              const flush = computeFlushPinSlideOffset(
-                pinIsParent ? parentConn : chosenConn,
-                pinIsParent ? movingDef : parentDef,
-                pinIsParent,
-              );
-              return pinIsParent || !desiredFlipped ? flush : -flush;
-            })()
-          : 0;
+    const baseSlide = isPinMate
+      ? (() => {
+          const flush = computeFlushPinSlideOffset(
+            pinIsParent ? parentConn : chosenConn,
+            pinIsParent ? movingDef : parentDef,
+            pinIsParent,
+          );
+          return pinIsParent || !desiredFlipped ? flush : -flush;
+        })()
+      : 0;
     const desiredSlide = overrides?.slideOffset ?? (isPinMate ? baseSlide : state.placeSlideOffset);
 
     const resolvedOffset =
@@ -2959,6 +3019,7 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     state.pushHistorySnapshot();
     let nextParts = cloneParts(state.parts);
+    pruneCrossBoundarySecondaryConstraints(nextParts, movingGroupIds);
     if (!detachesFromGrounded && nextParts[movingId]?.parentConnection) {
       nextParts = rerootSubtreeAt(nextParts, PARTS_CATALOG, movingId);
     }
@@ -3066,6 +3127,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     const oldMovingMatrix = solvedScene[movingId]?.worldMatrix.clone() ?? new THREE.Matrix4();
 
     let previewParts = cloneParts(state.parts);
+    pruneCrossBoundarySecondaryConstraints(previewParts, movingGroupIds);
     if (!detachesFromGrounded && previewParts[movingId]?.parentConnection) {
       previewParts = rerootSubtreeAt(previewParts, PARTS_CATALOG, movingId);
     }
@@ -3294,10 +3356,11 @@ export const useCadStore = create<CadState>((set, get) => ({
       }
     }
 
-    // Remap secondaryConstraints owned by or targeting `instanceId`
+    // Remap secondaryConstraints owned by or targeting `instanceId`, removing any without a valid replacement
     for (const p of Object.values(nextParts)) {
-      for (const sc of p.secondaryConstraints) {
-        if (p.instanceId === instanceId) {
+      if (p.secondaryConstraints.length === 0) continue;
+      if (p.instanceId === instanceId) {
+        p.secondaryConstraints = p.secondaryConstraints.filter((sc) => {
           const targetPart = nextParts[sc.targetInstanceId];
           const targetConn = targetPart
             ? PARTS_CATALOG[targetPart.partTypeId]?.connectors.find(
@@ -3305,18 +3368,29 @@ export const useCadStore = create<CadState>((set, get) => ({
               )
             : undefined;
           const mapped = targetConn
-            ? pickNearestCompatibleConn(targetConn.type, sc.myConnectorId, false)
+            ? pickNearestCompatibleConn(targetConn.type, sc.myConnectorId, true) ??
+              pickNearestCompatibleConn(targetConn.type, sc.myConnectorId, false)
             : undefined;
-          if (mapped) sc.myConnectorId = mapped.id;
-        } else if (sc.targetInstanceId === instanceId) {
+          if (!mapped) return false;
+          usedNewConnIds.add(mapped.id);
+          sc.myConnectorId = mapped.id;
+          return true;
+        });
+      } else {
+        p.secondaryConstraints = p.secondaryConstraints.filter((sc) => {
+          if (sc.targetInstanceId !== instanceId) return true;
           const ownerConn = PARTS_CATALOG[p.partTypeId]?.connectors.find(
             (c) => c.id === sc.myConnectorId,
           );
           const mapped = ownerConn
-            ? pickNearestCompatibleConn(ownerConn.type, sc.targetConnectorId, false)
+            ? pickNearestCompatibleConn(ownerConn.type, sc.targetConnectorId, true) ??
+              pickNearestCompatibleConn(ownerConn.type, sc.targetConnectorId, false)
             : undefined;
-          if (mapped) sc.targetConnectorId = mapped.id;
-        }
+          if (!mapped) return false;
+          usedNewConnIds.add(mapped.id);
+          sc.targetConnectorId = mapped.id;
+          return true;
+        });
       }
     }
 
@@ -3494,19 +3568,108 @@ export const useCadStore = create<CadState>((set, get) => ({
       return;
     }
 
-    const solved = solveSceneGraph(state.parts, PARTS_CATALOG)[instanceId];
+    const fullSolved = solveSceneGraph(state.parts, PARTS_CATALOG);
+    const solved = fullSolved[instanceId];
     if (!solved) return;
 
     state.pushHistorySnapshot();
     const nextParts = cloneParts(state.parts);
-    nextParts[instanceId] = {
-      ...nextParts[instanceId],
-      parentConnection: null,
-      rootTransform: {
-        position: [...solved.worldTransform.position],
-        quaternion: [...solved.worldTransform.quaternion],
-      },
+    const subtreeIds = collectSubtreeIds(nextParts, instanceId);
+    const targetPart = nextParts[instanceId];
+
+    // Check if instanceId is held by a closed-loop secondaryConstraint to another part outside its subtree.
+    // If so, promote that physical constraint into parentConnection instead of floating the part with a stale constraint.
+    let promoted = false;
+    const tryPromote = (
+      otherId: string,
+      otherConnId: string,
+      myConnId: string,
+    ): boolean => {
+      if (subtreeIds.has(otherId)) return false;
+      const otherPart = nextParts[otherId];
+      const otherConnWorld = fullSolved[otherId]?.connectors[otherConnId]?.worldMatrix;
+      const myConnWorld = solved.connectors[myConnId]?.worldMatrix;
+      if (!otherPart || !otherConnWorld || !myConnWorld) return false;
+
+      const otherDef = PARTS_CATALOG[otherPart.partTypeId];
+      const myDef = PARTS_CATALOG[targetPart.partTypeId];
+      const otherConnDef = otherDef?.connectors.find((c) => c.id === otherConnId);
+      const myConnDef = myDef?.connectors.find((c) => c.id === myConnId);
+      if (
+        !otherConnDef ||
+        !myConnDef ||
+        !areJointConnectorsCompatible(otherConnDef.type, myConnDef.type)
+      ) {
+        return false;
+      }
+
+      const rel = otherConnWorld.clone().invert().multiply(myConnWorld);
+      const e = rel.elements;
+      const flipped = e[10] < 0;
+      const slideOffset = Math.round(e[14] * 100) / 100;
+      const angleOffset = Math.atan2(-e[4], e[5]);
+      const rawJt = inferDefaultJointType(
+        myConnDef.type,
+        otherConnDef.type,
+        myDef.category,
+        myConnDef.length,
+        otherConnDef.length,
+      );
+      const jointType = sanitizeJointTypeForConnectors(
+        rawJt,
+        otherConnDef.type,
+        myConnDef.type,
+      );
+
+      targetPart.rootTransform = undefined;
+      targetPart.parentConnection = {
+        parentInstanceId: otherId,
+        parentConnectorId: otherConnId,
+        myConnectorId: myConnId,
+        jointType,
+        angleOffset,
+        slideOffset,
+        flipped,
+      };
+      return true;
     };
+
+    for (let i = 0; i < targetPart.secondaryConstraints.length; i++) {
+      const sc = targetPart.secondaryConstraints[i];
+      if (tryPromote(sc.targetInstanceId, sc.targetConnectorId, sc.myConnectorId)) {
+        targetPart.secondaryConstraints.splice(i, 1);
+        promoted = true;
+        break;
+      }
+    }
+
+    if (!promoted) {
+      for (const other of Object.values(nextParts)) {
+        if (subtreeIds.has(other.instanceId)) continue;
+        const idx = other.secondaryConstraints.findIndex(
+          (sc) => sc.targetInstanceId === instanceId,
+        );
+        if (idx >= 0) {
+          const sc = other.secondaryConstraints[idx];
+          if (tryPromote(other.instanceId, sc.myConnectorId, sc.targetConnectorId)) {
+            other.secondaryConstraints.splice(idx, 1);
+            promoted = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!promoted) {
+      nextParts[instanceId] = {
+        ...nextParts[instanceId],
+        parentConnection: null,
+        rootTransform: {
+          position: [...solved.worldTransform.position],
+          quaternion: [...solved.worldTransform.quaternion],
+        },
+      };
+    }
 
     const computed = computeWithState(nextParts, 0);
     set((prev) => ({
@@ -3521,7 +3684,9 @@ export const useCadStore = create<CadState>((set, get) => ({
       computedAssembly: computed,
       statusMessage: {
         type: 'info',
-        text: 'ジョイントを解除し、現在の空間位置でルートパーツ化しました。',
+        text: promoted
+          ? '主ジョイントを解除し、締結されていた別側ジョイントへ接続を切り替えました。'
+          : 'ジョイントを解除し、現在の空間位置でルートパーツ化しました。',
       },
     }));
   },
@@ -3608,18 +3773,10 @@ export const useCadStore = create<CadState>((set, get) => ({
       : undefined;
 
     if (!conn1 || !conn2 || !areJointConnectorsCompatible(conn1.type, conn2.type)) {
-      const mismatchReason =
-        conn1?.type === 'PIN_HOLE' && conn2?.type === 'PIN_HOLE'
-          ? 'ビーム等の穴同士は直接ジョイントできません。もう一方はピンまたはアクスルを選択してください。'
-          : conn1?.type === 'AXLE_HOLE' && conn2?.type !== 'AXLE'
-            ? 'アクスル穴（十字穴）にはアクスル（十字軸）を選択してください。'
-            : conn1?.type === 'PIN' && conn2?.type === 'PIN'
-              ? 'ピン同士は直接ジョイントできません。もう一方はビームやブロックの穴を選択してください。'
-              : 'このコネクタ同士はジョイントできません。対応するオス/メス（穴とピン・アクスル等）を選択してください。';
       set({
         statusMessage: {
           type: 'error',
-          text: mismatchReason,
+          text: formatConnectorMismatchReason(conn1?.type, conn2?.type),
         },
       });
       return;
@@ -3634,8 +3791,7 @@ export const useCadStore = create<CadState>((set, get) => ({
             conn2.type,
           )
         : 'revolute';
-    const slideOffsetMm =
-      conn1?.type === 'PIN_HOLE' && conn2?.type === 'PIN_HOLE' ? STUD_PITCH : 0;
+    const slideOffsetMm = 0;
 
     const analysis = analyzeJointConnection(
       component1.instanceId,
@@ -3715,6 +3871,22 @@ export const useCadStore = create<CadState>((set, get) => ({
     const comp1Part = state.parts[component1.instanceId];
     const comp2Part = state.parts[component2.instanceId];
     if (!comp1Part || !comp2Part) return;
+
+    const conn1Def = PARTS_CATALOG[comp1Part.partTypeId]?.connectors.find(
+      (c) => c.id === component1.connectorId,
+    );
+    const conn2Def = PARTS_CATALOG[comp2Part.partTypeId]?.connectors.find(
+      (c) => c.id === component2.connectorId,
+    );
+    if (!conn1Def || !conn2Def || !areJointConnectorsCompatible(conn1Def.type, conn2Def.type)) {
+      set({
+        statusMessage: {
+          type: 'error',
+          text: formatConnectorMismatchReason(conn1Def?.type, conn2Def?.type),
+        },
+      });
+      return;
+    }
 
     const analysis = analyzeJointConnection(
       component1.instanceId,
@@ -3972,11 +4144,25 @@ export const useCadStore = create<CadState>((set, get) => ({
     const first = state.mateFirstSelection;
 
     if (!first) {
+      const part1 = state.parts[ref.instanceId];
+      const conn1 = part1
+        ? PARTS_CATALOG[part1.partTypeId]?.connectors.find((c) => c.id === ref.connectorId)
+        : undefined;
+      const hint =
+        conn1?.type === 'PIN_HOLE'
+          ? '1点目（穴）を選択しました。接続先のピンまたはアクスルをクリックしてください（Escでキャンセル）。'
+          : conn1?.type === 'AXLE_HOLE'
+            ? '1点目（十字穴）を選択しました。接続先のアクスル（十字軸）をクリックしてください（Escでキャンセル）。'
+            : conn1?.type === 'PIN'
+              ? '1点目（ピン）を選択しました。接続先の穴（ビーム等）をクリックしてください（Escでキャンセル）。'
+              : conn1?.type === 'AXLE'
+                ? '1点目（アクスル）を選択しました。接続先の穴をクリックしてください（Escでキャンセル）。'
+                : '1点目を選択しました。対応する接続先コネクタをクリックしてください（Escでキャンセル）。';
       set({
         mateFirstSelection: ref,
         statusMessage: {
           type: 'info',
-          text: '1点目を選択しました。接続先の2つ目の穴をクリックしてください（Escでキャンセル）。',
+          text: hint,
         },
       });
       return;
@@ -3993,6 +4179,23 @@ export const useCadStore = create<CadState>((set, get) => ({
     const partFirstObj = state.parts[first.instanceId];
     const partSecondObj = state.parts[ref.instanceId];
     if (!partFirstObj || !partSecondObj) return;
+
+    const conn1 = PARTS_CATALOG[partFirstObj.partTypeId]?.connectors.find(
+      (c) => c.id === first.connectorId,
+    );
+    const conn2 = PARTS_CATALOG[partSecondObj.partTypeId]?.connectors.find(
+      (c) => c.id === ref.connectorId,
+    );
+    if (!conn1 || !conn2 || !areJointConnectorsCompatible(conn1.type, conn2.type)) {
+      set({
+        mateFirstSelection: null,
+        statusMessage: {
+          type: 'error',
+          text: formatConnectorMismatchReason(conn1?.type, conn2?.type),
+        },
+      });
+      return;
+    }
 
     const result = solveMultiJoint(state.parts, PARTS_CATALOG, first, ref, { solutionIndex: 0 });
 
@@ -4338,7 +4541,9 @@ export const useCadStore = create<CadState>((set, get) => ({
         throw new Error('Invalid project structure');
       }
       get().pushHistorySnapshot();
-      const loadedParts = ensureAtLeastOneGrounded(parsed.parts);
+      const loadedParts = ensureAtLeastOneGrounded(
+        sanitizeIncompatibleSecondaryConstraints(parsed.parts),
+      );
       const ids = Object.keys(loadedParts);
       const computed = computeWithState(loadedParts, 0);
       set((s) => ({

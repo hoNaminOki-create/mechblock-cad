@@ -130,6 +130,20 @@ describe('kinematicsSolver (THREE.Matrix4 + DLS/LM)', () => {
         },
         secondaryConstraints: [],
       },
+      pin1: {
+        instanceId: 'pin1',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'link1',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
       link2: {
         instanceId: 'link2',
         partTypeId: 'beam_3L',
@@ -140,7 +154,7 @@ describe('kinematicsSolver (THREE.Matrix4 + DLS/LM)', () => {
           myConnectorId: 'hole_0',
           jointType: 'revolute',
           angleOffset: 2.2,
-          slideOffset: STUD_PITCH,
+          slideOffset: STUD_PITCH * 2,
         },
         secondaryConstraints: [],
       },
@@ -149,8 +163,8 @@ describe('kinematicsSolver (THREE.Matrix4 + DLS/LM)', () => {
     const dls = solveKinematicsDLS(parts, PARTS_CATALOG, {
       extraConstraints: [
         {
-          instanceIdA: 'link1',
-          connectorIdA: 'hole_2',
+          instanceIdA: 'pin1',
+          connectorIdA: 'pin_b',
           instanceIdB: 'link2',
           connectorIdB: 'hole_2',
           kind: 'revolute_mate',
@@ -169,7 +183,7 @@ describe('kinematicsSolver (THREE.Matrix4 + DLS/LM)', () => {
     const mateRes = solveTwoLinkMate(
       parts,
       PARTS_CATALOG,
-      { instanceId: 'link1', connectorId: 'hole_2' },
+      { instanceId: 'pin1', connectorId: 'pin_b' },
       { instanceId: 'link2', connectorId: 'hole_2' },
     );
     expect(mateRes.ok).toBe(false);
@@ -336,31 +350,53 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
       useCadStore.getState().clearScene();
       const store = useCadStore.getState();
 
-      // Build serial chain: base(11L) -> crank(3L) -> coupler(7L) -> rocker(5L)
+      // Build serial chain via real pins: base(11L) -> pin -> crank(3L) -> pin -> coupler(7L) -> pin -> rocker(5L)
       store.addRootPart('beam_11L', '#6C6E68', [0, 0, 0]);
       const baseId = useCadStore.getState().selectedInstanceId!;
 
-      store.attachPartToConnector(baseId, 'hole_2', 'beam_3L', '#F2CD37', {
+      store.attachPartToConnector(baseId, 'hole_2', 'pin_2L', '#1B2A34', {
+        myConnectorId: 'pin_a',
+        jointType: 'rigid',
+        slideOffset: 0,
+      });
+      const pinBase2Id = useCadStore.getState().selectedInstanceId!;
+
+      store.attachPartToConnector(pinBase2Id, 'pin_b', 'beam_3L', '#F2CD37', {
         myConnectorId: 'hole_0',
         jointType: 'revolute',
         angleOffset: Math.PI / 3,
-        slideOffset: STUD_PITCH,
+        slideOffset: 0,
       });
       const crankId = useCadStore.getState().selectedInstanceId!;
 
-      store.attachPartToConnector(crankId, 'hole_2', 'beam_7L', '#C91A09', {
+      store.attachPartToConnector(crankId, 'hole_2', 'pin_2L', '#1B2A34', {
+        myConnectorId: 'pin_a',
+        jointType: 'rigid',
+        slideOffset: 0,
+      });
+      const pinCrankTipId = useCadStore.getState().selectedInstanceId!;
+
+      store.attachPartToConnector(pinCrankTipId, 'pin_b', 'beam_7L', '#C91A09', {
         myConnectorId: 'hole_0',
         jointType: 'revolute',
         angleOffset: -0.4,
-        slideOffset: STUD_PITCH,
+        slideOffset: 0,
       });
       const couplerId = useCadStore.getState().selectedInstanceId!;
 
-      store.attachPartToConnector(couplerId, 'hole_6', 'beam_5L', '#0055BF', {
+      store.attachPartToConnector(couplerId, 'hole_6', 'pin_2L', '#1B2A34', {
+        myConnectorId: 'pin_a',
+        jointType: 'rigid',
+        flipped: true,
+        slideOffset: 0,
+      });
+      const pinCouplerEndId = useCadStore.getState().selectedInstanceId!;
+
+      store.attachPartToConnector(pinCouplerEndId, 'pin_b', 'beam_5L', '#0055BF', {
         myConnectorId: 'hole_4',
         jointType: 'revolute',
         angleOffset: -1.1,
-        slideOffset: -STUD_PITCH,
+        slideOffset: 0,
       });
       const rockerId = useCadStore.getState().selectedInstanceId!;
 
@@ -479,17 +515,59 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
         parentConnection: null,
         secondaryConstraints: [],
       },
+      pin_link1: {
+        instanceId: 'pin_link1',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_1',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
       link1: {
         instanceId: 'link1',
         partTypeId: 'beam_5L',
         color: '#C91A09',
         parentConnection: {
-          parentInstanceId: 'base',
-          parentConnectorId: 'hole_1',
+          parentInstanceId: 'pin_link1',
+          parentConnectorId: 'pin_b',
           myConnectorId: 'hole_0',
           jointType: 'revolute',
           angleOffset: Math.PI, // straight left (-X)
-          slideOffset: STUD_PITCH,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      pin1_tip: {
+        instanceId: 'pin1_tip',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'link1',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      pin_link2: {
+        instanceId: 'pin_link2',
+        partTypeId: 'pin_3L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_7',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
         },
         secondaryConstraints: [],
       },
@@ -498,12 +576,12 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
         partTypeId: 'beam_5L',
         color: '#0055BF',
         parentConnection: {
-          parentInstanceId: 'base',
-          parentConnectorId: 'hole_7',
+          parentInstanceId: 'pin_link2',
+          parentConnectorId: 'pin_b',
           myConnectorId: 'hole_0',
           jointType: 'revolute',
           angleOffset: 0, // straight right (+X) -> pure collinear dead-center!
-          slideOffset: STUD_PITCH,
+          slideOffset: 0,
         },
         secondaryConstraints: [],
       },
@@ -512,7 +590,7 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     const res = solveMultiJoint(
       parts,
       PARTS_CATALOG,
-      { instanceId: 'link1', connectorId: 'hole_4' },
+      { instanceId: 'pin1_tip', connectorId: 'pin_b' },
       { instanceId: 'link2', connectorId: 'hole_4' },
     );
     expect(res.ok).toBe(true);
@@ -562,6 +640,20 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
         },
         secondaryConstraints: [],
       },
+      pin_coupler_end: {
+        instanceId: 'pin_coupler_end',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'coupler',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
       rocker: {
         instanceId: 'rocker',
         partTypeId: 'beam_3L',
@@ -572,7 +664,7 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
           myConnectorId: 'hole_0',
           jointType: 'revolute',
           angleOffset: Math.PI / 2,
-          slideOffset: STUD_PITCH,
+          slideOffset: STUD_PITCH * 2,
         },
         secondaryConstraints: [],
       },
@@ -581,7 +673,7 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     const res = solveMultiJoint(
       parts,
       PARTS_CATALOG,
-      { instanceId: 'coupler', connectorId: 'hole_4' },
+      { instanceId: 'pin_coupler_end', connectorId: 'pin_b' },
       { instanceId: 'rocker', connectorId: 'hole_2' },
     );
     expect(res.ok).toBe(true);
@@ -592,24 +684,39 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
 
   it('commits slider + revolute multi-joint via store and persists both slideOffset and angleOffset', () => {
     useCadStore.getState().clearScene();
+    useCadStore.getState().setAutoPinJoinEnabled(false);
     const store = useCadStore.getState();
 
     store.addRootPart('slider_rail_11L', '#6C6E68', [0, 0, 0]);
     const railId = useCadStore.getState().selectedInstanceId!;
 
-    store.attachPartToConnector(railId, 'hole_left', 'beam_3L', '#C91A09', {
+    store.attachPartToConnector(railId, 'hole_left', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const pinCrankId = useCadStore.getState().selectedInstanceId!;
+
+    store.attachPartToConnector(pinCrankId, 'pin_b', 'beam_3L', '#C91A09', {
       myConnectorId: 'hole_0',
       jointType: 'revolute',
       angleOffset: Math.PI / 4,
-      slideOffset: STUD_PITCH,
+      slideOffset: 0,
     });
     const crankId = useCadStore.getState().selectedInstanceId!;
 
-    store.attachPartToConnector(crankId, 'hole_2', 'beam_7L', '#F2CD37', {
+    store.attachPartToConnector(crankId, 'hole_2', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const pinRodId = useCadStore.getState().selectedInstanceId!;
+
+    store.attachPartToConnector(pinRodId, 'pin_b', 'beam_7L', '#F2CD37', {
       myConnectorId: 'hole_0',
       jointType: 'revolute',
       angleOffset: 0,
-      slideOffset: STUD_PITCH,
+      slideOffset: 0,
     });
     const conrodId = useCadStore.getState().selectedInstanceId!;
 
@@ -621,7 +728,7 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     });
     const pistonId = useCadStore.getState().selectedInstanceId!;
 
-    store.attachPartToConnector(pistonId, 'pin_hole', 'pin_2L', '#1B2A34', {
+    store.attachPartToConnector(pistonId, 'pin_hole', 'pin_3L', '#1B2A34', {
       myConnectorId: 'pin_a',
       jointType: 'rigid',
       slideOffset: 0,
@@ -643,14 +750,23 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
 
   it('adds a second closed-loop multi-joint while preserving the first closed loop', () => {
     useCadStore.getState().loadPreset('crank_rocker');
+    useCadStore.getState().setAutoPinJoinEnabled(false);
     const store = useCadStore.getState();
 
-    // Add a rail + piston + second conrod off crank.hole_1, then close loop 2 via Joint tool
-    store.attachPartToConnector('base_frame', 'hole_2', 'slider_rail_11L', '#6C6E68', {
+    // Add a rail (via pin on base_frame.hole_2) + piston + second conrod off crank.hole_1, then close loop 2 via Joint tool
+    store.attachPartToConnector('base_frame', 'hole_2', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+      flipped: true,
+      slideOffset: 0,
+    });
+    const pinRail2Id = useCadStore.getState().selectedInstanceId!;
+
+    store.attachPartToConnector(pinRail2Id, 'pin_b', 'slider_rail_11L', '#6C6E68', {
       myConnectorId: 'hole_left',
       jointType: 'rigid',
       angleOffset: 0,
-      slideOffset: -STUD_PITCH,
+      slideOffset: 0,
     });
     const rail2Id = useCadStore.getState().selectedInstanceId!;
 
@@ -662,11 +778,18 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     });
     const piston2Id = useCadStore.getState().selectedInstanceId!;
 
-    store.attachPartToConnector('crank', 'hole_1', 'beam_5L', '#237841', {
+    store.attachPartToConnector('crank', 'hole_1', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const pinConrod2Id = useCadStore.getState().selectedInstanceId!;
+
+    store.attachPartToConnector(pinConrod2Id, 'pin_b', 'beam_5L', '#237841', {
       myConnectorId: 'hole_0',
       jointType: 'revolute',
       angleOffset: 0,
-      slideOffset: STUD_PITCH,
+      slideOffset: 0,
     });
     const conrod2Id = useCadStore.getState().selectedInstanceId!;
 
@@ -685,7 +808,7 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
     const s = useCadStore.getState();
     expect(s.computedAssembly.residualErrorMm).toBeLessThan(1e-4);
     const p1a = s.computedAssembly.solvedScene.coupler.connectors.hole_6.worldPosition;
-    const p1b = s.computedAssembly.solvedScene.rocker.connectors.hole_4.worldPosition;
+    const p1b = s.computedAssembly.solvedScene.pin_joint_end.connectors.pin_b.worldPosition;
     expect(Math.hypot(p1a[0] - p1b[0], p1a[1] - p1b[1])).toBeLessThan(1e-4);
 
     const p2a = s.computedAssembly.solvedScene[conrod2Id].connectors.hole_4.worldPosition;
@@ -1147,12 +1270,15 @@ describe('Fusion-style Multi-Joint (solveMultiJoint & Store Joint workflow)', ()
       { instanceId: 'pinA', connectorId: 'pin_b' },
       { instanceId: 'pinB', connectorId: 'pin_b' },
     );
-    expect(pinToPin.ok).toBe(true);
-    if (pinToPin.ok) {
-      expect(pinToPin.residualErrorMm).toBeLessThan(1e-4);
-      expect(pinToPin.updates.some((u) => u.instanceId === 'armA')).toBe(true);
-      expect(pinToPin.updates.some((u) => u.instanceId === 'armB')).toBe(true);
-    }
+    expect(pinToPin.ok).toBe(false);
+
+    const holeToHole = solveTwoLinkMate(
+      parts,
+      PARTS_CATALOG,
+      { instanceId: 'armA', connectorId: 'hole_4' },
+      { instanceId: 'armB', connectorId: 'hole_5' },
+    );
+    expect(holeToHole.ok).toBe(false);
   });
 
   it('keeps grounded base and its mounted pin stationary while moving the opposite beam system', () => {

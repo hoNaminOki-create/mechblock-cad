@@ -8,7 +8,6 @@ import {
 } from '../engine/kinematicsSolver';
 import type {
   ConnectorRef,
-  ConnectorType,
   DistanceMeasurement,
   MateAngleUpdate,
   MateResult,
@@ -16,43 +15,24 @@ import type {
   PlacedPart,
   SliderMateResult,
 } from '../types/cad';
+import {
+  areConnectorsCompatible,
+  areJointConnectorsCompatible,
+  formatConnectorMismatchReason,
+} from './connectorRules';
 import { solveSceneGraph } from './sceneGraph';
 
 const STANDARD_BEAM_LENGTHS = [3, 5, 7, 9, 11, 13, 15];
 const EPS = 1e-4;
 const CONVERGENCE_TOL_MM = 0.05;
 
-export { normalizeAngle, solveMultiJoint };
-
-export function areConnectorsCompatible(a: ConnectorType, b: ConnectorType): boolean {
-  const pair = [a, b].sort().join('+');
-  return (
-    pair === 'PIN+PIN_HOLE' ||
-    pair === 'AXLE+AXLE_HOLE' ||
-    pair === 'AXLE+PIN_HOLE' ||
-    pair === 'PIN_HOLE+PIN_HOLE' ||
-    pair === 'ANTI_STUD+STUD' ||
-    pair === 'SLIDER_CARRIAGE+SLIDER_RAIL' ||
-    pair === 'TIRE_BORE+WHEEL_RIM'
-  );
-}
-
-/**
- * Joint (J) ツール用の厳密な凹凸・種別マッチング判定。
- * ビーム等の穴 (PIN_HOLE) に対してはピン/アクスル (PIN/AXLE)、
- * アクスル穴 (AXLE_HOLE) に対してはアクスル (AXLE) のように、必ず対応する相手側のみを許可する。
- */
-export function areJointConnectorsCompatible(a: ConnectorType, b: ConnectorType): boolean {
-  const pair = [a, b].sort().join('+');
-  return (
-    pair === 'PIN+PIN_HOLE' ||
-    pair === 'AXLE+AXLE_HOLE' ||
-    pair === 'AXLE+PIN_HOLE' ||
-    pair === 'ANTI_STUD+STUD' ||
-    pair === 'SLIDER_CARRIAGE+SLIDER_RAIL' ||
-    pair === 'TIRE_BORE+WHEEL_RIM'
-  );
-}
+export {
+  areConnectorsCompatible,
+  areJointConnectorsCompatible,
+  formatConnectorMismatchReason,
+  normalizeAngle,
+  solveMultiJoint,
+};
 
 export function measureConnectorDistance(
   posA: [number, number, number],
@@ -142,6 +122,14 @@ export function solveTwoLinkMate(
   }
 
   const measurement = measureConnectorDistance(connA.worldPosition, connB.worldPosition);
+
+  if (!areJointConnectorsCompatible(connA.type, connB.type)) {
+    return {
+      ok: false,
+      reason: formatConnectorMismatchReason(connA.type, connB.type),
+      measurement,
+    };
+  }
 
   const hasPivotA = Boolean(partA.parentConnection);
   const hasPivotB = Boolean(partB.parentConnection);

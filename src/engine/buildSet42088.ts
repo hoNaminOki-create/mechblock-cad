@@ -1,4 +1,4 @@
-import { getColorByCode, STUD_PITCH } from '../catalog/partsCatalog';
+import { getColorByCode } from '../catalog/partsCatalog';
 import type {
   ConnectorRef,
   JointType,
@@ -262,10 +262,17 @@ export function assembleSet42088WithActions(api: Set42088CadActions): {
     slideOffset: 0,
   });
   const basketId = api.getSelectedId()!;
-  api.attachPartToConnector(basketId, 'hole_4', 'beam_3L', BLK, {
+  api.attachPartToConnector(basketId, 'hole_4', 'pin_with_axle', BLK, {
+    myConnectorId: 'axle_b',
+    jointType: 'rigid',
+    flipped: true,
+    slideOffset: 0,
+  });
+  const pinBasketGuardId = api.getSelectedId()!;
+  api.attachPartToConnector(pinBasketGuardId, 'pin_a', 'beam_3L', BLK, {
     myConnectorId: 'hole_0',
     jointType: 'rigid',
-    slideOffset: STUD_PITCH,
+    slideOffset: 0,
   });
 
   // 9. Close the 4-bar parallel linkage loop via real Joint (J) tool: parallel_arm.hole_10 <-> pin_basket_top.pin_b
@@ -716,17 +723,32 @@ export function createSet42088PresetParts(): {
         },
         secondaryConstraints: [],
       },
+      pin_basket_guard: {
+        instanceId: 'pin_basket_guard',
+        partTypeId: 'pin_with_axle',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'basket_frame',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'axle_b',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+          flipped: true,
+        },
+        secondaryConstraints: [],
+      },
       basket_guard: {
         instanceId: 'basket_guard',
         partTypeId: 'beam_3L',
         color: BLK,
         parentConnection: {
-          parentInstanceId: 'basket_frame',
-          parentConnectorId: 'hole_4',
+          parentInstanceId: 'pin_basket_guard',
+          parentConnectorId: 'pin_a',
           myConnectorId: 'hole_0',
           jointType: 'rigid',
           angleOffset: 0,
-          slideOffset: STUD_PITCH,
+          slideOffset: 0,
         },
         secondaryConstraints: [],
       },

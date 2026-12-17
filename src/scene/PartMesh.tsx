@@ -136,6 +136,23 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
       );
     }
     if (toolMode === 'mate') {
+      if (mateFirstSelection) {
+        const firstPart = parts[mateFirstSelection.instanceId];
+        const firstDef = firstPart ? PARTS_CATALOG[firstPart.partTypeId] : undefined;
+        const firstConn = firstDef?.connectors.find(
+          (c) => c.id === mateFirstSelection.connectorId,
+        );
+        if (firstConn) {
+          if (part.instanceId === mateFirstSelection.instanceId) {
+            return def.connectors.filter((c) => c.id === firstConn.id);
+          }
+          return def.connectors.filter(
+            (c) =>
+              c.type !== 'GEAR' &&
+              areJointConnectorsCompatible(firstConn.type, c.type),
+          );
+        }
+      }
       return def.connectors.filter(
         (c) =>
           c.type === 'PIN_HOLE' ||
@@ -169,7 +186,17 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
       return def.connectors;
     }
     return [];
-  }, [toolMode, activeDef, def, isSelected, isBeingMoved, jointDraft.component1, parts, part.instanceId]);
+  }, [
+    toolMode,
+    activeDef,
+    def,
+    isSelected,
+    isBeingMoved,
+    jointDraft.component1,
+    mateFirstSelection,
+    parts,
+    part.instanceId,
+  ]);
 
   if (!def) return null;
 

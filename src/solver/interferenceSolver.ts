@@ -72,45 +72,27 @@ function hasSecondaryLink(
   partB: PlacedPart,
   defA: PartDefinition,
   defB: PartDefinition,
-  solvedA: SolvedPart,
-  solvedB: SolvedPart,
 ): boolean {
   const checkConstraints = (
     owner: PlacedPart,
     ownerDef: PartDefinition,
-    ownerSolved: SolvedPart,
     target: PlacedPart,
     targetDef: PartDefinition,
-    targetSolved: SolvedPart,
   ): boolean => {
     for (const sc of owner.secondaryConstraints) {
       if (sc.targetInstanceId !== target.instanceId) continue;
-      if (sc.kind === 'slider_mate') return true;
       const connOwner = ownerDef.connectors.find((c) => c.id === sc.myConnectorId);
       const connTarget = targetDef.connectors.find((c) => c.id === sc.targetConnectorId);
       if (connOwner && connTarget && isValidMatingTypePair(connOwner.type, connTarget.type)) {
         return true;
-      }
-      // If two beams are connected by a secondary constraint across separate Z layers
-      // (e.g. coupler at z=+16mm and rocker at z=+8mm), allow them without collision false positive.
-      const scOwner = ownerSolved.connectors[sc.myConnectorId];
-      const scTarget = targetSolved.connectors[sc.targetConnectorId];
-      if (scOwner && scTarget) {
-        const ax = new THREE.Vector3(...scOwner.worldAxis).normalize();
-        const diff = new THREE.Vector3(...scTarget.worldPosition).sub(
-          new THREE.Vector3(...scOwner.worldPosition),
-        );
-        if (Math.abs(diff.dot(ax)) >= 7.0) {
-          return true;
-        }
       }
     }
     return false;
   };
 
   return (
-    checkConstraints(partA, defA, solvedA, partB, defB, solvedB) ||
-    checkConstraints(partB, defB, solvedB, partA, defA, solvedA)
+    checkConstraints(partA, defA, partB, defB) ||
+    checkConstraints(partB, defB, partA, defA)
   );
 }
 
@@ -204,7 +186,7 @@ function shouldExcludePair(
   solvedB: SolvedPart,
 ): boolean {
   if (isLegitimateDirectMate(partA, partB, defA, defB)) return true;
-  if (hasSecondaryLink(partA, partB, defA, defB, solvedA, solvedB)) return true;
+  if (hasSecondaryLink(partA, partB, defA, defB)) return true;
   if (areMeshingGears(partA, partB, defA, defB, solvedA, solvedB)) return true;
   if (isPinOrAxleInHole(partA, defA, solvedA, defB, solvedB)) return true;
   if (isPinOrAxleInHole(partB, defB, solvedB, defA, solvedA)) return true;
@@ -478,21 +460,6 @@ export function findCollisionFreeConnectorOffset(
       { slideOffset: preferredSlide, flipped: preferredFlipped },
       { slideOffset: preferredSlide, flipped: !preferredFlipped },
     );
-  } else if (parentConn.type === 'PIN_HOLE' && myConn.type === 'PIN_HOLE') {
-    const slides = [
-      preferredSlide,
-      preferredSlide > 0 ? -STUD_PITCH : STUD_PITCH,
-      STUD_PITCH * 2,
-      -STUD_PITCH * 2,
-      STUD_PITCH * 3,
-      -STUD_PITCH * 3,
-    ];
-    for (const s of slides) {
-      rawCandidates.push({ slideOffset: s, flipped: preferredFlipped });
-    }
-    for (const s of slides.slice(0, 4)) {
-      rawCandidates.push({ slideOffset: s, flipped: !preferredFlipped });
-    }
   } else {
     rawCandidates.push(
       { slideOffset: preferredSlide, flipped: preferredFlipped },

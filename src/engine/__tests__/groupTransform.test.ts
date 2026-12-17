@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PARTS_CATALOG, STUD_PITCH } from '../../catalog/partsCatalog';
+import { PARTS_CATALOG } from '../../catalog/partsCatalog';
 import { useCadStore } from '../../store/useCadStore';
 import type { PlacedPart } from '../../types/cad';
 import {
@@ -473,17 +473,42 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
       expect(pAfter.clone().sub(pBefore).distanceTo(delta)).toBeLessThan(1e-4);
     }
 
-    // 2. Dragging close to grounded_base.hole_8 triggers rigid group snap & reroot
+      // 2. Dragging close to base_pin_right.pin_b triggers rigid group snap & reroot
+    const partsWithPin = useCadStore.getState().parts;
+    useCadStore.setState({ parts: partsWithPin });
+    const pinAttachParts = {
+      ...partsWithPin,
+      base_pin_right: {
+        instanceId: 'base_pin_right',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'grounded_base',
+          parentConnectorId: 'hole_8',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid' as const,
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const recomputedWithPin = computeAssembly(pinAttachParts, PARTS_CATALOG);
+    useCadStore.setState({
+      parts: pinAttachParts,
+      computedAssembly: recomputedWithPin,
+    });
+
     const snapBeforeFK = useCadStore.getState().computedAssembly.solvedScene;
     const beforeA = snapBeforeFK.free_beamA.worldMatrix.clone();
     const beforePin = snapBeforeFK.free_pin1.worldMatrix.clone();
     const beforeB = snapBeforeFK.free_beamB.worldMatrix.clone();
 
     const connBPos = new THREE.Vector3(...snapBeforeFK.free_beamB.connectors.hole_4.worldPosition);
-    const targetHole8Pos = new THREE.Vector3(
-      ...snapBeforeFK.grounded_base.connectors.hole_8.worldPosition,
+    const targetPinRightPos = new THREE.Vector3(
+      ...snapBeforeFK.base_pin_right.connectors.pin_b.worldPosition,
     );
-    const snapDelta = targetHole8Pos.clone().sub(connBPos); // brings hole_4 within 0 mm (< 7.5 mm)
+    const snapDelta = targetPinRightPos.clone().sub(connBPos); // brings hole_4 onto pin_b (< 8 mm)
 
     expect(useCadStore.getState().startGroupDrag('free_beamB')).toBe(true);
     useCadStore.getState().updateGroupDrag([snapDelta.x, snapDelta.y, snapDelta.z]);
@@ -508,7 +533,7 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
       ),
     ).toBeLessThan(1e-4);
     expect(useCadStore.getState().parts.free_beamB.parentConnection?.parentInstanceId).toBe(
-      'grounded_base',
+      'base_pin_right',
     );
   });
 
@@ -520,6 +545,20 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
         color: '#6C6E68',
         grounded: true,
         parentConnection: null,
+        secondaryConstraints: [],
+      },
+      base_pin_right: {
+        instanceId: 'base_pin_right',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'grounded_base',
+          parentConnectorId: 'hole_8',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
         secondaryConstraints: [],
       },
       ...makeThreePartSubAssembly('sub', [50, 30, 0], 0.25),
@@ -539,8 +578,8 @@ describe('groupTransform (BFS connected groups & rigid Matrix4 premultiply)', ()
     });
 
     useCadStore.getState().startMovingPart('sub_beamB', 'click');
-    useCadStore.getState().commitMoveToConnector('grounded_base', 'hole_8', 'hole_4', {
-      slideOffset: STUD_PITCH,
+    useCadStore.getState().commitMoveToConnector('base_pin_right', 'pin_b', 'hole_4', {
+      slideOffset: 0,
       flipped: false,
     });
 

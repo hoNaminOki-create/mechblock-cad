@@ -7,6 +7,10 @@ import {
   type GearMeshRelation,
   type GearNodeInfo,
 } from './gearMesh';
+import {
+  areJointConnectorsCompatible,
+  formatConnectorMismatchReason,
+} from '../solver/connectorRules';
 import type {
   AssemblyComputeResult,
   ClosedLoopConstraint,
@@ -2352,6 +2356,14 @@ export function solveMultiJoint(
   }
 
   const measurement = measureDistanceStuds(connA.worldPosition, connB.worldPosition);
+
+  if (!areJointConnectorsCompatible(connA.type, connB.type)) {
+    return {
+      ok: false,
+      reason: formatConnectorMismatchReason(connA.type, connB.type),
+      measurement,
+    };
+  }
 
   // Determine all movable DOFs in the assembly (excluding redundant coaxial fasteners)
   const infos = buildPartInfos(workingParts, catalog);

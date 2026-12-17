@@ -108,13 +108,36 @@ describe('solveSceneGraph', () => {
 });
 
 describe('solveTwoLinkMate', () => {
-  function createLinkage(baseHolesGap: number, link1Id: string, link2Id: string): Record<string, PlacedPart> {
+  function createLinkage(
+    baseHolesGap: number,
+    link1Id: string,
+    link2Id: string,
+    angle1 = 0.4,
+    angle2 = 2.1,
+  ): Record<string, PlacedPart> {
+    const tipConn1 =
+      link1Id === 'beam_3L' ? 'hole_2' : link1Id === 'beam_5L' ? 'hole_4' : 'hole_6';
     return {
       base: {
         instanceId: 'base',
         partTypeId: 'beam_9L',
         color: '#4b5563',
+        grounded: true,
         parentConnection: null,
+        secondaryConstraints: [],
+      },
+      pin_base_1: {
+        instanceId: 'pin_base_1',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
         secondaryConstraints: [],
       },
       link1: {
@@ -122,11 +145,40 @@ describe('solveTwoLinkMate', () => {
         partTypeId: link1Id,
         color: '#dc2626',
         parentConnection: {
-          parentInstanceId: 'base',
-          parentConnectorId: 'hole_0',
+          parentInstanceId: 'pin_base_1',
+          parentConnectorId: 'pin_b',
           myConnectorId: 'hole_0',
-          angleOffset: 0.4,
-          slideOffset: STUD_PITCH,
+          jointType: 'revolute',
+          angleOffset: angle1,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      pin1: {
+        instanceId: 'pin1',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'link1',
+          parentConnectorId: tipConn1,
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      pin_base_2: {
+        instanceId: 'pin_base_2',
+        partTypeId: 'pin_3L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: `hole_${baseHolesGap}`,
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
         },
         secondaryConstraints: [],
       },
@@ -135,11 +187,12 @@ describe('solveTwoLinkMate', () => {
         partTypeId: link2Id,
         color: '#2563eb',
         parentConnection: {
-          parentInstanceId: 'base',
-          parentConnectorId: `hole_${baseHolesGap}`,
+          parentInstanceId: 'pin_base_2',
+          parentConnectorId: 'pin_b',
           myConnectorId: 'hole_0',
-          angleOffset: 2.1,
-          slideOffset: STUD_PITCH * 2,
+          jointType: 'revolute',
+          angleOffset: angle2,
+          slideOffset: 0,
         },
         secondaryConstraints: [],
       },
@@ -147,13 +200,12 @@ describe('solveTwoLinkMate', () => {
   }
 
   it('solves exact 3-4-5 right triangle with < 1e-5 mm error', () => {
-    // base gap = 5 studs (40mm), link1 = 5L (hole_0..hole_4 = 32mm = 4 studs), link2 = 5L? Use beam_5L (4 studs) and beam_5L?
-    // Wait: beam_5L hole_0 to hole_3 is 3 studs (24mm); beam_5L hole_0 to hole_4 is 4 studs (32mm).
+    // base gap = 5 studs (40mm), link1 = 5L (hole_0..hole_4 = 32mm = 4 studs), link2 = 5L (hole_0..hole_3 = 24mm = 3 studs)
     const parts = createLinkage(5, 'beam_5L', 'beam_5L');
     const result = solveTwoLinkMate(
       parts,
       PARTS_CATALOG,
-      { instanceId: 'link1', connectorId: 'hole_4' }, // 4 studs = 32mm
+      { instanceId: 'pin1', connectorId: 'pin_b' }, // 4 studs = 32mm
       { instanceId: 'link2', connectorId: 'hole_3' }, // 3 studs = 24mm
       0,
     );
@@ -172,7 +224,7 @@ describe('solveTwoLinkMate', () => {
       const result = solveTwoLinkMate(
         parts,
         PARTS_CATALOG,
-        { instanceId: 'link1', connectorId: 'hole_4' },
+        { instanceId: 'pin1', connectorId: 'pin_b' },
         { instanceId: 'link2', connectorId: 'hole_5' },
         solutionIndex,
       );
@@ -192,7 +244,7 @@ describe('solveTwoLinkMate', () => {
         };
       }
       const solved = solveSceneGraph(updated, PARTS_CATALOG);
-      const pos1 = solved.link1.connectors.hole_4.worldPosition;
+      const pos1 = solved.pin1.connectors.pin_b.worldPosition;
       const pos2 = solved.link2.connectors.hole_5.worldPosition;
       const inPlaneDist = Math.hypot(pos1[0] - pos2[0], pos1[1] - pos2[1]);
       expect(inPlaneDist).toBeLessThan(1e-5);
@@ -208,11 +260,11 @@ describe('solveTwoLinkMate', () => {
 
   it('returns unreachable error with beam length suggestions when links cannot reach', () => {
     // base = 8 studs (64mm), link1 = 2 studs (16mm), link2 = 2 studs (16mm) -> max 32mm < 64mm
-    const parts = createLinkage(8, 'beam_3L', 'beam_3L');
+    const parts = createLinkage(8, 'beam_3L', 'beam_3L', Math.PI / 2, Math.PI / 2);
     const result = solveTwoLinkMate(
       parts,
       PARTS_CATALOG,
-      { instanceId: 'link1', connectorId: 'hole_2' },
+      { instanceId: 'pin1', connectorId: 'pin_b' },
       { instanceId: 'link2', connectorId: 'hole_2' },
       0,
     );
@@ -904,7 +956,22 @@ describe('Sub-assembly re-rooting, multi-part Joint, and collision-free auto-pla
         instanceId: 'base',
         partTypeId: 'beam_7L',
         color: '#6C6E68',
+        grounded: true,
         parentConnection: null,
+        secondaryConstraints: [],
+      },
+      pin_occ: {
+        instanceId: 'pin_occ',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
         secondaryConstraints: [],
       },
       occupier: {
@@ -912,30 +979,45 @@ describe('Sub-assembly re-rooting, multi-part Joint, and collision-free auto-pla
         partTypeId: 'beam_7L',
         color: '#C91A09',
         parentConnection: {
-          parentInstanceId: 'base',
-          parentConnectorId: 'hole_0',
+          parentInstanceId: 'pin_occ',
+          parentConnectorId: 'pin_b',
           myConnectorId: 'hole_0',
           angleOffset: 0,
-          slideOffset: STUD_PITCH,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      axle_mount: {
+        instanceId: 'axle_mount',
+        partTypeId: 'axle_5L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'axle_2',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
         },
         secondaryConstraints: [],
       },
     };
 
+    // axle_mount.axle_3 sits at z=+8mm right in the occupier beam plane; solver must slide away to avoid collision
     const res = findCollisionFreeConnectorOffset(
       parts,
       PARTS_CATALOG,
       'beam_5L',
       '#0055BF',
-      'base',
-      'hole_2',
+      'axle_mount',
+      'axle_3',
       'hole_0',
       0,
-      STUD_PITCH,
+      0,
       false,
     );
 
     expect(res.hasCollision).toBe(false);
-    expect(res.slideOffset).toBe(-STUD_PITCH);
+    expect(Math.abs(res.slideOffset)).toBe(STUD_PITCH);
   });
 });

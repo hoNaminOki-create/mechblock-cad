@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { PARTS_CATALOG, STUD_PITCH } from '../catalog/partsCatalog';
+import { PARTS_CATALOG } from '../catalog/partsCatalog';
 import {
   collectGearNodes,
   computeGearPhaseDeltaRad,
@@ -17,10 +17,7 @@ import {
   findCollisionFreeConnectorOffset,
   findCollisionFreeRootPosition,
 } from '../solver/interferenceSolver';
-import {
-  areConnectorsCompatible,
-  areJointConnectorsCompatible,
-} from '../solver/mateSolver';
+import { areJointConnectorsCompatible } from '../solver/mateSolver';
 import { solveSceneGraph } from '../solver/sceneGraph';
 import {
   collectOccupiedConnectorKeys,
@@ -271,20 +268,16 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
           const pinIsParent = conn.type === 'PIN';
           const parentConnDef = parentDef?.connectors.find((c) => c.id === conn.id);
           const baseSlide =
-            !movingInstanceId &&
-            conn.type === 'PIN_HOLE' &&
-            compatible.type === 'PIN_HOLE'
-              ? STUD_PITCH
-              : isPinMate && parentDef && parentConnDef
-                ? (() => {
-                    const flush = computeFlushPinSlideOffset(
-                      pinIsParent ? parentConnDef : compatible,
-                      pinIsParent ? ghostDef : parentDef,
-                      pinIsParent,
-                    );
-                    return pinIsParent || !placeFlipped ? flush : -flush;
-                  })()
-                : 0;
+            isPinMate && parentDef && parentConnDef
+              ? (() => {
+                  const flush = computeFlushPinSlideOffset(
+                    pinIsParent ? parentConnDef : compatible,
+                    pinIsParent ? ghostDef : parentDef,
+                    pinIsParent,
+                  );
+                  return pinIsParent || !placeFlipped ? flush : -flush;
+                })()
+              : 0;
           bestConnector = {
             parentInstanceId: part.instanceId,
             parentConnectorId: conn.id,
@@ -801,8 +794,6 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
   }, [gl, isActive, movingInstanceId, moveMode, toolMode, placeMode]);
 
   if (!isActive) return null;
-
-  void areConnectorsCompatible;
 
   return (
     <>

@@ -157,19 +157,30 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
 
     // 1c. updateParentConnection blocks rotating a beam into an obstacle beam
     store.clearScene();
+    store.setAutoPinJoinEnabled(false);
     store.addRootPart('beam_7L', DBG, [0, 0, 0]);
     const base2 = useCadStore.getState().selectedInstanceId!;
-    store.attachPartToConnector(base2, 'hole_0', 'beam_5L', BLU, {
+    store.attachPartToConnector(base2, 'hole_0', 'pin_2L', BLK, {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const pinWall = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(pinWall, 'pin_b', 'beam_5L', BLU, {
       myConnectorId: 'hole_0',
       jointType: 'rigid',
       angleOffset: Math.PI / 2,
-      slideOffset: STUD_PITCH,
+      slideOffset: 0,
     });
-    store.attachPartToConnector(base2, 'hole_4', 'beam_5L', RED, {
+    store.attachPartToConnector(base2, 'hole_4', 'pin_2L', BLK, {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const pinSwing = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(pinSwing, 'pin_b', 'beam_5L', RED, {
       myConnectorId: 'hole_0',
       jointType: 'revolute',
       angleOffset: Math.PI / 2,
-      slideOffset: STUD_PITCH,
+      slideOffset: 0,
     });
     const swingingId = useCadStore.getState().selectedInstanceId!;
 
@@ -201,17 +212,45 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
         parentConnection: null,
         secondaryConstraints: [],
       },
+      pin_base_2: {
+        instanceId: 'pin_base_2',
+        partTypeId: 'pin_2L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_2', // (-24, 0)
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      pin_base_8: {
+        instanceId: 'pin_base_8',
+        partTypeId: 'pin_2L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_8', // (+24, 0) -> dist 48mm from hole_2
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
       arm1: {
         instanceId: 'arm1',
         partTypeId: 'beam_5L',
         color: YEL,
         parentConnection: {
-          parentInstanceId: 'base',
-          parentConnectorId: 'hole_2', // (-24, 0)
+          parentInstanceId: 'pin_base_2',
+          parentConnectorId: 'pin_b',
           myConnectorId: 'hole_0',
           jointType: 'revolute',
           angleOffset: Math.PI, // points left (-56, 0)
-          slideOffset: STUD_PITCH,
+          slideOffset: 0,
         },
         secondaryConstraints: [],
       },
@@ -239,7 +278,7 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
           myConnectorId: 'hole_0',
           jointType: 'revolute',
           angleOffset: 0,
-          slideOffset: STUD_PITCH,
+          slideOffset: -STUD_PITCH,
         },
         secondaryConstraints: [],
       },
@@ -249,7 +288,7 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
       parts,
       PARTS_CATALOG,
       { instanceId: 'arm3', connectorId: 'hole_2' },
-      { instanceId: 'base', connectorId: 'hole_8' }, // (+24, 0) -> dist 48mm from hole_2
+      { instanceId: 'pin_base_8', connectorId: 'pin_b' },
     );
     expect(res.ok).toBe(true);
     if (!res.ok) return;
@@ -281,18 +320,47 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
         },
         secondaryConstraints: [],
       },
+      pin_mid_4: {
+        instanceId: 'pin_mid_4',
+        partTypeId: 'pin_2L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'anchored_mid',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
       rocker_on_mid: {
         instanceId: 'rocker_on_mid',
         partTypeId: 'beam_5L',
         color: BLU,
         grounded: false,
         parentConnection: {
-          parentInstanceId: 'anchored_mid',
-          parentConnectorId: 'hole_4',
+          parentInstanceId: 'pin_mid_4',
+          parentConnectorId: 'pin_b',
           myConnectorId: 'hole_0',
           jointType: 'revolute',
           angleOffset: Math.PI / 2,
-          slideOffset: STUD_PITCH,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      pin_rocker_end: {
+        instanceId: 'pin_rocker_end',
+        partTypeId: 'pin_2L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'rocker_on_mid',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+          flipped: true,
         },
         secondaryConstraints: [],
       },
@@ -302,7 +370,7 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
       nonRootGrounded,
       PARTS_CATALOG,
       { instanceId: 'free_top', connectorId: 'hole_6' },
-      { instanceId: 'rocker_on_mid', connectorId: 'hole_4' },
+      { instanceId: 'pin_rocker_end', connectorId: 'pin_b' },
     );
     expect(resNonRoot.ok).toBe(true);
     if (!resNonRoot.ok) return;
