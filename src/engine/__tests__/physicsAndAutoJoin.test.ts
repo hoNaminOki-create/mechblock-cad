@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getColorByCode, PARTS_CATALOG, STUD_PITCH } from '../../catalog/partsCatalog';
+import { getPartGeometry } from '../../scene/partGeometries';
 import { detectInterferences } from '../../solver/interferenceSolver';
 import { solveMotionFrame } from '../../solver/motionSolver';
 import { solveSceneGraph } from '../../solver/sceneGraph';
@@ -55,6 +57,33 @@ function computeParallelPhaseError(
       connA.gearParams!.teeth * thetaA + s * connB.gearParams!.teeth * thetaB - Math.PI,
     ),
   );
+}
+
+const visualBvhCache = new Map<string, { geom: THREE.BufferGeometry; bvh: MeshBVH }>();
+
+function getVisualBvh(partTypeId: string): { geom: THREE.BufferGeometry; bvh: MeshBVH } {
+  const cached = visualBvhCache.get(partTypeId);
+  if (cached) return cached;
+  const geom = getPartGeometry(partTypeId).clone();
+  geom.computeBoundingBox();
+  const bvh = new MeshBVH(geom);
+  geom.boundsTree = bvh;
+  const entry = { geom, bvh };
+  visualBvhCache.set(partTypeId, entry);
+  return entry;
+}
+
+function visualGeometriesIntersect(
+  partTypeA: string,
+  matA: THREE.Matrix4,
+  partTypeB: string,
+  matB: THREE.Matrix4,
+): boolean {
+  const a = getVisualBvh(partTypeA);
+  const b = getVisualBvh(partTypeB);
+  const invA = matA.clone().invert();
+  const bToA = new THREE.Matrix4().multiplyMatrices(invA, matB);
+  return a.bvh.intersectsGeometry(b.geom, bToA);
 }
 
 describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin Auto-Join', () => {
@@ -656,5 +685,120 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
       afterKin.parts[armId].secondaryConstraints.length > 0 ||
       afterKin.parts[targetPinId].secondaryConstraints.length > 0;
     expect(hasJoinedConstraint).toBe(true);
+  });
+
+  // 6. Strict 3D Visual-Mesh Non-Intersection Across Full 360° Rotation
+  it('involute gear visual meshes interlock with zero 3D BVH tooth intersection across 360°', () => {
+    const pairs: [string, number, string, number][] = [
+      ['gear_8T', 8, 'gear_24T', 24],
+      ['gear_8T', 8, 'gear_40T', 40],
+      ['gear_16T', 16, 'gear_16T', 16],
+      ['double_bevel_12T', 12, 'double_bevel_20T', 20],
+      ['double_bevel_20T', 20, 'gear_28T', 28],
+      ['gear_24T', 24, 'gear_40T', 40],
+    ];
+
+    const steps = 36;
+    for (const [typeA, teethA, typeB, teethB] of pairs) {
+      const centerDist = (teethA + teethB) / 2;
+      for (let k = 0; k < steps; k++) {
+        const thetaA = (k / steps) * Math.PI * 2;
+        const thetaB = Math.PI / teethB - (teethA / teethB) * thetaA;
+        const matA = new THREE.Matrix4().makeRotationZ(thetaA);
+        const matB = new THREE.Matrix4()
+          .makeRotationZ(thetaB)
+          .setPosition(centerDist, 0, 0);
+        const hits = visualGeometriesIntersect(typeA, matA, typeB, matB);
+        expect(hits, `${typeA} + ${typeB} clipped at step ${k} (${((thetaA * 180) / Math.PI).toFixed(1)}°)`).toBe(false);
+      }
+    }
+
+    // Sanity check: intentionally misphased tooth-on-tooth 8T + 24T DOES intersect (proves BVH check is real)
+    const misA = new THREE.Matrix4().makeRotationZ(0);
+    const misB = new THREE.Matrix4().makeRotationZ(0).setPosition(16, 0, 0);
+    expect(visualGeometriesIntersect('gear_8T', misA, 'gear_24T', misB)).toBe(true);
+  });
+
+  // 7. gear_crank Preset End-to-End Meshing Verification
+  it('keeps gear_crank 8T + 24T interlocked at t=0, playback, manual rotation, and 3D drag', () => {
+    const store = useCadStore.getState();
+    store.loadPreset('gear_crank');
+
+    const checkCurrentState = (label: string) => {
+      const st = useCadStore.getState();
+      const solved = st.computedAssembly.solvedScene;
+      expect(st.computedAssembly.residualErrorMm, `${label} residual`).toBeLessThan(0.05);
+      expect(
+        computeParallelPhaseError(
+          {
+            ...st.parts,
+            axle_in: {
+              ...st.parts.axle_in,
+              parentConnection: {
+                ...st.parts.axle_in.parentConnection!,
+                angleOffset: st.computedAssembly.activeAnglesRad.axle_in,
+              },
+            },
+            axle_out: {
+              ...st.parts.axle_out,
+              parentConnection: {
+                ...st.parts.axle_out.parentConnection!,
+                angleOffset: st.computedAssembly.activeAnglesRad.axle_out,
+              },
+            },
+          },
+          'gear_in',
+          'gear_out',
+        ),
+        `${label} phase error`,
+      ).toBeLessThan(1e-4);
+
+      const matIn = solved.gear_in.worldMatrix;
+      const matOut = solved.gear_out.worldMatrix;
+      expect(
+        visualGeometriesIntersect('gear_8T', matIn, 'gear_24T', matOut),
+        `${label} 3D visual gear intersection`,
+      ).toBe(false);
+    };
+
+    // 7a. t = 0 initial load: axle_out must stay at exact PI/24 (not twisted by DLS)
+    expect(useCadStore.getState().computedAssembly.activeAnglesRad.axle_out).toBeCloseTo(
+      Math.PI / 24,
+      5,
+    );
+    checkCurrentState('t=0');
+
+    // 7b. Playback across full 360° input rotation (24 frames; at 90 rpm, 1 rev = 0.6667s)
+    for (let f = 1; f <= 24; f++) {
+      useCadStore.getState().setMotionTimeSec((f / 24) * (60 / 90));
+      checkCurrentState(`playback frame ${f}`);
+    }
+
+    // 7c. Manual rotation via updateParentConnection & setDrivenAxisAngle
+    useCadStore.getState().resetMotion();
+    useCadStore.getState().updateParentConnection('axle_in', { angleOffset: 0.45 }, true);
+    checkCurrentState('updateParentConnection(0.45)');
+
+    useCadStore.getState().setDrivenAxisAngle('axle_in', 72);
+    checkCurrentState('setDrivenAxisAngle(72)');
+
+    // 7d. 3D kinematic drag on coupler
+    const stBeforeDrag = useCadStore.getState();
+    const curCouplerEnd =
+      stBeforeDrag.computedAssembly.solvedScene.coupler.connectors.hole_3.worldPosition;
+    useCadStore.getState().startKinematicDrag('coupler', [0, 0, 0], [
+      curCouplerEnd[0],
+      curCouplerEnd[1] + 5,
+      curCouplerEnd[2],
+    ]);
+    useCadStore.getState().updateKinematicDragTarget([
+      curCouplerEnd[0],
+      curCouplerEnd[1] + 5,
+      curCouplerEnd[2],
+    ]);
+    useCadStore.getState().computeAssemblyNow();
+    checkCurrentState('kinematicDrag active');
+    useCadStore.getState().endKinematicDrag();
+    checkCurrentState('kinematicDrag ended');
   });
 });

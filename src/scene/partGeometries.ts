@@ -46,6 +46,7 @@ import {
   createStadiumShape,
   mergeNormalized,
   punchPinHoles,
+  stripDegenerateTriangles,
 } from './geometryUtils';
 
 const geometryCache = new Map<string, THREE.BufferGeometry>();
@@ -963,14 +964,55 @@ function createSpurGearGeometry(
 ): THREE.BufferGeometry {
   const teeth = def.geometrySpec?.teeth ?? 16;
   const isClutch = def.id.includes('clutch') || Boolean(def.geometrySpec?.roundHole);
-  const pitchR = teeth / 2;
-  const outerR = pitchR + 0.88 - insetMm;
-  const rootR = Math.max(2.65, pitchR - 1.0 - insetMm * 0.5);
+  const m = 1.0;
+  const alpha = (20 * Math.PI) / 180;
+  const pitchR = (m * teeth) / 2;
+  const baseR = pitchR * Math.cos(alpha);
+  const invAlpha = Math.tan(alpha) - alpha;
   const step = (Math.PI * 2) / teeth;
+
+  const bevelEnabled = insetMm === 0;
+  const bevelThickness = bevelEnabled ? (bevelConical ? 0.42 : 0.14) : 0;
+  const bevelSize = bevelEnabled ? (bevelConical ? 0.1 : 0.05) : 0;
+
+  const finalOuterR = pitchR + 0.85 - insetMm;
+  const finalRootR = Math.max(2.72, pitchR - 1.15 - insetMm * 0.5);
+  const shapeOuterR = Math.max(baseR + 0.25, finalOuterR - bevelSize * 1.15);
+  const shapeRootR = Math.max(2.64, finalRootR - bevelSize);
+
+  const sFinal = Math.PI / 2 - 0.14;
+  const sShape = Math.max(0.55, sFinal - 2.2 * bevelSize);
+  const halfToothPitch = sShape / (2 * pitchR);
+  const halfToothBase = halfToothPitch + invAlpha;
+
+  const involuteHalfAngle = (r: number): number => {
+    if (r <= baseR) return halfToothBase;
+    const phi = Math.acos(Math.min(1, baseR / r));
+    const invPhi = Math.tan(phi) - phi;
+    return halfToothBase - invPhi;
+  };
+
+  // Clamp outer tip radius if the involute flanks would cross on very low tooth counts
+  let rEnd = shapeOuterR;
+  if (involuteHalfAngle(rEnd) < 0.008) {
+    let lo = baseR;
+    let hi = shapeOuterR;
+    for (let k = 0; k < 16; k++) {
+      const mid = (lo + hi) * 0.5;
+      if (involuteHalfAngle(mid) >= 0.008) lo = mid;
+      else hi = mid;
+    }
+    rEnd = lo;
+  }
+
+  const rStart = Math.max(baseR, shapeRootR);
+  const flankSteps = insetMm > 0 ? 2 : 5;
+  const hasUndercut = shapeRootR < baseR - 1e-4;
+  const rootHalfAngle = Math.max(0.01, halfToothBase - (teeth <= 12 ? 0.025 : 0.008));
 
   const totalThickness = Math.max(2.0, (teeth <= 8 ? 6.8 : bevelConical ? 5.2 : 4.2) - insetMm * 2);
   if (insetMm > 0 && teeth >= 28) {
-    const disc = new THREE.CylinderGeometry(outerR, outerR, totalThickness, 20);
+    const disc = new THREE.CylinderGeometry(finalOuterR, finalOuterR, totalThickness, 20);
     disc.rotateX(Math.PI / 2);
     return disc;
   }
@@ -978,31 +1020,47 @@ function createSpurGearGeometry(
   const rimShape = new THREE.Shape();
   for (let i = 0; i < teeth; i++) {
     const base = i * step;
-    const aRoot1 = base - step * 0.34;
-    const aMid1 = base - step * 0.22;
-    const aTip1 = base - step * 0.12;
-    const aTip2 = base + step * 0.12;
-    const aMid2 = base + step * 0.22;
-    const aRoot2 = base + step * 0.34;
-    const aNextRoot = base + step * 0.66;
 
-    const p0x = rootR * Math.cos(aRoot1);
-    const p0y = rootR * Math.sin(aRoot1);
-    if (i === 0) rimShape.moveTo(p0x, p0y);
-    else rimShape.lineTo(p0x, p0y);
+    const pushPt = (r: number, ang: number, isFirst: boolean) => {
+      const px = r * Math.cos(ang);
+      const py = r * Math.sin(ang);
+      if (isFirst) rimShape.moveTo(px, py);
+      else rimShape.lineTo(px, py);
+    };
 
-    const midR = (rootR + outerR) * 0.52;
-    rimShape.lineTo(midR * Math.cos(aMid1), midR * Math.sin(aMid1));
-    rimShape.lineTo(outerR * Math.cos(aTip1), outerR * Math.sin(aTip1));
-    rimShape.lineTo(outerR * Math.cos(aTip2), outerR * Math.sin(aTip2));
-    rimShape.lineTo(midR * Math.cos(aMid2), midR * Math.sin(aMid2));
-    rimShape.lineTo(rootR * Math.cos(aRoot2), rootR * Math.sin(aRoot2));
-    rimShape.lineTo(rootR * Math.cos(aNextRoot), rootR * Math.sin(aNextRoot));
+    // 1. Left root point (when root circle lies below base circle)
+    if (hasUndercut) {
+      pushPt(shapeRootR, base - rootHalfAngle, i === 0);
+    }
+
+    // 2. Left involute flank (rStart -> rEnd)
+    for (let k = 0; k <= flankSteps; k++) {
+      const r = rStart + ((rEnd - rStart) * k) / flankSteps;
+      const ha = Math.max(0.008, involuteHalfAngle(r));
+      pushPt(r, base - ha, !hasUndercut && i === 0 && k === 0);
+    }
+
+    // 3. Tooth tip midpoint
+    pushPt(rEnd, base, false);
+
+    // 4. Right involute flank (rEnd -> rStart)
+    for (let k = flankSteps; k >= 0; k--) {
+      const r = rStart + ((rEnd - rStart) * k) / flankSteps;
+      const ha = Math.max(0.008, involuteHalfAngle(r));
+      pushPt(r, base + ha, false);
+    }
+
+    // 5. Right root point (when root circle lies below base circle)
+    if (hasUndercut) {
+      pushPt(shapeRootR, base + rootHalfAngle, false);
+    }
+
+    // 6. Valley midpoint along root circle for clean tooth-to-tooth arc
+    pushPt(shapeRootR, base + step * 0.5, false);
   }
   rimShape.closePath();
 
-  const bevel = insetMm > 0 ? 0.05 : bevelConical ? 0.55 : 0.18;
-  const depth = Math.max(1.2, totalThickness - bevel * 2);
+  const depth = Math.max(1.2, totalThickness - bevelThickness * 2);
 
   if (insetMm > 0 || teeth < 16) {
     if (isClutch) {
@@ -1026,9 +1084,9 @@ function createSpurGearGeometry(
     }
     const g = new THREE.ExtrudeGeometry(rimShape, {
       depth,
-      bevelEnabled: true,
-      bevelThickness: bevel,
-      bevelSize: insetMm > 0 ? 0.04 : bevelConical ? 0.35 : 0.12,
+      bevelEnabled,
+      bevelThickness,
+      bevelSize,
       bevelSegments: 1,
       curveSegments: insetMm > 0 ? 10 : 18,
     });
@@ -1037,16 +1095,16 @@ function createSpurGearGeometry(
   }
 
   // Stepped rim + recessed inner web + hub boss
-  const webOuterR = Math.max(4.0, rootR - 1.4);
+  const webOuterR = Math.max(4.0, finalRootR - 1.2);
   const rimInnerHole = new THREE.Path();
   rimInnerHole.absarc(0, 0, webOuterR, 0, Math.PI * 2, true);
   rimShape.holes.push(rimInnerHole);
 
   const toothedRim = new THREE.ExtrudeGeometry(rimShape, {
     depth,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: bevelConical ? 0.35 : 0.12,
+    bevelEnabled,
+    bevelThickness,
+    bevelSize,
     bevelSegments: 1,
     curveSegments: 18,
   });
@@ -1911,7 +1969,9 @@ export function getPartGeometry(partTypeId: string): THREE.BufferGeometry {
   const cached = geometryCache.get(partTypeId);
   if (cached) return cached;
 
-  const geometry = buildGeometryForPart(partTypeId, 0);
+  const raw = buildGeometryForPart(partTypeId, 0);
+  const geometry = stripDegenerateTriangles(raw);
+  if (geometry !== raw) raw.dispose();
   geometryCache.set(partTypeId, geometry);
   return geometry;
 }
@@ -1920,7 +1980,9 @@ export function getPartCollisionGeometry(partTypeId: string): THREE.BufferGeomet
   const cached = collisionCache.get(partTypeId);
   if (cached) return cached;
 
-  const geometry = buildGeometryForPart(partTypeId, 0.35);
+  const raw = buildGeometryForPart(partTypeId, 0.35);
+  const geometry = stripDegenerateTriangles(raw);
+  if (geometry !== raw) raw.dispose();
   geometry.computeBoundingBox();
   geometry.boundsTree = new MeshBVH(geometry);
   collisionCache.set(partTypeId, geometry);

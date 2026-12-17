@@ -3,13 +3,75 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { HOLE_RADIUS } from '../catalog/partsCatalog';
 import type { PartDefinition } from '../types/cad';
 
+/**
+ * Removes zero-area seam triangles (commonly emitted by ExtrudeGeometry on full circles)
+ * so MeshBVH never reports spurious intersections on degenerate triangles.
+ */
+export function stripDegenerateTriangles(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = g.attributes.position;
+  if (!pos) return g;
+  const idx = g.index;
+  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+  if (triCount === 0) return g;
+
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const cross = new THREE.Vector3();
+
+  let hasDegenerate = false;
+  for (let i = 0; i < triCount; i++) {
+    const i0 = idx ? idx.getX(i * 3) : i * 3;
+    const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+    const i2 = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    ab.subVectors(b, a);
+    ac.subVectors(c, a);
+    cross.crossVectors(ab, ac);
+    if (cross.lengthSq() <= 1e-12) {
+      hasDegenerate = true;
+      break;
+    }
+  }
+  if (!hasDegenerate) return g;
+
+  const kept: number[] = [];
+  for (let i = 0; i < triCount; i++) {
+    const i0 = idx ? idx.getX(i * 3) : i * 3;
+    const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+    const i2 = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    ab.subVectors(b, a);
+    ac.subVectors(c, a);
+    cross.crossVectors(ab, ac);
+    if (cross.lengthSq() > 1e-12) {
+      kept.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    }
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
+  out.computeVertexNormals();
+  return out;
+}
+
 export function normalizeForMerge(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const nonIndexed = g.index ? g.toNonIndexed() : g.clone();
   if (nonIndexed.attributes.uv) {
     nonIndexed.deleteAttribute('uv');
   }
-  nonIndexed.computeVertexNormals();
-  return nonIndexed;
+  const cleaned = stripDegenerateTriangles(nonIndexed);
+  if (cleaned !== nonIndexed) {
+    nonIndexed.dispose();
+  }
+  cleaned.computeVertexNormals();
+  return cleaned;
 }
 
 export function mergeNormalized(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {

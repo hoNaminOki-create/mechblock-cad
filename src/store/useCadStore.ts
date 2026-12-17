@@ -969,10 +969,12 @@ function ensureAtLeastOneGrounded(
 function computeWithState(
   parts: Record<string, PlacedPart>,
   timeSec = 0,
+  lockedInstanceIds?: Set<string>,
 ): AssemblyComputeResult {
   return computeAssembly(parts, PARTS_CATALOG, {
     timeSec,
     seedBranches: true,
+    ...(lockedInstanceIds ? { lockedInstanceIds } : {}),
   });
 }
 
@@ -2400,11 +2402,13 @@ export const useCadStore = create<CadState>((set, get) => ({
         patch.angleOffset !== undefined
           ? patch.angleOffset - current.parentConnection.angleOffset
           : 0;
+      const lockedForCompute =
+        Math.abs(deltaAngle) > 1e-7 ? new Set<string>([instanceId]) : undefined;
       if (Math.abs(deltaAngle) > 1e-7) {
         nextParts = propagateManualGearDelta(nextParts, PARTS_CATALOG, instanceId, deltaAngle);
       }
 
-      let computed = computeWithState(nextParts, 0);
+      let computed = computeWithState(nextParts, 0, lockedForCompute);
       if (prev.interferenceEnabled) {
         const beforeCols = detectInterferences(
           prev.parts,
@@ -2431,7 +2435,7 @@ export const useCadStore = create<CadState>((set, get) => ({
           }
         }
         nextParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, subtreeIds);
-        computed = computeWithState(nextParts, 0);
+        computed = computeWithState(nextParts, 0, lockedForCompute);
       }
 
       return {
@@ -3878,9 +3882,15 @@ export const useCadStore = create<CadState>((set, get) => ({
     const part = state.parts[resolvedId];
     if (!part?.parentConnection) return;
     state.pushHistorySnapshot();
-    const nextParts = cloneParts(state.parts);
-    nextParts[resolvedId].parentConnection!.angleOffset = (angleDeg * Math.PI) / 180;
-    const computed = computeWithState(nextParts, 0);
+    const nextAngleRad = (angleDeg * Math.PI) / 180;
+    const deltaAngle = nextAngleRad - part.parentConnection.angleOffset;
+    let nextParts = cloneParts(state.parts);
+    nextParts[resolvedId].parentConnection!.angleOffset = nextAngleRad;
+    if (Math.abs(deltaAngle) > 1e-7) {
+      nextParts = propagateManualGearDelta(nextParts, PARTS_CATALOG, resolvedId, deltaAngle);
+    }
+    const lockedIds = new Set<string>([resolvedId]);
+    const computed = computeWithState(nextParts, 0, lockedIds);
     set((s) => ({
       parts: nextParts,
       isPlaying: false,
