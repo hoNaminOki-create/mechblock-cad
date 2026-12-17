@@ -5,6 +5,7 @@ import type {
   ComputeAssemblyOptions,
   ConnectorDef,
   ConnectorRef,
+  ConnectorType,
   DistanceMeasurement,
   JointType,
   MotionDriver,
@@ -470,22 +471,48 @@ interface DofVar {
   instanceId: string;
 }
 
+export function isAxleCrossLocked(
+  typeA?: ConnectorType,
+  typeB?: ConnectorType,
+): boolean {
+  return (
+    (typeA === 'AXLE' && typeB === 'AXLE_HOLE') ||
+    (typeA === 'AXLE_HOLE' && typeB === 'AXLE')
+  );
+}
+
+export function sanitizeJointTypeForConnectors(
+  jointType: JointType,
+  typeA?: ConnectorType,
+  typeB?: ConnectorType,
+): JointType {
+  if (isAxleCrossLocked(typeA, typeB)) {
+    if (jointType === 'revolute') return 'rigid';
+    if (jointType === 'cylindrical') return 'slider';
+  }
+  return jointType;
+}
+
 function getEffectiveJointType(
   part: PlacedPart,
   def: PartDefinition | undefined,
   parentConnDef?: ConnectorDef,
   myConnDef?: ConnectorDef,
 ): JointType {
-  if (part.parentConnection?.jointType) {
-    return part.parentConnection.jointType;
-  }
-  if (parentConnDef?.type === 'SLIDER_RAIL' || myConnDef?.type === 'SLIDER_CARRIAGE') {
-    return 'slider';
-  }
-  if (def?.category === 'pin') {
-    return 'rigid';
-  }
-  return 'revolute';
+  const rawJointType: JointType = part.parentConnection?.jointType
+    ? part.parentConnection.jointType
+    : parentConnDef?.type === 'SLIDER_RAIL' || myConnDef?.type === 'SLIDER_CARRIAGE'
+      ? 'slider'
+      : parentConnDef?.type === 'WHEEL_RIM' || myConnDef?.type === 'TIRE_BORE'
+        ? 'rigid'
+        : def?.category === 'pin'
+          ? 'rigid'
+          : 'revolute';
+  return sanitizeJointTypeForConnectors(
+    rawJointType,
+    parentConnDef?.type,
+    myConnDef?.type,
+  );
 }
 
 function getConnectorWorldPosAndAxis(
@@ -534,17 +561,19 @@ function isRedundantCoaxialFastener(
   const jt = getEffectiveJointType(part, info.def, info.parentConnDef, info.myConnDef);
   if (jt === 'rigid') return false;
 
-  // Redundant if a direct child connected to this pin/axle has its own movable revolute/cylindrical joint
+  // Redundant only if every direct child connected to this pin/axle already has its own revolute/cylindrical joint
+  let hasChild = false;
   for (const child of Object.values(parts)) {
     if (child.parentConnection?.parentInstanceId !== id) continue;
     const cInfo = infos[child.instanceId];
     if (!cInfo) continue;
+    hasChild = true;
     const cJt = getEffectiveJointType(child, cInfo.def, cInfo.parentConnDef, cInfo.myConnDef);
-    if (cJt === 'revolute' || cJt === 'cylindrical') {
-      return true;
+    if (cJt !== 'revolute' && cJt !== 'cylindrical') {
+      return false;
     }
   }
-  return false;
+  return hasChild;
 }
 
 function findEffectiveMovableAncestor(
@@ -1233,6 +1262,99 @@ interface GearNode {
   axis: THREE.Vector3;
 }
 
+function findCoaxialRotatableAncestor(
+  partId: string,
+  targetPos: THREE.Vector3,
+  targetAxis: THREE.Vector3,
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  baseSolved: SolvedScene,
+): { instanceId: string; axisSign: 1 | -1 } | null {
+  let curId: string | undefined = partId;
+  const visited = new Set<string>();
+  const pivotPos = new THREE.Vector3();
+  const pivotAxis = new THREE.Vector3();
+  const diff = new THREE.Vector3();
+
+  while (curId && !visited.has(curId)) {
+    visited.add(curId);
+    const curPart: PlacedPart | undefined = parts[curId];
+    if (!curPart || curPart.grounded || !curPart.parentConnection) return null;
+
+    const pc: NonNullable<PlacedPart['parentConnection']> = curPart.parentConnection;
+    const curDef = catalog[curPart.partTypeId];
+    const parentPart = parts[pc.parentInstanceId];
+    const parentDef = parentPart ? catalog[parentPart.partTypeId] : undefined;
+    const parentConnDef = parentDef?.connectors.find((c) => c.id === pc.parentConnectorId);
+    const myConnDef = curDef?.connectors.find((c) => c.id === pc.myConnectorId);
+
+    const parentConnSolved = baseSolved[pc.parentInstanceId]?.connectors[pc.parentConnectorId];
+    if (!parentConnSolved) return null;
+
+    pivotPos.set(...parentConnSolved.worldPosition);
+    pivotAxis.set(...parentConnSolved.worldAxis).normalize();
+
+    const axisDot = pivotAxis.dot(targetAxis);
+    if (Math.abs(axisDot) <= GEAR_AXIS_PARALLEL_DOT) return null;
+
+    diff.subVectors(targetPos, pivotPos);
+    diff.addScaledVector(pivotAxis, -diff.dot(pivotAxis));
+    if (diff.length() >= 0.5) return null;
+
+    const jt = getEffectiveJointType(curPart, curDef, parentConnDef, myConnDef);
+    if (jt === 'revolute' || jt === 'cylindrical') {
+      return { instanceId: curId, axisSign: axisDot >= 0 ? 1 : -1 };
+    }
+    if (jt === 'rigid' || jt === 'slider') {
+      curId = pc.parentInstanceId;
+      continue;
+    }
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Resolves the coaxial rotatable ancestor joint (e.g., axle) that physically drives
+ * `instanceId` along its mounting axis.
+ */
+export function resolveCoaxialDriveTarget(
+  instanceId: string,
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  solvedScene?: SolvedScene,
+): string | null {
+  const part = parts[instanceId];
+  const def = part ? catalog[part.partTypeId] : undefined;
+  if (!part || !def || part.grounded || !part.parentConnection) return null;
+
+  const scene = solvedScene ?? evaluateForwardKinematics(parts, catalog).solvedScene;
+  const solvedPart = scene[instanceId];
+  if (!solvedPart) return null;
+
+  const refConn =
+    solvedPart.connectors[part.parentConnection.myConnectorId] ??
+    (() => {
+      const gearConn = def.connectors.find((c) => c.type === 'GEAR');
+      return gearConn ? solvedPart.connectors[gearConn.id] : undefined;
+    })() ??
+    Object.values(solvedPart.connectors)[0];
+  if (!refConn) return null;
+
+  const targetPos = new THREE.Vector3(...refConn.worldPosition);
+  const targetAxis = new THREE.Vector3(...refConn.worldAxis).normalize();
+  const res = findCoaxialRotatableAncestor(
+    instanceId,
+    targetPos,
+    targetAxis,
+    parts,
+    catalog,
+    scene,
+  );
+  return res?.instanceId ?? null;
+}
+
 function getEffectiveGearDelta(
   gearId: string,
   parts: Record<string, PlacedPart>,
@@ -1324,15 +1446,55 @@ export function computeAssembly(
 
   // Apply MotionDrivers & Gear Mesh only when not dragging with soft targets
   if (!hasSoftTargets) {
+    const { solvedScene: preDriverSolved } = evaluateForwardKinematics(workingParts, catalog);
     const drivenDeltas: Record<string, number> = {};
+    const rotatedTargets = new Set<string>();
+
     for (const part of Object.values(workingParts)) {
       if (part.driver?.enabled && part.parentConnection) {
-        const delta = computeDriverDeltaRad(part.driver, timeSec);
-        part.parentConnection.angleOffset = normalizeAngle(
-          part.parentConnection.angleOffset + delta,
-        );
-        drivenDeltas[part.instanceId] = delta;
-        lockPartAndAncestors(part.instanceId, workingParts, lockedInstanceIds);
+        const connSolved =
+          preDriverSolved[part.instanceId]?.connectors[part.parentConnection.myConnectorId];
+        let target: { instanceId: string; axisSign: 1 | -1 } | null = null;
+        if (connSolved) {
+          target = findCoaxialRotatableAncestor(
+            part.instanceId,
+            new THREE.Vector3(...connSolved.worldPosition),
+            new THREE.Vector3(...connSolved.worldAxis).normalize(),
+            workingParts,
+            catalog,
+            preDriverSolved,
+          );
+        }
+        if (!target) {
+          const def = catalog[part.partTypeId];
+          const parentPart = workingParts[part.parentConnection.parentInstanceId];
+          const parentDef = parentPart ? catalog[parentPart.partTypeId] : undefined;
+          const parentConnDef = parentDef?.connectors.find(
+            (c) => c.id === part.parentConnection!.parentConnectorId,
+          );
+          const myConnDef = def?.connectors.find(
+            (c) => c.id === part.parentConnection!.myConnectorId,
+          );
+          const jt = getEffectiveJointType(part, def, parentConnDef, myConnDef);
+          if (jt === 'revolute' || jt === 'cylindrical') {
+            target = { instanceId: part.instanceId, axisSign: 1 };
+          }
+        }
+
+        if (target && workingParts[target.instanceId]?.parentConnection) {
+          const delta = computeDriverDeltaRad(part.driver, timeSec);
+          const appliedDelta = delta * target.axisSign;
+          const origBaseAngle =
+            parts[target.instanceId]?.parentConnection?.angleOffset ??
+            workingParts[target.instanceId].parentConnection!.angleOffset;
+          workingParts[target.instanceId].parentConnection!.angleOffset = normalizeAngle(
+            origBaseAngle + appliedDelta,
+          );
+          drivenDeltas[target.instanceId] = (drivenDeltas[target.instanceId] ?? 0) + appliedDelta;
+          rotatedTargets.add(target.instanceId);
+          lockPartAndAncestors(target.instanceId, workingParts, lockedInstanceIds);
+          lockPartAndAncestors(part.instanceId, workingParts, lockedInstanceIds);
+        }
       }
     }
 
@@ -1400,12 +1562,47 @@ export function computeAssembly(
           const neighborDelta = -curDelta * ratio * axisSign;
           gearDeltas[neighbor.instanceId] = neighborDelta;
 
-          const nPart = workingParts[neighbor.instanceId];
-          if (nPart?.parentConnection) {
-            nPart.parentConnection.angleOffset = normalizeAngle(
-              nPart.parentConnection.angleOffset + neighborDelta,
+          const target = findCoaxialRotatableAncestor(
+            neighbor.instanceId,
+            neighbor.position,
+            neighbor.axis,
+            workingParts,
+            catalog,
+            baseSolved,
+          );
+          if (
+            target &&
+            !rotatedTargets.has(target.instanceId) &&
+            workingParts[target.instanceId]?.parentConnection
+          ) {
+            rotatedTargets.add(target.instanceId);
+            const appliedDelta = neighborDelta * target.axisSign;
+            const origBaseAngle =
+              parts[target.instanceId]?.parentConnection?.angleOffset ??
+              workingParts[target.instanceId].parentConnection!.angleOffset;
+            workingParts[target.instanceId].parentConnection!.angleOffset = normalizeAngle(
+              origBaseAngle + appliedDelta,
             );
+            drivenDeltas[target.instanceId] =
+              (drivenDeltas[target.instanceId] ?? 0) + appliedDelta;
+            lockPartAndAncestors(target.instanceId, workingParts, lockedInstanceIds);
             lockPartAndAncestors(neighbor.instanceId, workingParts, lockedInstanceIds);
+
+            // Propagate to other gears sharing the newly rotated axle (compound gear train)
+            for (const coGear of gearNodes) {
+              if (gearDeltas[coGear.instanceId] !== undefined) continue;
+              const coEff = getEffectiveGearDelta(
+                coGear.instanceId,
+                workingParts,
+                drivenDeltas,
+                baseSolved,
+                coGear.axis,
+              );
+              if (Math.abs(coEff) > 1e-9) {
+                gearDeltas[coGear.instanceId] = coEff;
+                queue.push(coGear);
+              }
+            }
           }
           queue.push(neighbor);
         }

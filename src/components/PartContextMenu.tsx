@@ -10,6 +10,7 @@ import {
   Unlink,
 } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { resolveCoaxialDriveTarget } from '../engine/kinematicsSolver';
 import { useCadStore } from '../store/useCadStore';
 
 export function PartContextMenu() {
@@ -17,6 +18,7 @@ export function PartContextMenu() {
 
   const contextMenu = useCadStore((s) => s.contextMenu);
   const parts = useCadStore((s) => s.parts);
+  const computedAssembly = useCadStore((s) => s.computedAssembly);
   const closeContextMenu = useCadStore((s) => s.closeContextMenu);
   const openJointToolForPart = useCadStore((s) => s.openJointToolForPart);
   const editExistingJoint = useCadStore((s) => s.editExistingJoint);
@@ -46,9 +48,15 @@ export function PartContextMenu() {
   if (!part) return null;
   const def = PARTS_CATALOG[part.partTypeId];
   const hasParent = Boolean(part.parentConnection);
-  const jointType = part.parentConnection?.jointType ?? 'revolute';
-  const canDrive = hasParent && (jointType === 'revolute' || jointType === 'cylindrical');
-  const isDriving = Boolean(part.driver?.enabled);
+  const driveTargetId = resolveCoaxialDriveTarget(
+    part.instanceId,
+    parts,
+    PARTS_CATALOG,
+    computedAssembly.solvedScene,
+  );
+  const driveTargetPart = driveTargetId ? parts[driveTargetId] : undefined;
+  const canDrive = Boolean(driveTargetPart);
+  const isDriving = Boolean(driveTargetPart?.driver?.enabled);
 
   // Clamp menu within viewport
   const menuWidth = 224;
@@ -128,12 +136,13 @@ export function PartContextMenu() {
           <button
             type="button"
             onClick={() => {
-              const cur = part.driver ?? {
+              const targetId = driveTargetPart?.instanceId ?? part.instanceId;
+              const cur = driveTargetPart?.driver ?? {
                 enabled: false,
                 rpm: 30,
                 direction: 1 as const,
               };
-              updatePartDriver(part.instanceId, {
+              updatePartDriver(targetId, {
                 ...cur,
                 enabled: !cur.enabled,
               });

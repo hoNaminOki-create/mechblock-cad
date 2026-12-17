@@ -34,6 +34,7 @@ export function areConnectorsCompatible(a: ConnectorType, b: ConnectorType): boo
     pair === 'PIN_HOLE+PIN_HOLE' ||
     pair === 'ANTI_STUD+STUD' ||
     pair === 'SLIDER_CARRIAGE+SLIDER_RAIL' ||
+    pair === 'TIRE_BORE+WHEEL_RIM' ||
     pair === 'GEAR+GEAR'
   );
 }
@@ -50,7 +51,8 @@ export function areJointConnectorsCompatible(a: ConnectorType, b: ConnectorType)
     pair === 'AXLE+AXLE_HOLE' ||
     pair === 'AXLE+PIN_HOLE' ||
     pair === 'ANTI_STUD+STUD' ||
-    pair === 'SLIDER_CARRIAGE+SLIDER_RAIL'
+    pair === 'SLIDER_CARRIAGE+SLIDER_RAIL' ||
+    pair === 'TIRE_BORE+WHEEL_RIM'
   );
 }
 

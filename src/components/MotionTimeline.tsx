@@ -13,6 +13,7 @@ import {
   computeDriverDeltaRad,
   computeDriverTimeForDeg,
   getDriverLimitsDeg,
+  resolveCoaxialDriveTarget,
 } from '../engine/kinematicsSolver';
 import { useCadStore } from '../store/useCadStore';
 import type { MotionPlayMode } from '../types/cad';
@@ -40,12 +41,21 @@ export function MotionTimeline() {
   const updatePartDriver = useCadStore((s) => s.updatePartDriver);
   const applyCurrentMotionPose = useCadStore((s) => s.applyCurrentMotionPose);
 
-  // Pick selected part if it's a driver, else first enabled driver
+  // Pick selected part if it's a driver (or its coaxial drive axle), else first enabled driver
   const primaryDriverEntry = useMemo(() => {
     const sel = selectedInstanceId ? parts[selectedInstanceId] : undefined;
     if (sel?.driver?.enabled) return sel;
+    if (sel) {
+      const targetId = resolveCoaxialDriveTarget(
+        sel.instanceId,
+        parts,
+        PARTS_CATALOG,
+        computedAssembly.solvedScene,
+      );
+      if (targetId && parts[targetId]?.driver?.enabled) return parts[targetId];
+    }
     return Object.values(parts).find((p) => p.driver?.enabled);
-  }, [parts, selectedInstanceId]);
+  }, [parts, selectedInstanceId, computedAssembly.solvedScene]);
 
   const frameWarnings = computedAssembly.warnings;
 

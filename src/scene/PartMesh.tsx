@@ -367,7 +367,7 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
 
       {/* Active Motor Driver Indicator Ring */}
       {part.driver?.enabled && !isBeingMoved && (
-        <mesh position={[0, 0, 4.3]}>
+        <mesh position={[0, 0, def.category === 'axle' ? (def.lengthStuds * 8) / 2 + 0.6 : 4.3]}>
           <ringGeometry args={[2.5, 3.2, 24]} />
           <meshBasicMaterial color="#10b981" side={2} transparent opacity={0.85} />
         </mesh>

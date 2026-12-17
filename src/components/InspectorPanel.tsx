@@ -15,6 +15,11 @@ import {
   PARTS_CATALOG,
   STUD_PITCH,
 } from '../catalog/partsCatalog';
+import {
+  isAxleCrossLocked,
+  resolveCoaxialDriveTarget,
+  sanitizeJointTypeForConnectors,
+} from '../engine/kinematicsSolver';
 import { areConnectorsCompatible } from '../solver/mateSolver';
 import { useCadStore } from '../store/useCadStore';
 import type { JointType, MotionPlayMode } from '../types/cad';
@@ -34,6 +39,7 @@ const JOINT_OPTIONS: { id: JointType; label: string }[] = [
 
 export function InspectorPanel() {
   const parts = useCadStore((s) => s.parts);
+  const computedAssembly = useCadStore((s) => s.computedAssembly);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
   const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
   const toolMode = useCadStore((s) => s.toolMode);
@@ -183,6 +189,7 @@ export function InspectorPanel() {
   const parentPart = pc ? parts[pc.parentInstanceId] : undefined;
   const parentDef = parentPart ? PARTS_CATALOG[parentPart.partTypeId] : undefined;
   const parentConnDef = parentDef?.connectors.find((c) => c.id === pc?.parentConnectorId);
+  const myConnDef = def.connectors.find((c) => c.id === pc?.myConnectorId);
 
   const compatibleMyConnectors = parentConnDef
     ? def.connectors.filter((c) => areConnectorsCompatible(parentConnDef.type, c.type))
@@ -191,14 +198,33 @@ export function InspectorPanel() {
   const angleDeg = pc ? pc.angleOffset * RAD_TO_DEG : 0;
   const colorInfo = COLOR_BY_HEX[selected.color.toUpperCase()];
   const availableColors = getAvailableColorsForPart(def);
-  const jointType: JointType = pc?.jointType ?? 'revolute';
+  const isCrossLocked = isAxleCrossLocked(parentConnDef?.type, myConnDef?.type);
+  const jointType: JointType = sanitizeJointTypeForConnectors(
+    pc?.jointType ?? 'revolute',
+    parentConnDef?.type,
+    myConnDef?.type,
+  );
   const canRotate = jointType === 'revolute' || jointType === 'cylindrical';
 
-  const driver = selected.driver ?? {
-    enabled: false,
-    rpm: 30,
-    direction: 1 as const,
-  };
+  const driveTargetId = resolveCoaxialDriveTarget(
+    selected.instanceId,
+    parts,
+    PARTS_CATALOG,
+    computedAssembly.solvedScene,
+  );
+  const driveTargetPart = driveTargetId ? parts[driveTargetId] : undefined;
+  const canDrive = Boolean(driveTargetPart);
+  const driverTargetInstanceId = driveTargetPart?.instanceId ?? selected.instanceId;
+  const driverAngleDeg = driveTargetPart?.parentConnection
+    ? driveTargetPart.parentConnection.angleOffset * RAD_TO_DEG
+    : angleDeg;
+
+  const driver = driveTargetPart?.driver ??
+    selected.driver ?? {
+      enabled: false,
+      rpm: 30,
+      direction: 1 as const,
+    };
   const driverMode: MotionPlayMode = driver.mode ?? 'continuous';
 
   return (
@@ -421,12 +447,21 @@ export function InspectorPanel() {
                 }
                 className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-700 rounded text-slate-200"
               >
-                {JOINT_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
+                {JOINT_OPTIONS.map((opt) => {
+                  const disabledOpt =
+                    isCrossLocked && (opt.id === 'revolute' || opt.id === 'cylindrical');
+                  return (
+                    <option key={opt.id} value={opt.id} disabled={disabledOpt}>
+                      {opt.label}
+                    </option>
+                  );
+                })}
               </select>
+              {isCrossLocked && (
+                <p className="mt-1 text-[10px] text-amber-300/90">
+                  十字軸×十字穴は回転固定（剛性/スライダ）
+                </p>
+              )}
             </div>
 
             {/* Angle Offset */}
@@ -561,20 +596,20 @@ export function InspectorPanel() {
           {/* Pure Axis-Rotation Motion Driver Card */}
           <div className="space-y-2.5 p-3 rounded-lg bg-emerald-500/12 border border-emerald-500/40">
             <label className="flex items-center justify-between text-xs font-semibold text-emerald-300 cursor-pointer">
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5 min-w-0">
                 <AngleDial
-                  angleDeg={angleDeg}
+                  angleDeg={driverAngleDeg}
                   size={22}
                   accentColor={driver.enabled ? '#10b981' : '#64748b'}
                 />
-                <span>軸回転ドライバ</span>
+                <span className="truncate">軸回転ドライバ</span>
               </span>
               <input
                 type="checkbox"
-                disabled={!canRotate}
+                disabled={!canDrive}
                 checked={driver.enabled}
                 onChange={(e) =>
-                  updatePartDriver(selected.instanceId, {
+                  updatePartDriver(driverTargetInstanceId, {
                     ...driver,
                     enabled: e.target.checked,
                   })
@@ -582,8 +617,13 @@ export function InspectorPanel() {
                 className="accent-emerald-500"
               />
             </label>
+            {driveTargetPart && driveTargetPart.instanceId !== selected.instanceId && (
+              <div className="text-[10px] text-emerald-200/80 truncate">
+                連動軸: {PARTS_CATALOG[driveTargetPart.partTypeId]?.name ?? driveTargetPart.instanceId}
+              </div>
+            )}
 
-            {driver.enabled && canRotate && (
+            {driver.enabled && canDrive && (
               <div className="space-y-2 pt-1">
                 <div>
                   <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
@@ -594,7 +634,7 @@ export function InspectorPanel() {
                           key={presetRpm}
                           type="button"
                           onClick={() =>
-                            updatePartDriver(selected.instanceId, { ...driver, rpm: presetRpm })
+                            updatePartDriver(driverTargetInstanceId, { ...driver, rpm: presetRpm })
                           }
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
                             Math.round(driver.rpm) === presetRpm
@@ -614,7 +654,7 @@ export function InspectorPanel() {
                         onChange={(e) => {
                           const val = Number.parseFloat(e.target.value);
                           if (!Number.isNaN(val) && val > 0) {
-                            updatePartDriver(selected.instanceId, { ...driver, rpm: val });
+                            updatePartDriver(driverTargetInstanceId, { ...driver, rpm: val });
                           }
                         }}
                         className="w-12 px-1 py-0.5 text-right text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100"
@@ -628,7 +668,7 @@ export function InspectorPanel() {
                     step={5}
                     value={driver.rpm}
                     onChange={(e) =>
-                      updatePartDriver(selected.instanceId, {
+                      updatePartDriver(driverTargetInstanceId, {
                         ...driver,
                         rpm: Number.parseFloat(e.target.value),
                       })
@@ -643,7 +683,7 @@ export function InspectorPanel() {
                     <button
                       type="button"
                       onClick={() =>
-                        updatePartDriver(selected.instanceId, { ...driver, direction: 1 })
+                        updatePartDriver(driverTargetInstanceId, { ...driver, direction: 1 })
                       }
                       className={`px-2 py-0.5 rounded cursor-pointer ${
                         driver.direction === 1
@@ -656,7 +696,7 @@ export function InspectorPanel() {
                     <button
                       type="button"
                       onClick={() =>
-                        updatePartDriver(selected.instanceId, { ...driver, direction: -1 })
+                        updatePartDriver(driverTargetInstanceId, { ...driver, direction: -1 })
                       }
                       className={`px-2 py-0.5 rounded cursor-pointer ${
                         driver.direction === -1
@@ -685,7 +725,7 @@ export function InspectorPanel() {
                           key={m.id}
                           type="button"
                           onClick={() =>
-                            updatePartDriver(selected.instanceId, {
+                            updatePartDriver(driverTargetInstanceId, {
                               ...driver,
                               mode: m.id,
                               minDeg:
@@ -724,7 +764,7 @@ export function InspectorPanel() {
                             onChange={(e) => {
                               const val = Number.parseFloat(e.target.value);
                               if (!Number.isNaN(val)) {
-                                updatePartDriver(selected.instanceId, {
+                                updatePartDriver(driverTargetInstanceId, {
                                   ...driver,
                                   mode: driverMode,
                                   minDeg: val,
@@ -746,7 +786,7 @@ export function InspectorPanel() {
                             onChange={(e) => {
                               const val = Number.parseFloat(e.target.value);
                               if (!Number.isNaN(val)) {
-                                updatePartDriver(selected.instanceId, {
+                                updatePartDriver(driverTargetInstanceId, {
                                   ...driver,
                                   mode: driverMode,
                                   minDeg: driver.minDeg ?? -45,
@@ -769,7 +809,7 @@ export function InspectorPanel() {
                             key={rng.label}
                             type="button"
                             onClick={() =>
-                              updatePartDriver(selected.instanceId, {
+                              updatePartDriver(driverTargetInstanceId, {
                                 ...driver,
                                 mode: driverMode,
                                 minDeg: rng.min,

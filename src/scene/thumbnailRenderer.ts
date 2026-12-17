@@ -112,18 +112,25 @@ export function renderPartThumbnailSync(partTypeId: string, color: string): stri
   tmpBox.getSize(tmpSize);
 
   const def = PARTS_CATALOG[partTypeId];
-  // Use a stronger side-angle for Z-elongated parts (pins, axles, worm, u-joint)
+  const kind = def?.geometrySpec?.kind;
+  // Use a stronger side-angle for Z-elongated parts (pins, axles, worm, u-joint, flex/ribbed hoses)
   // so their length, flanges, and cross-axle ribs read immediately.
   const isZElongated =
     def?.category === 'pin' ||
     def?.category === 'axle' ||
-    partTypeId === 'gear_worm' ||
-    partTypeId === 'universal_joint_3L' ||
-    partTypeId === 'conn_axle_2L' ||
-    partTypeId === 'conn_axle_3L';
+    kind === 'worm_gear' ||
+    kind === 'universal_joint' ||
+    kind === 'cv_joint' ||
+    kind === 'axle_joiner' ||
+    kind === 'driving_ring' ||
+    kind === 'driving_ring_extender' ||
+    kind === 'flex_axle' ||
+    kind === 'ribbed_hose';
 
   if (isZElongated) {
     tmpDir.set(1.65, 0.85, 0.95).normalize();
+  } else if (def?.category === 'wheel') {
+    tmpDir.set(1.15, 0.65, 1.25).normalize();
   } else {
     tmpDir.set(0.85, 0.72, 1.35).normalize();
   }

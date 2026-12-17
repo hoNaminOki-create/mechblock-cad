@@ -780,8 +780,8 @@ describe('detectInterferences (BVH)', () => {
 });
 
 describe('PARTS_LIST & procedural geometry integrity', () => {
-  it('generates valid non-NaN 3D geometries, BVH boundsTrees, and unit connectors for all >= 60 parts', () => {
-    expect(PARTS_LIST.length).toBeGreaterThanOrEqual(60);
+  it('generates valid non-NaN 3D geometries, BVH boundsTrees, and unit connectors for all >= 420 parts', () => {
+    expect(PARTS_LIST.length).toBeGreaterThanOrEqual(420);
 
     for (const part of PARTS_LIST) {
       expect(part.connectors.length).toBeGreaterThanOrEqual(1);
@@ -793,11 +793,15 @@ describe('PARTS_LIST & procedural geometry integrity', () => {
       const geom = getPartGeometry(part.id);
       const posAttr = geom.getAttribute('position');
       expect(posAttr.count).toBeGreaterThan(0);
-      for (let i = 0; i < posAttr.count; i++) {
-        expect(Number.isFinite(posAttr.getX(i))).toBe(true);
-        expect(Number.isFinite(posAttr.getY(i))).toBe(true);
-        expect(Number.isFinite(posAttr.getZ(i))).toBe(true);
+      const arr = posAttr.array as ArrayLike<number>;
+      let allFinite = true;
+      for (let i = 0; i < arr.length; i++) {
+        if (!Number.isFinite(arr[i])) {
+          allFinite = false;
+          break;
+        }
       }
+      expect(allFinite).toBe(true);
 
       const colGeom = getPartCollisionGeometry(part.id);
       expect(colGeom.boundsTree).toBeDefined();

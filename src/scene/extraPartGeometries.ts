@@ -1,0 +1,774 @@
+import * as THREE from 'three';
+import { HOLE_RADIUS, STUD_PITCH } from '../catalog/partsCatalog';
+import type { PartDefinition } from '../types/cad';
+import {
+  createCrossAxlePath,
+  createHoleBoss,
+  createRoundedRectShape,
+  createStadiumShape,
+  mergeNormalized,
+  punchPinHoles,
+} from './geometryUtils';
+
+// ---------- Enhanced Wheels & Procedural Tires ----------
+
+export function createEnhancedWheelHubGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const outerR = (def.geometrySpec?.outerRadiusMm ?? (def.geometrySpec?.outerDiameterMm ?? 30.0) / 2) - insetMm;
+  const widthMm = Math.max(4.0, (def.geometrySpec?.widthMm ?? 14.0) - insetMm * 2);
+  const hubType = def.geometrySpec?.hubType ?? 'axle';
+
+  if (insetMm > 0) {
+    const c = new THREE.CylinderGeometry(Math.max(3, outerR), Math.max(3, outerR), widthMm, 14);
+    c.rotateX(Math.PI / 2);
+    return c;
+  }
+
+  const halfW = widthMm / 2;
+  const rimInnerR = Math.max(4.0, outerR - 2.2);
+  const barrelR = Math.max(3.5, outerR - 1.5);
+
+  // Lathe stepped rim barrel & flanges
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(rimInnerR, -halfW),
+    new THREE.Vector2(outerR + 0.6, -halfW),
+    new THREE.Vector2(outerR + 0.6, -halfW + 1.4),
+    new THREE.Vector2(barrelR, -halfW + 1.8),
+    new THREE.Vector2(barrelR, halfW - 1.8),
+    new THREE.Vector2(outerR + 0.6, halfW - 1.4),
+    new THREE.Vector2(outerR + 0.6, halfW),
+    new THREE.Vector2(rimInnerR, halfW),
+    new THREE.Vector2(rimInnerR, halfW - 2.0),
+    new THREE.Vector2(Math.max(3.2, rimInnerR - 0.8), 0),
+    new THREE.Vector2(rimInnerR, -halfW + 2.0),
+    new THREE.Vector2(rimInnerR, -halfW),
+  ];
+
+  // Idler flange wheel gets taller outer guide flanges
+  if (hubType === 'idler') {
+    pts[1].x = outerR + 2.2;
+    pts[2].x = outerR + 2.2;
+    pts[5].x = outerR + 2.2;
+    pts[6].x = outerR + 2.2;
+  }
+
+  const rimBarrel = new THREE.LatheGeometry(pts, 28);
+  rimBarrel.rotateX(Math.PI / 2);
+
+  // Center dish / spokes
+  const parts: THREE.BufferGeometry[] = [rimBarrel];
+  const centerShape = new THREE.Shape();
+  const hubDiscR = Math.min(rimInnerR + 0.4, Math.max(5.5, outerR * 0.48));
+  centerShape.absarc(0, 0, hubDiscR, 0, Math.PI * 2, false);
+  if (hubType === 'pin' || hubType === 'idler') {
+    const h = new THREE.Path();
+    h.absarc(0, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+    centerShape.holes.push(h);
+  } else {
+    centerShape.holes.push(createCrossAxlePath());
+  }
+
+  if (hubType === '3pin' || hubType === '6pin') {
+    for (const c of def.connectors) {
+      if (c.type !== 'PIN_HOLE') continue;
+      const [hx, hy] = c.localPosition;
+      if (Math.hypot(hx, hy) > 1 && Math.hypot(hx, hy) < rimInnerR - 1.8) {
+        const h = new THREE.Path();
+        h.absarc(hx, hy, HOLE_RADIUS, 0, Math.PI * 2, true);
+        centerShape.holes.push(h);
+      }
+    }
+  }
+
+  const centerDepth = Math.min(widthMm * 0.72, 10.0);
+  const centerHub = new THREE.ExtrudeGeometry(centerShape, {
+    depth: centerDepth,
+    bevelEnabled: true,
+    bevelThickness: 0.25,
+    bevelSize: 0.18,
+    bevelSegments: 1,
+    curveSegments: 20,
+  });
+  centerHub.translate(0, 0, -centerDepth / 2);
+  parts.push(centerHub);
+
+  // Spokes connecting center hub to rim barrel
+  const spokeCount = hubType === 'moto' ? 8 : hubType === '6pin' ? 6 : 5;
+  const spokeLen = Math.max(1.5, rimInnerR - hubDiscR + 1.5);
+  const spokeW = hubType === 'moto' ? 2.0 : Math.max(2.4, outerR * 0.14);
+  const spokeD = Math.min(widthMm * 0.42, 5.2);
+  for (let i = 0; i < spokeCount; i++) {
+    const ang = (i * Math.PI * 2) / spokeCount;
+    const spoke = new THREE.BoxGeometry(spokeLen, spokeW, spokeD);
+    spoke.rotateZ(ang);
+    const midR = (hubDiscR + rimInnerR) * 0.5;
+    spoke.translate(Math.cos(ang) * midR, Math.sin(ang) * midR, 0);
+    parts.push(spoke);
+  }
+
+  return mergeNormalized(parts);
+}
+
+export function createTireGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const outerR = ((def.geometrySpec?.outerDiameterMm ?? 43.2) / 2) - insetMm;
+  const innerR = Math.max(3.5, (def.geometrySpec?.innerDiameterMm ?? 30.4) / 2 + insetMm * 0.4);
+  const widthMm = Math.max(4.0, (def.geometrySpec?.widthMm ?? 22.0) - insetMm * 2);
+  const treadPattern = def.geometrySpec?.treadPattern ?? 'onroad';
+
+  if (insetMm > 0) {
+    const c = new THREE.CylinderGeometry(Math.max(4, outerR), Math.max(4, outerR), widthMm, 12);
+    c.rotateX(Math.PI / 2);
+    return c;
+  }
+
+  const halfW = widthMm / 2;
+  const treadDepth =
+    treadPattern === 'offroad' || treadPattern === 'tractor'
+      ? Math.min(2.6, (outerR - innerR) * 0.25)
+      : treadPattern === 'truck' || treadPattern === 'balloon'
+        ? Math.min(1.8, (outerR - innerR) * 0.2)
+        : treadPattern === 'slick' || treadPattern === 'moto'
+          ? 0.35
+          : Math.min(1.2, (outerR - innerR) * 0.16);
+  const carcassOuterR = Math.max(innerR + 1.5, outerR - treadDepth);
+  const midSideR = (innerR + carcassOuterR) * 0.52;
+  const bulge = treadPattern === 'balloon' ? 1.4 : treadPattern === 'moto' ? 0.5 : 0.7;
+
+  // Profile for LatheGeometry (Y becomes Z after rotateX(PI/2))
+  const crownOffset = treadPattern === 'moto' ? 2.4 : 0.4;
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(innerR, -halfW * 0.88),
+    new THREE.Vector2(innerR + 0.9, -halfW),
+    new THREE.Vector2(midSideR, -halfW - bulge),
+    new THREE.Vector2(carcassOuterR - 0.6, -halfW * 0.82),
+    new THREE.Vector2(carcassOuterR + (treadPattern === 'moto' ? crownOffset : 0), 0),
+    new THREE.Vector2(carcassOuterR - 0.6, halfW * 0.82),
+    new THREE.Vector2(midSideR, halfW + bulge),
+    new THREE.Vector2(innerR + 0.9, halfW),
+    new THREE.Vector2(innerR, halfW * 0.88),
+    new THREE.Vector2(innerR + 0.4, halfW * 0.65),
+    new THREE.Vector2(innerR + 0.4, -halfW * 0.65),
+    new THREE.Vector2(innerR, -halfW * 0.88),
+  ];
+
+  const carcass = new THREE.LatheGeometry(pts, 28);
+  carcass.rotateX(Math.PI / 2);
+
+  if (treadPattern === 'slick' || treadPattern === 'moto') {
+    return carcass;
+  }
+
+  const parts: THREE.BufferGeometry[] = [carcass];
+  const lugCount =
+    treadPattern === 'tractor'
+      ? 14
+      : treadPattern === 'offroad'
+        ? 16
+        : treadPattern === 'mini'
+          ? 12
+          : 20;
+  const lugH = treadDepth + 0.35;
+  const lugR = carcassOuterR + treadDepth * 0.42;
+
+  for (let i = 0; i < lugCount; i++) {
+    const ang = (i * Math.PI * 2) / lugCount;
+    if (treadPattern === 'tractor') {
+      // Chevron V-tread lugs
+      for (const side of [-1, 1]) {
+        const lug = new THREE.BoxGeometry(lugH, 2.2, widthMm * 0.46);
+        lug.rotateX(side * 0.45);
+        lug.rotateZ(ang);
+        lug.translate(
+          Math.cos(ang) * lugR,
+          Math.sin(ang) * lugR,
+          side * widthMm * 0.22,
+        );
+        parts.push(lug);
+      }
+    } else if (treadPattern === 'offroad' || treadPattern === 'balloon') {
+      // Staggered off-road tread blocks
+      const zOff = (i % 2 === 0 ? 1 : -1) * widthMm * 0.2;
+      const lug = new THREE.BoxGeometry(lugH, 2.6, widthMm * 0.5);
+      lug.rotateZ(ang);
+      lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, zOff);
+      parts.push(lug);
+    } else {
+      // Circumferential / ribbed on-road or truck lugs
+      const lug = new THREE.BoxGeometry(lugH, 1.5, widthMm * 0.78);
+      lug.rotateZ(ang);
+      lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, 0);
+      parts.push(lug);
+    }
+  }
+
+  return mergeNormalized(parts);
+}
+
+// ---------- Panels & Fairings ----------
+
+export function createCurvedPanelGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const wStuds = def.geometrySpec?.widthStuds ?? 11;
+  const hStuds = def.geometrySpec?.heightStuds ?? 3;
+  const w = wStuds * STUD_PITCH - 0.4 - insetMm * 2;
+  const h = hStuds * STUD_PITCH - 0.4 - insetMm * 2;
+
+  if (insetMm > 0) {
+    return new THREE.BoxGeometry(w, h, Math.max(2, 10 - insetMm * 2));
+  }
+
+  // Curved cross-section extruded along X
+  const wall = 2.6;
+  const arcDepth = Math.min(18, h * 0.55);
+  const cross = new THREE.Shape();
+  cross.moveTo(-arcDepth * 0.35, -h / 2);
+  cross.quadraticCurveTo(arcDepth, 0, -arcDepth * 0.35, h / 2);
+  cross.lineTo(-arcDepth * 0.35 - wall, h / 2);
+  cross.quadraticCurveTo(arcDepth - wall, 0, -arcDepth * 0.35 - wall, -h / 2);
+  cross.closePath();
+
+  const shell = new THREE.ExtrudeGeometry(cross, {
+    depth: w,
+    bevelEnabled: true,
+    bevelThickness: 0.18,
+    bevelSize: 0.14,
+    bevelSegments: 1,
+    curveSegments: 10,
+  });
+  shell.rotateY(Math.PI / 2);
+  shell.translate(-w / 2, 0, 0);
+
+  const parts: THREE.BufferGeometry[] = [shell];
+  for (const c of def.connectors) {
+    parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], 4.2, HOLE_RADIUS, 3.2));
+  }
+  return mergeNormalized(parts);
+}
+
+export function createTaperedPanelGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const wStuds = def.geometrySpec?.widthStuds ?? 11;
+  const hStuds = def.geometrySpec?.heightStuds ?? 3;
+  const side = def.geometrySpec?.side ?? 'L';
+  const w = wStuds * STUD_PITCH - 0.4 - insetMm * 2;
+  const h = hStuds * STUD_PITCH - 0.4 - insetMm * 2;
+
+  const shape = new THREE.Shape();
+  if (side === 'L') {
+    shape.moveTo(-w / 2, -h / 2);
+    shape.lineTo(w / 2, -h / 2);
+    shape.lineTo(w / 2, -h / 2 + 5.5);
+    shape.lineTo(-w / 2, h / 2);
+  } else {
+    shape.moveTo(-w / 2, -h / 2);
+    shape.lineTo(w / 2, -h / 2);
+    shape.lineTo(w / 2, h / 2);
+    shape.lineTo(-w / 2, -h / 2 + 5.5);
+  }
+  shape.closePath();
+
+  if (insetMm === 0) punchPinHoles(shape, def, insetMm);
+  const depth = Math.max(1.5, 3.2 - insetMm);
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.16,
+    bevelSize: 0.12,
+    bevelSegments: 1,
+    curveSegments: 10,
+  });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+export function createFairingGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const wStuds = def.geometrySpec?.widthStuds ?? 7;
+  const hStuds = def.geometrySpec?.heightStuds ?? 3;
+  const side = def.geometrySpec?.side ?? 'R';
+  const w = wStuds * STUD_PITCH - 0.4 - insetMm * 2;
+  const h = hStuds * STUD_PITCH - 0.4 - insetMm * 2;
+  const sign = side === 'L' ? -1 : 1;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-w / 2, -h * 0.45);
+  shape.quadraticCurveTo(0, -h * 0.55, w / 2, -h * 0.15 * sign);
+  shape.quadraticCurveTo(w * 0.2, h * 0.55, -w / 2, h * 0.35);
+  shape.closePath();
+
+  const depth = Math.max(2, 6.4 - insetMm * 2);
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.25,
+    bevelSize: 0.2,
+    bevelSegments: 1,
+    curveSegments: 12,
+  });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+export function createWheelArchGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const wStuds = def.geometrySpec?.widthStuds ?? 11;
+  const hStuds = def.geometrySpec?.heightStuds ?? 3;
+  const angular = def.geometrySpec?.variant === 'angular';
+  const outerR = (wStuds * STUD_PITCH) / 2 - 0.4 - insetMm;
+  const innerR = Math.max(10, outerR - hStuds * STUD_PITCH * 0.58 + insetMm);
+  const depth = Math.max(2, hStuds * STUD_PITCH * 0.65 - insetMm * 2);
+
+  const shape = new THREE.Shape();
+  if (angular) {
+    shape.moveTo(-outerR, -4);
+    shape.lineTo(-outerR * 0.72, outerR * 0.65);
+    shape.lineTo(outerR * 0.72, outerR * 0.65);
+    shape.lineTo(outerR, -4);
+    shape.lineTo(innerR, -4);
+    shape.lineTo(innerR * 0.68, innerR * 0.56);
+    shape.lineTo(-innerR * 0.68, innerR * 0.56);
+    shape.lineTo(-innerR, -4);
+  } else {
+    shape.absarc(0, 0, outerR, 0, Math.PI, false);
+    shape.absarc(0, 0, innerR, Math.PI, 0, true);
+  }
+  shape.closePath();
+
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.2,
+    bevelSize: 0.15,
+    bevelSegments: 1,
+    curveSegments: 16,
+  });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+export function createSeatPanelGeometry(insetMm: number): THREE.BufferGeometry {
+  const base = new THREE.BoxGeometry(23 - insetMm * 2, 4.5 - insetMm, 22 - insetMm * 2);
+  base.translate(0, -10, 4);
+  const back = new THREE.BoxGeometry(23 - insetMm * 2, 26 - insetMm * 2, 4.5 - insetMm);
+  back.rotateX(-0.22);
+  back.translate(0, 2, -6);
+  const wingL = new THREE.BoxGeometry(3.2 - insetMm * 0.5, 22 - insetMm * 2, 10 - insetMm);
+  wingL.translate(-10.5, 0, -2);
+  const wingR = wingL.clone();
+  wingR.translate(21, 0, 0);
+  return mergeNormalized([base, back, wingL, wingR]);
+}
+
+export function createCowlPanelGeometry(insetMm: number): THREE.BufferGeometry {
+  const w = 7 * STUD_PITCH - 0.5 - insetMm * 2;
+  const h = 5 * STUD_PITCH - 0.5 - insetMm * 2;
+  const box = new THREE.BoxGeometry(w, h * 0.25, Math.max(3, 14 - insetMm * 2));
+  const dome = new THREE.CylinderGeometry(w * 0.35, w * 0.48, h * 0.35, 16);
+  dome.scale(1, 1, 0.45);
+  dome.translate(0, h * 0.12, 0);
+  return mergeNormalized([box, dome]);
+}
+
+export function createPanelPlateGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const wStuds = def.geometrySpec?.widthStuds ?? 2;
+  const w = wStuds * STUD_PITCH - 0.3 - insetMm * 2;
+  const wallA = new THREE.BoxGeometry(w, 7.6 - insetMm * 2, 3.2 - insetMm);
+  const wallB = new THREE.BoxGeometry(w, 3.2 - insetMm, 7.6 - insetMm * 2);
+  wallB.translate(0, -2.2, 2.2);
+  return mergeNormalized([wallA, wallB]);
+}
+
+// ---------- Fasteners, Axles, Drivetrain & Special Parts ----------
+
+export function createPinDoubleBlockGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const len = def.lengthStuds * STUD_PITCH - 0.4 - insetMm * 2;
+  const base = new THREE.BoxGeometry(len, 7.4 - insetMm * 2, 3.2 - insetMm);
+  const pinA = new THREE.CylinderGeometry(2.3 - insetMm, 2.3 - insetMm, 8 - insetMm, 14);
+  pinA.rotateX(Math.PI / 2);
+  pinA.translate(-0.5 * STUD_PITCH, 0, 4);
+  const pinB = pinA.clone();
+  pinB.translate(STUD_PITCH, 0, 0);
+  return mergeNormalized([base, pinA, pinB]);
+}
+
+export function createFlexAxleGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const len = def.lengthStuds * STUD_PITCH - insetMm * 2;
+  const r = Math.max(1.2, 2.32 - insetMm);
+  const g = new THREE.CylinderGeometry(r, r, len, insetMm > 0 ? 8 : 14);
+  g.rotateX(Math.PI / 2);
+  return g;
+}
+
+export function createRackHousingGeometry(insetMm: number): THREE.BufferGeometry {
+  const w = 4 * STUD_PITCH - 0.4 - insetMm * 2;
+  const outer = new THREE.BoxGeometry(w, 15.6 - insetMm * 2, 11.6 - insetMm * 2);
+  return outer;
+}
+
+export function createDrivingRingExtenderGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const len = Math.max(6, def.lengthStuds * STUD_PITCH - 0.6 - insetMm * 2);
+  const body = new THREE.CylinderGeometry(4.8 - insetMm, 4.8 - insetMm, len, 16);
+  body.rotateX(Math.PI / 2);
+  return body;
+}
+
+export function createWaveSelectorGeometry(insetMm: number): THREE.BufferGeometry {
+  const drum = new THREE.CylinderGeometry(9.5 - insetMm, 9.5 - insetMm, 20 - insetMm * 2, 18);
+  drum.rotateX(Math.PI / 2);
+  if (insetMm > 0) return drum;
+  const ridge = new THREE.TorusGeometry(9.2, 1.4, 8, 20);
+  return mergeNormalized([drum, ridge]);
+}
+
+export function createGearboxHousingGeometry(insetMm: number): THREE.BufferGeometry {
+  const outer = new THREE.BoxGeometry(31.6 - insetMm * 2, 15.6 - insetMm * 2, 15.6 - insetMm * 2);
+  return outer;
+}
+
+export function createChainLinkGeometry(insetMm: number): THREE.BufferGeometry {
+  const body = new THREE.BoxGeometry(6.8 - insetMm, 4.2 - insetMm, 5.2 - insetMm);
+  return body;
+}
+
+export function createTreadLinkGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const wStuds = def.geometrySpec?.widthStuds ?? 5;
+  const plate = new THREE.BoxGeometry(wStuds * STUD_PITCH - 0.4 - insetMm * 2, 7.2 - insetMm, 3.6 - insetMm);
+  if (insetMm > 0) return plate;
+  const rib = new THREE.BoxGeometry(wStuds * STUD_PITCH - 0.8, 1.8, 2.2);
+  rib.translate(0, 0, 2.4);
+  return mergeNormalized([plate, rib]);
+}
+
+export function createRubberBeltGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const r = Math.max(4, (def.geometrySpec?.outerRadiusMm ?? 12.5) - insetMm * 0.5);
+  const g = new THREE.TorusGeometry(r, Math.max(0.6, 1.2 - insetMm * 0.3), 10, 28);
+  return g;
+}
+
+export function createPortalHousingGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const variant = def.geometrySpec?.variant ?? 'portal';
+  if (variant === 'hub_3pin' || variant === 'hub_6pin' || variant === 'planetary') {
+    const r = variant === 'hub_3pin' ? 11.5 : 15.5;
+    const base = new THREE.CylinderGeometry(r - insetMm, r - insetMm, 12 - insetMm * 2, 18);
+    base.rotateX(Math.PI / 2);
+    return base;
+  }
+  const box = new THREE.BoxGeometry(22 - insetMm * 2, 26 - insetMm * 2, 14 - insetMm * 2);
+  return box;
+}
+
+export function createSteeringArmGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const len = def.lengthStuds * STUD_PITCH - 0.4 - insetMm * 2;
+  const shape = createStadiumShape(len / 2 - 3.5, Math.max(1.5, 3.4 - insetMm));
+  if (insetMm === 0) punchPinHoles(shape, def, insetMm);
+  const depth = Math.max(2, 5.2 - insetMm * 2);
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.16,
+    bevelSize: 0.12,
+    bevelSegments: 1,
+    curveSegments: 12,
+  });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+export function createSteeringWheelGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  const r = Math.max(6, (def.geometrySpec?.outerDiameterMm ?? 24) / 2 - insetMm);
+  if (insetMm > 0) {
+    const c = new THREE.CylinderGeometry(r, r, 5, 14);
+    c.rotateX(Math.PI / 2);
+    return c;
+  }
+  const rim = new THREE.TorusGeometry(r - 1.6, 1.6, 10, 24);
+  const hub = new THREE.CylinderGeometry(4.2, 4.2, 5.0, 16);
+  hub.rotateX(Math.PI / 2);
+  const parts: THREE.BufferGeometry[] = [rim, hub];
+  for (let i = 0; i < 3; i++) {
+    const ang = (i * Math.PI * 2) / 3 - Math.PI / 2;
+    const spoke = new THREE.BoxGeometry(r - 3, 2.2, 2.2);
+    spoke.rotateZ(ang);
+    spoke.translate(Math.cos(ang) * (r * 0.48), Math.sin(ang) * (r * 0.48), 0);
+    parts.push(spoke);
+  }
+  return mergeNormalized(parts);
+}
+
+export function createBallTurntableGeometry(insetMm: number): THREE.BufferGeometry {
+  const base = new THREE.BoxGeometry(23.5 - insetMm * 2, 11.5 - insetMm * 2, 7.6 - insetMm * 2);
+  const ball = new THREE.SphereGeometry(5.5 - insetMm, 14, 12);
+  ball.translate(0, 0, 5.5);
+  return mergeNormalized([base, ball]);
+}
+
+export function createEngineExtraGeometry(
+  kind: string,
+  insetMm: number,
+): THREE.BufferGeometry {
+  if (kind === 'engine_fan') {
+    const hub = new THREE.CylinderGeometry(4.5 - insetMm, 4.5 - insetMm, 7.6 - insetMm, 16);
+    hub.rotateX(Math.PI / 2);
+    const parts: THREE.BufferGeometry[] = [hub];
+    for (let i = 0; i < 3; i++) {
+      const ang = (i * Math.PI * 2) / 3;
+      const blade = new THREE.BoxGeometry(16 - insetMm, 6.5 - insetMm, 2.0);
+      blade.rotateX(0.35);
+      blade.rotateZ(ang);
+      blade.translate(Math.cos(ang) * 10, Math.sin(ang) * 10, 0);
+      parts.push(blade);
+    }
+    return mergeNormalized(parts);
+  }
+  if (kind === 'engine_camshaft') {
+    const shaft = new THREE.CylinderGeometry(3.8 - insetMm, 3.8 - insetMm, 15.6 - insetMm * 2, 14);
+    shaft.rotateX(Math.PI / 2);
+    const lobe = new THREE.BoxGeometry(6.5 - insetMm, 11 - insetMm, 5 - insetMm);
+    lobe.translate(0, 2.5, 0);
+    return mergeNormalized([shaft, lobe]);
+  }
+  // engine_head
+  return new THREE.BoxGeometry(15.6 - insetMm * 2, 7.6 - insetMm * 2, 15.6 - insetMm * 2);
+}
+
+export function createRotorBladeGeometry(insetMm: number): THREE.BufferGeometry {
+  const blade = new THREE.BoxGeometry(120 - insetMm * 2, 11.5 - insetMm * 2, 3.2 - insetMm);
+  return blade;
+}
+
+export function createCrankArmGeometry(insetMm: number): THREE.BufferGeometry {
+  const shape = createStadiumShape(STUD_PITCH / 2, Math.max(1.8, 3.8 - insetMm));
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(2, 7.6 - insetMm * 2),
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.18,
+    bevelSize: 0.12,
+    bevelSegments: 1,
+    curveSegments: 12,
+  });
+  g.translate(0, 0, -(7.6 - insetMm * 2) / 2);
+  return g;
+}
+
+// ---------- Pneumatics, Electronics & Construction ----------
+
+export function createElectronicsExtraGeometry(
+  def: PartDefinition,
+  kind: string,
+  insetMm: number,
+): THREE.BufferGeometry {
+  switch (kind) {
+    case 'actuator_bracket': {
+      const base = new THREE.BoxGeometry(24 - insetMm * 2, 16 - insetMm * 2, 14 - insetMm * 2);
+      return base;
+    }
+    case 'pneumatic_tee': {
+      const main = new THREE.CylinderGeometry(2.5 - insetMm * 0.4, 2.5 - insetMm * 0.4, 14 - insetMm, 12);
+      main.rotateZ(Math.PI / 2);
+      if (def.geometrySpec?.variant === 'straight') {
+        main.rotateY(Math.PI / 2);
+        return main;
+      }
+      const branch = new THREE.CylinderGeometry(2.5 - insetMm * 0.4, 2.5 - insetMm * 0.4, 8 - insetMm, 12);
+      branch.translate(0, 4, 0);
+      return mergeNormalized([main, branch]);
+    }
+    case 'pneumatic_tank': {
+      const cyl = new THREE.CylinderGeometry(11.5 - insetMm, 11.5 - insetMm, 44 - insetMm * 2, 18);
+      cyl.rotateZ(Math.PI / 2);
+      return cyl;
+    }
+    case 'pneumatic_hose':
+    case 'ribbed_hose': {
+      const len = Math.max(16, (def.lengthStuds || 8) * STUD_PITCH - insetMm * 2);
+      const r = kind === 'pneumatic_hose' ? 2.0 : 3.2;
+      const g = new THREE.CylinderGeometry(Math.max(1.0, r - insetMm * 0.4), Math.max(1.0, r - insetMm * 0.4), len, 12);
+      if (kind === 'ribbed_hose') {
+        g.rotateX(Math.PI / 2);
+      } else {
+        g.rotateZ(Math.PI / 2);
+      }
+      return g;
+    }
+    case 'technic_hub': {
+      return new THREE.BoxGeometry(71 - insetMm * 2, 39 - insetMm * 2, 31 - insetMm * 2);
+    }
+    case 'pu_motor': {
+      const variant = def.geometrySpec?.variant ?? 'pu_l';
+      const w = variant === 'angular_s' ? 40 : variant === 'angular_m' ? 48 : 56;
+      const h = variant === 'pu_xl' ? 38 : 24;
+      const box = new THREE.BoxGeometry(w - insetMm * 2, h - insetMm * 2, h - insetMm * 2);
+      if (insetMm > 0) return box;
+      const hub = new THREE.CylinderGeometry(8.5, 8.5, 5, 16);
+      hub.rotateX(Math.PI / 2);
+      hub.translate(w * 0.25, 0, h / 2 + 1.5);
+      return mergeNormalized([box, hub]);
+    }
+    case 'led_light':
+    case 'extension_cable': {
+      const a = new THREE.BoxGeometry(10 - insetMm, 8 - insetMm, 8 - insetMm);
+      a.translate(-12, 0, 0);
+      const b = a.clone();
+      b.translate(24, 0, 0);
+      const wire = new THREE.CylinderGeometry(1.2, 1.2, 24, 8);
+      wire.rotateZ(Math.PI / 2);
+      return mergeNormalized([a, wire, b]);
+    }
+    case 'color_sensor': {
+      return new THREE.BoxGeometry(31 - insetMm * 2, 23 - insetMm * 2, 15.5 - insetMm * 2);
+    }
+    default:
+      return new THREE.BoxGeometry(16, 16, 16);
+  }
+}
+
+export function createSpecialPartGeometry(
+  def: PartDefinition,
+  kind: string,
+  insetMm: number,
+): THREE.BufferGeometry {
+  switch (kind) {
+    case 'bucket': {
+      const w = (def.geometrySpec?.widthStuds ?? 7) * STUD_PITCH - insetMm * 2;
+      const h = (def.geometrySpec?.heightStuds ?? 4) * STUD_PITCH - insetMm * 2;
+      const back = new THREE.BoxGeometry(w, h, 4);
+      back.translate(0, 0, -h * 0.35);
+      const floor = new THREE.BoxGeometry(w, 4, h * 0.9);
+      floor.translate(0, -h * 0.45, 0);
+      const sideL = new THREE.BoxGeometry(3.5, h * 0.9, h * 0.9);
+      sideL.translate(-w / 2 + 1.8, -h * 0.05, 0);
+      const sideR = sideL.clone();
+      sideR.translate(w - 3.6, 0, 0);
+      return mergeNormalized([back, floor, sideL, sideR]);
+    }
+    case 'crane_hook': {
+      const stem = new THREE.BoxGeometry(7.6 - insetMm, 12 - insetMm, 7.6 - insetMm);
+      stem.translate(0, 4, 0);
+      const hook = new THREE.TorusGeometry(5.5 - insetMm * 0.5, 1.8 - insetMm * 0.3, 8, 16, Math.PI * 1.45);
+      hook.rotateZ(Math.PI * 0.85);
+      hook.translate(0, -5, 0);
+      return mergeNormalized([stem, hook]);
+    }
+    case 'winch_drum': {
+      const core = new THREE.CylinderGeometry(7.5 - insetMm, 7.5 - insetMm, 18 - insetMm * 2, 16);
+      core.rotateX(Math.PI / 2);
+      const flA = new THREE.CylinderGeometry(12 - insetMm, 12 - insetMm, 2.5, 18);
+      flA.rotateX(Math.PI / 2);
+      flA.translate(0, 0, -9);
+      const flB = flA.clone();
+      flB.translate(0, 0, 18);
+      return mergeNormalized([core, flA, flB]);
+    }
+    case 'string_reel': {
+      const cord = new THREE.CylinderGeometry(1.1, 1.1, 56 - insetMm * 2, 8);
+      cord.rotateZ(Math.PI / 2);
+      return cord;
+    }
+    case 'forklift_fork': {
+      const mast = new THREE.BoxGeometry(7.6 - insetMm, 24 - insetMm * 2, 7.6 - insetMm);
+      mast.translate(-20, 4, 0);
+      const tine = new THREE.BoxGeometry(48 - insetMm * 2, 3.6 - insetMm, 7.6 - insetMm);
+      tine.translate(4, -6, 0);
+      return mergeNormalized([mast, tine]);
+    }
+    case 'dozer_blade': {
+      const w = 15 * STUD_PITCH - insetMm * 2;
+      const blade = new THREE.BoxGeometry(w, 36 - insetMm * 2, 6 - insetMm);
+      const lip = new THREE.BoxGeometry(w, 5, 12);
+      lip.translate(0, -16, 4);
+      return mergeNormalized([blade, lip]);
+    }
+    case 'outrigger_foot': {
+      const pad = new THREE.BoxGeometry(20 - insetMm * 2, 4.5 - insetMm, 20 - insetMm * 2);
+      pad.translate(0, -4, 0);
+      const neck = new THREE.CylinderGeometry(4.2 - insetMm, 4.2 - insetMm, 8 - insetMm, 14);
+      neck.translate(0, 2, 0);
+      return mergeNormalized([pad, neck]);
+    }
+    case 'rubber_pad': {
+      return new THREE.BoxGeometry(22 - insetMm * 2, 4.2 - insetMm, 11.5 - insetMm * 2);
+    }
+    case 'shooter': {
+      const variant = def.geometrySpec?.variant;
+      if (variant === 'gatling') {
+        const drum = new THREE.CylinderGeometry(12 - insetMm, 12 - insetMm, 24 - insetMm * 2, 16);
+        drum.rotateX(Math.PI / 2);
+        return drum;
+      }
+      return new THREE.BoxGeometry(42 - insetMm * 2, 12 - insetMm * 2, 10 - insetMm * 2);
+    }
+    case 'weight_block': {
+      return new THREE.BoxGeometry(47.6 - insetMm * 2, 19.2 - insetMm * 2, 15.6 - insetMm * 2);
+    }
+    case 'pullback_motor': {
+      return new THREE.BoxGeometry(47.6 - insetMm * 2, 24 - insetMm * 2, 39.6 - insetMm * 2);
+    }
+    case 'bumper_bar': {
+      const bar = new THREE.BoxGeometry(54 - insetMm * 2, 6 - insetMm, 6 - insetMm);
+      const legL = new THREE.BoxGeometry(6, 18 - insetMm, 6);
+      legL.translate(-22, -6, 0);
+      const legR = legL.clone();
+      legR.translate(44, 0, 0);
+      return mergeNormalized([bar, legL, legR]);
+    }
+    case 'side_mirror': {
+      const arm = new THREE.BoxGeometry(8, 3, 3);
+      const head = new THREE.BoxGeometry(7, 10, 4.5);
+      head.translate(6, 2, 0);
+      return mergeNormalized([arm, head]);
+    }
+    case 'exhaust_pipe': {
+      const pipe = new THREE.CylinderGeometry(3.4 - insetMm * 0.5, 3.4 - insetMm * 0.5, 28 - insetMm * 2, 14);
+      pipe.rotateZ(Math.PI / 2);
+      return pipe;
+    }
+    default: {
+      const w = (def.lengthStuds || 3) * STUD_PITCH - 0.5 - insetMm * 2;
+      return new THREE.BoxGeometry(Math.max(4, w), 7.6 - insetMm * 2, 7.6 - insetMm * 2);
+    }
+  }
+}
+
+export function createRoundedRectShapeWrapper(w: number, h: number, c: number): THREE.Shape {
+  return createRoundedRectShape(w, h, c);
+}

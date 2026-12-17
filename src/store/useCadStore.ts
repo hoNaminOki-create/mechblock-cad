@@ -28,6 +28,8 @@ import {
   computeDriverDeltaRad,
   computeDriverTimeForDeg,
   getDriverLimitsDeg,
+  resolveCoaxialDriveTarget,
+  sanitizeJointTypeForConnectors,
   solveMultiJoint,
 } from '../engine/kinematicsSolver';
 import {
@@ -444,8 +446,8 @@ function createPresetParts(presetId: PresetId): {
 
   if (presetId === 'gear_crank') {
     return {
-      selectedId: 'gear_in',
-      info: 'ギア駆動クランク機構 (8T → 24T, ピン締結・干渉ゼロ) を読み込みました。Spaceキーで動作します。',
+      selectedId: 'axle_in',
+      info: 'ギア駆動クランク機構 (8T → 24T, 十字軸連動・干渉ゼロ) を読み込みました。Spaceキーで動作します。',
       parts: {
         base_frame: {
           instanceId: 'base_frame',
@@ -468,6 +470,7 @@ function createPresetParts(presetId: PresetId): {
             slideOffset: 0,
           },
           secondaryConstraints: [],
+          driver: { enabled: true, rpm: 90, direction: 1 },
         },
         gear_in: {
           instanceId: 'gear_in',
@@ -477,12 +480,11 @@ function createPresetParts(presetId: PresetId): {
             parentInstanceId: 'axle_in',
             parentConnectorId: 'axle_3',
             myConnectorId: 'center',
-            jointType: 'revolute',
+            jointType: 'rigid',
             angleOffset: 0,
             slideOffset: 0,
           },
           secondaryConstraints: [],
-          driver: { enabled: true, rpm: 90, direction: 1 },
         },
         axle_out: {
           instanceId: 'axle_out',
@@ -493,7 +495,7 @@ function createPresetParts(presetId: PresetId): {
             parentConnectorId: 'hole_3',
             myConnectorId: 'axle_2',
             jointType: 'revolute',
-            angleOffset: 0,
+            angleOffset: Math.PI / 24,
             slideOffset: 0,
           },
           secondaryConstraints: [],
@@ -506,8 +508,8 @@ function createPresetParts(presetId: PresetId): {
             parentInstanceId: 'axle_out',
             parentConnectorId: 'axle_3',
             myConnectorId: 'center',
-            jointType: 'revolute',
-            angleOffset: Math.PI / 24,
+            jointType: 'rigid',
+            angleOffset: 0,
             slideOffset: 0,
           },
           secondaryConstraints: [],
@@ -841,6 +843,12 @@ function inferDefaultJointType(
   if (
     (conn1Type === 'STUD' && conn2Type === 'ANTI_STUD') ||
     (conn1Type === 'ANTI_STUD' && conn2Type === 'STUD')
+  ) {
+    return 'rigid';
+  }
+  if (
+    (conn1Type === 'TIRE_BORE' && conn2Type === 'WHEEL_RIM') ||
+    (conn1Type === 'WHEEL_RIM' && conn2Type === 'TIRE_BORE')
   ) {
     return 'rigid';
   }
@@ -1258,15 +1266,27 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     if (state.isPlaying && state.motionTimeSec > 0) {
       const prev = state.computedAssembly;
+      const skipWarmIds = new Set<string>();
+      for (const [id, p] of Object.entries(state.parts)) {
+        const def = PARTS_CATALOG[p.partTypeId];
+        const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
+        if (p.driver?.enabled || hasGear) {
+          skipWarmIds.add(id);
+          const driveTarget = resolveCoaxialDriveTarget(
+            id,
+            state.parts,
+            PARTS_CATALOG,
+            prev.solvedScene,
+          );
+          if (driveTarget) skipWarmIds.add(driveTarget);
+        }
+      }
       const warmOverrides: Record<
         string,
         { angleOffset?: number; slideOffset?: number }
       > = {};
       for (const [id, p] of Object.entries(state.parts)) {
-        if (!p.parentConnection || p.driver?.enabled) continue;
-        const def = PARTS_CATALOG[p.partTypeId];
-        const hasGear = def?.connectors.some((c) => c.type === 'GEAR');
-        if (hasGear) continue;
+        if (!p.parentConnection || skipWarmIds.has(id)) continue;
         warmOverrides[id] = {
           angleOffset: prev.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
           slideOffset: prev.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
@@ -1908,6 +1928,15 @@ export const useCadStore = create<CadState>((set, get) => ({
           )
         : { slideOffset: desiredSlide, flipped: desiredFlipped, hasCollision: false };
 
+    const rawJointType =
+      overrides?.jointType ??
+      inferDefaultJointType(compatibleConn.type, parentConn.type, childDef.category);
+    const jointType = sanitizeJointTypeForConnectors(
+      rawJointType,
+      parentConn.type,
+      compatibleConn.type,
+    );
+
     const newPart: PlacedPart = {
       instanceId,
       partTypeId: typeId,
@@ -1916,9 +1945,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         parentInstanceId,
         parentConnectorId,
         myConnectorId: compatibleConn.id,
-        jointType:
-          overrides?.jointType ??
-          inferDefaultJointType(compatibleConn.type, parentConn.type, childDef.category),
+        jointType,
         angleOffset: desiredAngle,
         slideOffset: resolvedOffset.slideOffset,
         flipped: resolvedOffset.flipped,
@@ -1971,14 +1998,31 @@ export const useCadStore = create<CadState>((set, get) => ({
     set((prev) => {
       const current = prev.parts[instanceId];
       if (!current || !current.parentConnection) return prev;
+      const mergedPc = {
+        ...current.parentConnection,
+        ...patch,
+      };
+      const parentPart = prev.parts[mergedPc.parentInstanceId];
+      const parentConnDef = parentPart
+        ? PARTS_CATALOG[parentPart.partTypeId]?.connectors.find(
+            (c) => c.id === mergedPc.parentConnectorId,
+          )
+        : undefined;
+      const myConnDef = PARTS_CATALOG[current.partTypeId]?.connectors.find(
+        (c) => c.id === mergedPc.myConnectorId,
+      );
+      if (mergedPc.jointType) {
+        mergedPc.jointType = sanitizeJointTypeForConnectors(
+          mergedPc.jointType,
+          parentConnDef?.type,
+          myConnDef?.type,
+        );
+      }
       const nextParts = {
         ...prev.parts,
         [instanceId]: {
           ...current,
-          parentConnection: {
-            ...current.parentConnection,
-            ...patch,
-          },
+          parentConnection: mergedPc,
         },
       };
       const computed = computeWithState(nextParts, 0);
@@ -2036,15 +2080,30 @@ export const useCadStore = create<CadState>((set, get) => ({
   updatePartDriver: (instanceId, driver) => {
     const state = get();
     if (!state.parts[instanceId]) return;
+    const resolvedTarget =
+      driver !== null
+        ? (resolveCoaxialDriveTarget(
+            instanceId,
+            state.parts,
+            PARTS_CATALOG,
+            state.computedAssembly.solvedScene,
+          ) ?? instanceId)
+        : instanceId;
     state.pushHistorySnapshot();
     set((prev) => {
-      const nextParts = {
+      const nextParts: Record<string, PlacedPart> = {
         ...prev.parts,
-        [instanceId]: {
-          ...prev.parts[instanceId],
+        [resolvedTarget]: {
+          ...prev.parts[resolvedTarget],
           driver,
         },
       };
+      if (resolvedTarget !== instanceId && prev.parts[instanceId]?.driver) {
+        nextParts[instanceId] = {
+          ...prev.parts[instanceId],
+          driver: null,
+        };
+      }
       const computed = computeWithState(nextParts, prev.motionTimeSec);
       return {
         parts: nextParts,
@@ -2605,7 +2664,11 @@ export const useCadStore = create<CadState>((set, get) => ({
                 ? 'コンポーネント1（アクスル）を選択しました。次にアクスル穴またはピン穴をクリックしてください。'
                 : conn1?.type === 'STUD' || conn1?.type === 'ANTI_STUD'
                   ? '対応するポッチ/裏面を選択してください。'
-                  : 'コンポーネント1を選択しました。次に接続先の対応コネクタをクリックしてください。';
+                  : conn1?.type === 'WHEEL_RIM'
+                    ? 'コンポーネント1（ホイールリム）を選択しました。次に装着するタイヤを選択してください。'
+                    : conn1?.type === 'TIRE_BORE'
+                      ? 'コンポーネント1（タイヤ）を選択しました。次に装着先のホイールを選択してください。'
+                      : 'コンポーネント1を選択しました。次に接続先の対応コネクタをクリックしてください。';
       set({
         jointDraft: {
           ...state.jointDraft,
@@ -2659,7 +2722,13 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     const childCat = part1 ? PARTS_CATALOG[part1.partTypeId]?.category : undefined;
     const jointType =
-      conn1 && conn2 ? inferDefaultJointType(conn1.type, conn2.type, childCat) : 'revolute';
+      conn1 && conn2
+        ? sanitizeJointTypeForConnectors(
+            inferDefaultJointType(conn1.type, conn2.type, childCat),
+            conn1.type,
+            conn2.type,
+          )
+        : 'revolute';
     const slideOffsetMm =
       conn1?.type === 'PIN_HOLE' && conn2?.type === 'PIN_HOLE' ? STUD_PITCH : 0;
 
@@ -2902,13 +2971,25 @@ export const useCadStore = create<CadState>((set, get) => ({
       }
     }
 
+    const fixedConn = PARTS_CATALOG[nextParts[fixedRef.instanceId]?.partTypeId ?? '']?.connectors.find(
+      (c) => c.id === fixedRef.connectorId,
+    );
+    const movingConn = PARTS_CATALOG[target.partTypeId]?.connectors.find(
+      (c) => c.id === movingRef.connectorId,
+    );
+    const sanitizedJointType = sanitizeJointTypeForConnectors(
+      jointType,
+      fixedConn?.type,
+      movingConn?.type,
+    );
+
     target.grounded = false;
     target.rootTransform = undefined;
     target.parentConnection = {
       parentInstanceId: fixedRef.instanceId,
       parentConnectorId: fixedRef.connectorId,
       myConnectorId: movingRef.connectorId,
-      jointType,
+      jointType: sanitizedJointType,
       angleOffset: desiredAngle,
       slideOffset: resolvedOffset.slideOffset,
       flipped: resolvedOffset.flipped,
@@ -3138,8 +3219,19 @@ export const useCadStore = create<CadState>((set, get) => ({
   stepMotionDeg: (deltaDeg) => {
     const state = get();
     const sel = state.selectedInstanceId ? state.parts[state.selectedInstanceId] : undefined;
+    const driveTargetId = sel
+      ? resolveCoaxialDriveTarget(
+          sel.instanceId,
+          state.parts,
+          PARTS_CATALOG,
+          state.computedAssembly.solvedScene,
+        )
+      : null;
     const primaryDriver =
       (sel?.driver?.enabled ? sel.driver : undefined) ??
+      (driveTargetId && state.parts[driveTargetId]?.driver?.enabled
+        ? state.parts[driveTargetId]!.driver
+        : undefined) ??
       Object.values(state.parts).find((p) => p.driver?.enabled)?.driver;
     const rpm = primaryDriver && primaryDriver.rpm > 0 ? primaryDriver.rpm : 30;
     const mode = primaryDriver?.mode ?? 'continuous';
@@ -3206,11 +3298,18 @@ export const useCadStore = create<CadState>((set, get) => ({
 
   setDrivenAxisAngle: (instanceId, angleDeg) => {
     const state = get();
-    const part = state.parts[instanceId];
+    const resolvedId =
+      resolveCoaxialDriveTarget(
+        instanceId,
+        state.parts,
+        PARTS_CATALOG,
+        state.computedAssembly.solvedScene,
+      ) ?? instanceId;
+    const part = state.parts[resolvedId];
     if (!part?.parentConnection) return;
     state.pushHistorySnapshot();
     const nextParts = cloneParts(state.parts);
-    nextParts[instanceId].parentConnection!.angleOffset = (angleDeg * Math.PI) / 180;
+    nextParts[resolvedId].parentConnection!.angleOffset = (angleDeg * Math.PI) / 180;
     const computed = computeWithState(nextParts, 0);
     set((s) => ({
       parts: nextParts,

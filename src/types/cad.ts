@@ -9,7 +9,9 @@ export type ConnectorType =
   | 'ANTI_STUD'
   | 'GEAR'
   | 'SLIDER_RAIL'
-  | 'SLIDER_CARRIAGE';
+  | 'SLIDER_CARRIAGE'
+  | 'WHEEL_RIM'
+  | 'TIRE_BORE';
 
 export interface ConnectorDef {
   id: string;
@@ -34,12 +36,15 @@ export interface ConnectorDef {
 
 export type PartCategory =
   | 'beam'
-  | 'brick'
   | 'frame'
-  | 'pin'
+  | 'brick'
   | 'axle'
+  | 'pin'
   | 'connector'
   | 'gear'
+  | 'wheel'
+  | 'panel'
+  | 'electronics'
   | 'slider';
 
 export interface PartDefinition {
@@ -47,6 +52,8 @@ export interface PartDefinition {
   name: string;
   category: PartCategory;
   lengthStuds: number;
+  catalogNumber?: number;
+  subcategory?: string;
   /** Authentic LEGO Technic color codes (e.g. 'BLK', 'LBG', 'RED') produced for this mold */
   availableColors?: string[];
   connectors: ConnectorDef[];
@@ -73,6 +80,19 @@ export interface PartDefinition {
     outerRadiusMm?: number;
     innerRadiusMm?: number;
     depthStuds?: number;
+    outerDiameterMm?: number;
+    innerDiameterMm?: number;
+    widthMm?: number;
+    treadPattern?: 'onroad' | 'offroad' | 'balloon' | 'truck' | 'tractor' | 'slick' | 'moto' | 'mini';
+    hubType?: 'axle' | 'pin' | '3pin' | '6pin' | 'moto' | 'idler';
+    side?: 'L' | 'R';
+    depthMm?: number;
+    spanStuds?: number;
+    grooved?: boolean;
+    flex?: boolean;
+    roundHole?: boolean;
+    pinCount?: number;
+    holeCount?: number;
   };
 }
 

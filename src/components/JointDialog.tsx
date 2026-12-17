@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
-import { solveMultiJoint } from '../engine/kinematicsSolver';
+import { isAxleCrossLocked, solveMultiJoint } from '../engine/kinematicsSolver';
 import { getRootInstanceId } from '../solver/sceneGraph';
 import { hasGroundedInComponent, useCadStore } from '../store/useCadStore';
 import type { JointType } from '../types/cad';
@@ -52,6 +52,7 @@ export function JointDialog() {
   );
 
   const comp1HasParent = Boolean(comp1Part?.parentConnection);
+  const isCrossLocked = isAxleCrossLocked(comp1Conn?.type, comp2Conn?.type);
   const ready = Boolean(jointDraft.component1 && jointDraft.component2);
   const sameTree = Boolean(
     jointDraft.component1 &&
@@ -203,13 +204,16 @@ export function JointDialog() {
           {JOINT_TYPES.map((jt) => {
             const Icon = jt.icon;
             const active = jointDraft.jointType === jt.id;
+            const disabledOpt =
+              isCrossLocked && (jt.id === 'revolute' || jt.id === 'cylindrical');
             return (
               <button
                 key={jt.id}
                 type="button"
-                title={jt.desc}
+                disabled={disabledOpt}
+                title={disabledOpt ? '十字軸と十字穴は回転固定（剛性/スライダのみ）' : jt.desc}
                 onClick={() => updateJointDraft({ jointType: jt.id })}
-                className={`flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-medium cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                   active
                     ? 'bg-violet-500/20 text-violet-200 border-violet-500/50'
                     : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800'
@@ -285,15 +289,15 @@ export function JointDialog() {
               type="range"
               min={-180}
               max={180}
-              step={1}
+              step={isCrossLocked ? 90 : 1}
               value={jointDraft.angleOffsetDeg}
               onChange={(e) =>
                 updateJointDraft({ angleOffsetDeg: Number.parseFloat(e.target.value) })
               }
               className="w-full accent-violet-500 cursor-pointer"
             />
-            <div className="grid grid-cols-5 gap-1 mt-1.5">
-              {[-90, -45, 0, 45, 90].map((preset) => (
+            <div className={`grid ${isCrossLocked ? 'grid-cols-4' : 'grid-cols-5'} gap-1 mt-1.5`}>
+              {(isCrossLocked ? [-90, 0, 90, 180] : [-90, -45, 0, 45, 90]).map((preset) => (
                 <button
                   key={preset}
                   type="button"

@@ -22,13 +22,16 @@ import { PartThumbnail } from './PartThumbnail';
 const CATEGORY_TABS: { id: 'all' | PartCategory; label: string }[] = [
   { id: 'all', label: 'すべて' },
   { id: 'beam', label: 'ビーム' },
-  { id: 'brick', label: 'ブリック' },
   { id: 'frame', label: 'フレーム' },
-  { id: 'pin', label: 'ピン' },
+  { id: 'brick', label: 'ブロック' },
   { id: 'axle', label: 'アクスル' },
+  { id: 'pin', label: 'ピン/ブッシュ' },
   { id: 'connector', label: 'コネクタ' },
-  { id: 'gear', label: 'ギア' },
-  { id: 'slider', label: '機構/パネル' },
+  { id: 'gear', label: 'ギア/駆動' },
+  { id: 'wheel', label: 'ホイール/タイヤ' },
+  { id: 'panel', label: 'パネル/外装' },
+  { id: 'electronics', label: '空圧/電装' },
+  { id: 'slider', label: 'サス/機構/建機' },
 ];
 
 export function LeftSidebar() {
@@ -58,7 +61,12 @@ export function LeftSidebar() {
     if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
-      return p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.id.toLowerCase().includes(q) ||
+        (p.subcategory ?? '').toLowerCase().includes(q) ||
+        String(p.catalogNumber ?? '').includes(q)
+      );
     }
     return true;
   });
@@ -151,7 +159,7 @@ export function LeftSidebar() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="パーツ検索 (例: 7L, 24T, ギア)..."
+            placeholder="パーツ検索 (例: タイヤ, 7L, 24T, パネル)..."
             className="w-full pl-7 pr-2 py-1 text-xs bg-slate-950 border border-slate-800 rounded text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500/60"
           />
         </div>

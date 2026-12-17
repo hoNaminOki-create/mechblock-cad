@@ -13,6 +13,158 @@ function unitVec(x: number, y: number, z: number): [number, number, number] {
   return [x / len, y / len, z / len];
 }
 
+export function pinHole(
+  id: string,
+  label: string,
+  pos: [number, number, number],
+  dir: [number, number, number] = [0, 0, 1],
+  up: [number, number, number] = [0, 1, 0],
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'PIN_HOLE',
+    localPosition: pos,
+    localDirection: unitVec(...dir),
+    localUp: unitVec(...up),
+  };
+}
+
+export function axleHole(
+  id: string,
+  label: string,
+  pos: [number, number, number],
+  dir: [number, number, number] = [0, 0, 1],
+  up: [number, number, number] = [0, 1, 0],
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'AXLE_HOLE',
+    localPosition: pos,
+    localDirection: unitVec(...dir),
+    localUp: unitVec(...up),
+  };
+}
+
+export function pinMale(
+  id: string,
+  label: string,
+  pos: [number, number, number],
+  dir: [number, number, number] = [0, 0, 1],
+  up: [number, number, number] = [0, 1, 0],
+  length = STUD_PITCH,
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'PIN',
+    localPosition: pos,
+    localDirection: unitVec(...dir),
+    localUp: unitVec(...up),
+    length,
+  };
+}
+
+export function axleMale(
+  id: string,
+  label: string,
+  pos: [number, number, number],
+  dir: [number, number, number] = [0, 0, 1],
+  up: [number, number, number] = [0, 1, 0],
+  length = STUD_PITCH,
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'AXLE',
+    localPosition: pos,
+    localDirection: unitVec(...dir),
+    localUp: unitVec(...up),
+    length,
+  };
+}
+
+export function studConn(
+  id: string,
+  label: string,
+  pos: [number, number, number],
+  dir: [number, number, number] = [0, 1, 0],
+  up: [number, number, number] = [0, 0, 1],
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'STUD',
+    localPosition: pos,
+    localDirection: unitVec(...dir),
+    localUp: unitVec(...up),
+  };
+}
+
+export function antiStudConn(
+  id: string,
+  label: string,
+  pos: [number, number, number],
+  dir: [number, number, number] = [0, -1, 0],
+  up: [number, number, number] = [0, 0, 1],
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'ANTI_STUD',
+    localPosition: pos,
+    localDirection: unitVec(...dir),
+    localUp: unitVec(...up),
+  };
+}
+
+export function wheelRimConn(
+  id = 'rim',
+  label = 'タイヤ装着リム',
+  pos: [number, number, number] = [0, 0, 0],
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'WHEEL_RIM',
+    localPosition: pos,
+    localDirection: [0, 0, 1],
+    localUp: [0, 1, 0],
+  };
+}
+
+export function tireBoreConn(
+  id = 'bore',
+  label = 'ホイール装着穴',
+  pos: [number, number, number] = [0, 0, 0],
+): ConnectorDef {
+  return {
+    id,
+    label,
+    type: 'TIRE_BORE',
+    localPosition: pos,
+    localDirection: [0, 0, 1],
+    localUp: [0, 1, 0],
+  };
+}
+
+export function gearTeethConn(
+  teeth: number,
+  pitchRadius = teeth / 2,
+  label = `歯車 (${teeth}T)`,
+): ConnectorDef {
+  return {
+    id: 'teeth',
+    label,
+    type: 'GEAR',
+    localPosition: [0, 0, 0],
+    localDirection: [0, 0, 1],
+    localUp: [0, 1, 0],
+    gearParams: { teeth, pitchRadius, module: 1.0 },
+  };
+}
+
 /**
  * Builds a right-handed 4x4 local JointOrigin matrix from stud-unit coordinates,
  * Z insertion direction, and reference Up vector.
@@ -131,6 +283,8 @@ export type ParametricPartSpec =
       flipFlop?: boolean;
       id?: string;
       name?: string;
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'bent_beam';
@@ -141,6 +295,8 @@ export type ParametricPartSpec =
       angleDeg: number;
       thin?: boolean;
       axleHoleIndices?: number[];
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'open_frame';
@@ -148,14 +304,29 @@ export type ParametricPartSpec =
       name: string;
       cols: number;
       rows: number;
+      sideHoles?: boolean;
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'holed_brick';
       lengthStuds: number;
       widthStuds?: number;
-      holeLayout?: 'between' | 'on_studs' | 'center_axle' | 'side_pin' | 'open_frame';
+      holeLayout?:
+        | 'between'
+        | 'on_studs'
+        | 'center_axle'
+        | 'side_pin'
+        | 'double_side_pin'
+        | 'vertical_axle'
+        | 'ball'
+        | 'socket'
+        | 'turntable_base'
+        | 'open_frame';
       id?: string;
       name?: string;
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'holed_plate';
@@ -164,6 +335,8 @@ export type ParametricPartSpec =
       axleEndHoles?: boolean;
       id?: string;
       name?: string;
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'pin';
@@ -179,9 +352,19 @@ export type ParametricPartSpec =
         | 'pin_bar_holder'
         | 'towball'
         | 'towball_axle'
-        | 'long_bush';
+        | 'long_bush'
+        | 'three_quarter'
+        | 'bar_3L'
+        | 'clip'
+        | 'double_plate'
+        | 'double_3L_hole'
+        | 'axle_mid_hole'
+        | 'rubber_axle'
+        | 'pin_1_5L';
       hasStop?: boolean;
       friction?: boolean;
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'bush';
@@ -191,6 +374,11 @@ export type ParametricPartSpec =
       outerDiameterStuds?: number;
       holeType?: 'AXLE_HOLE' | 'PIN_HOLE';
       isSpacer?: boolean;
+      toothed?: boolean;
+      rubber?: boolean;
+      pinHole?: boolean;
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'axle';
@@ -198,8 +386,12 @@ export type ParametricPartSpec =
       hasStop?: boolean;
       hasStudEnd?: boolean;
       centerStop?: boolean;
+      flex?: boolean;
+      grooved?: boolean;
       id?: string;
       name?: string;
+      catalogNumber?: number;
+      subcategory?: string;
     }
   | {
       kind: 'gear';
@@ -208,8 +400,12 @@ export type ParametricPartSpec =
       doubleBevel?: boolean;
       crown?: boolean;
       clutch?: boolean;
+      roundHole?: boolean;
+      whiteClutch?: boolean;
       id?: string;
       name?: string;
+      catalogNumber?: number;
+      subcategory?: string;
     };
 
 /**
@@ -217,6 +413,11 @@ export type ParametricPartSpec =
  * from a compact parametric specification.
  */
 export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
+  const meta: Pick<PartDefinition, 'catalogNumber' | 'subcategory'> = {
+    ...(spec.catalogNumber !== undefined ? { catalogNumber: spec.catalogNumber } : {}),
+    ...(spec.subcategory !== undefined ? { subcategory: spec.subcategory } : {}),
+  };
+
   switch (spec.kind) {
     case 'straight_beam': {
       const thin = Boolean(spec.thin);
@@ -242,6 +443,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
         );
       }
       return {
+        ...meta,
         id:
           spec.id ??
           (flipFlop
@@ -337,6 +539,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       return {
+        ...meta,
         id: spec.id,
         name: spec.name,
         category: 'beam',
@@ -373,8 +576,45 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           );
         }
       }
+      if (spec.sideHoles) {
+        connectors.push(
+          createConnectorFromStuds({
+            id: `hole_${idx++}`,
+            label: '側面穴 左',
+            type: 'PIN_HOLE',
+            posStuds: [-spec.cols / 2, 0, 0],
+            direction: [1, 0, 0],
+            up: [0, 1, 0],
+          }),
+          createConnectorFromStuds({
+            id: `hole_${idx++}`,
+            label: '側面穴 右',
+            type: 'PIN_HOLE',
+            posStuds: [spec.cols / 2, 0, 0],
+            direction: [1, 0, 0],
+            up: [0, 1, 0],
+          }),
+          createConnectorFromStuds({
+            id: `hole_${idx++}`,
+            label: '側面穴 上',
+            type: 'PIN_HOLE',
+            posStuds: [0, spec.rows / 2, 0],
+            direction: [0, 1, 0],
+            up: [0, 0, 1],
+          }),
+          createConnectorFromStuds({
+            id: `hole_${idx++}`,
+            label: '側面穴 下',
+            type: 'PIN_HOLE',
+            posStuds: [0, -spec.rows / 2, 0],
+            direction: [0, 1, 0],
+            up: [0, 0, 1],
+          }),
+        );
+      }
 
       return {
+        ...meta,
         id: spec.id,
         name: spec.name,
         category: 'frame',
@@ -464,6 +704,17 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
               posStuds: [0, 0, 0],
             }),
           );
+        } else if (holeLayout === 'vertical_axle') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'hole_0',
+              label: '垂直アクスル穴',
+              type: 'AXLE_HOLE',
+              posStuds: [0, 0, 0],
+              direction: [0, 1, 0],
+              up: [0, 0, 1],
+            }),
+          );
         } else if (holeLayout === 'side_pin') {
           connectors.push(
             createConnectorFromStuds({
@@ -472,6 +723,54 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
               type: 'PIN',
               posStuds: [0, 0, 0.5],
               lengthStuds: 1,
+            }),
+          );
+        } else if (holeLayout === 'double_side_pin') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'pin_0',
+              label: '前面固定ピン',
+              type: 'PIN',
+              posStuds: [0, 0, 0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_1',
+              label: '背面固定ピン',
+              type: 'PIN',
+              posStuds: [0, 0, -0.5],
+              direction: [0, 0, -1],
+              lengthStuds: 1,
+            }),
+          );
+        } else if (holeLayout === 'ball') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'ball_0',
+              label: 'ボールジョイント',
+              type: 'PIN',
+              posStuds: [0, 0, 1.1],
+              lengthStuds: 1,
+            }),
+          );
+        } else if (holeLayout === 'socket') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'socket_0',
+              label: 'ボールソケット',
+              type: 'PIN_HOLE',
+              posStuds: [0, 0, 1.0],
+            }),
+          );
+        } else if (holeLayout === 'turntable_base') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'center_hole',
+              label: 'ターンテーブル軸穴',
+              type: 'PIN_HOLE',
+              posStuds: [0, 0, 0],
+              direction: [0, 1, 0],
+              up: [0, 0, 1],
             }),
           );
         } else if (holeLayout === 'on_studs') {
@@ -531,6 +830,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       return {
+        ...meta,
         id:
           spec.id ??
           (spec.lengthStuds <= 2 && widthStuds === 1
@@ -639,6 +939,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       return {
+        ...meta,
         id: spec.id ?? `plate_${spec.widthStuds}x${spec.lengthStuds}_holes`,
         name: spec.name ?? `穴あきプレート ${spec.widthStuds}×${spec.lengthStuds}`,
         category: 'brick',
@@ -654,8 +955,11 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
 
     case 'pin': {
       const variant = spec.variant ?? 'standard';
-      if (variant === 'half') {
+      if (variant === 'half' || variant === 'three_quarter' || variant === 'pin_1_5L') {
+        const isThreeQuarter = variant === 'three_quarter';
+        const isPin15 = variant === 'pin_1_5L';
         return {
+          ...meta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -669,17 +973,19 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
               lengthStuds: 1,
             }),
             createConnectorFromStuds({
-              id: 'stud_b',
-              label: 'ポッチ側',
-              type: 'STUD',
+              id: isThreeQuarter || isPin15 ? 'pin_b' : 'stud_b',
+              label: isThreeQuarter ? '3/4先端' : isPin15 ? 'ハーフピン側' : 'ポッチ側',
+              type: isThreeQuarter || isPin15 ? 'PIN' : 'STUD',
               posStuds: [0, 0, 0.375],
+              lengthStuds: isThreeQuarter || isPin15 ? 0.5 : undefined,
             }),
           ],
           geometrySpec: { kind: 'pin_half', variant },
         };
       }
-      if (variant === 'axle_pin') {
+      if (variant === 'axle_pin' || variant === 'rubber_axle') {
         return {
+          ...meta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -703,8 +1009,43 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           geometrySpec: { kind: 'pin_with_axle', variant },
         };
       }
+      if (variant === 'axle_mid_hole') {
+        return {
+          ...meta,
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          connectors: [
+            createConnectorFromStuds({
+              id: 'axle_a',
+              label: 'アクスル側 (-4mm)',
+              type: 'AXLE',
+              posStuds: [0, 0, -0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_b',
+              label: 'ピン側 (+4mm)',
+              type: 'PIN',
+              posStuds: [0, 0, 0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'hole_mid',
+              label: '中央ピン穴',
+              type: 'PIN_HOLE',
+              posStuds: [0, 0, 0],
+              direction: [0, 1, 0],
+              up: [0, 0, 1],
+            }),
+          ],
+          geometrySpec: { kind: 'pin_with_axle', variant },
+        };
+      }
       if (variant === 'axle_pin_3L_1a') {
         return {
+          ...meta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -737,6 +1078,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'axle_pin_3L_2a') {
         return {
+          ...meta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -767,8 +1109,9 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           geometrySpec: { kind: 'pin_with_axle', variant, lengthStuds: 3 },
         };
       }
-      if (variant === 'pin_bar_holder') {
+      if (variant === 'pin_bar_holder' || variant === 'bar_3L' || variant === 'clip') {
         return {
+          ...meta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -783,7 +1126,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
             }),
             createConnectorFromStuds({
               id: 'hole_b',
-              label: 'バー/ピン垂直穴',
+              label: variant === 'bar_3L' ? '3Lバー側' : variant === 'clip' ? 'クリップ保持口' : 'バー/ピン垂直穴',
               type: 'PIN_HOLE',
               posStuds: [0, 0, 0.65],
               direction: [0, 1, 0],
@@ -793,8 +1136,45 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           geometrySpec: { kind: 'pin_bar_holder', variant },
         };
       }
+      if (variant === 'double_plate' || variant === 'double_3L_hole') {
+        return {
+          ...meta,
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          connectors: [
+            createConnectorFromStuds({
+              id: 'pin_a',
+              label: 'ピン A',
+              type: 'PIN',
+              posStuds: [-0.5, 0, 0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_b',
+              label: 'ピン B',
+              type: 'PIN',
+              posStuds: [0.5, 0, 0.5],
+              lengthStuds: 1,
+            }),
+            ...(variant === 'double_3L_hole'
+              ? [
+                  createConnectorFromStuds({
+                    id: 'hole_mid',
+                    label: '中央ピン穴',
+                    type: 'PIN_HOLE',
+                    posStuds: [0, 0, 0],
+                  }),
+                ]
+              : []),
+          ],
+          geometrySpec: { kind: 'pin_double_block', variant },
+        };
+      }
       if (variant === 'towball_axle') {
         return {
+          ...meta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -819,6 +1199,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'towball') {
         return {
+          ...meta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -887,6 +1268,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       return {
+        ...meta,
         id: spec.id,
         name: spec.name,
         category: 'pin',
@@ -912,6 +1294,18 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           posStuds: [0, 0, 0],
         }),
       ];
+      if (spec.pinHole) {
+        connectors.push(
+          createConnectorFromStuds({
+            id: 'pin_hole_side',
+            label: '側面ピン穴',
+            type: 'PIN_HOLE',
+            posStuds: [0, 0, 0.5],
+            direction: [0, 1, 0],
+            up: [0, 0, 1],
+          }),
+        );
+      }
       if (isSpacer && spec.lengthStuds >= 2) {
         const half = (spec.lengthStuds - 1) / 2;
         connectors.push(
@@ -931,6 +1325,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       return {
+        ...meta,
         id: spec.id,
         name: spec.name,
         category: 'pin',
@@ -942,6 +1337,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           holeType,
           isSpacer,
           outerDiameterStuds: spec.outerDiameterStuds,
+          variant: spec.toothed ? 'toothed' : spec.rubber ? 'rubber' : undefined,
         },
       };
     }
@@ -973,6 +1369,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
         );
       }
       return {
+        ...meta,
         id:
           spec.id ??
           (spec.hasStudEnd
@@ -981,7 +1378,9 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
               ? `axle_${spec.lengthStuds}L_center_stop`
               : spec.hasStop
                 ? `axle_${spec.lengthStuds}L_stop`
-                : `axle_${spec.lengthStuds}L`),
+                : spec.flex
+                  ? `flex_axle_${spec.lengthStuds}L`
+                  : `axle_${spec.lengthStuds}L`),
         name:
           spec.name ??
           (spec.hasStudEnd
@@ -990,13 +1389,17 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
               ? `センターストップ付アクスル ${spec.lengthStuds}L`
               : spec.hasStop
                 ? `ストップ付アクスル ${spec.lengthStuds}L`
-                : `アクスル ${spec.lengthStuds}L`),
+                : spec.flex
+                  ? `フレックスアクスル ${spec.lengthStuds}L`
+                  : `アクスル ${spec.lengthStuds}L`),
         category: 'axle',
         lengthStuds: spec.lengthStuds,
         connectors,
         geometrySpec: {
-          kind: 'axle',
+          kind: spec.flex ? 'flex_axle' : 'axle',
           hasStop: Boolean(spec.hasStop),
+          flex: Boolean(spec.flex),
+          grooved: Boolean(spec.grooved),
           variant: spec.hasStudEnd
             ? 'stud_end'
             : spec.centerStop
@@ -1016,6 +1419,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
             ? `クラウンギア ${spec.teeth}T`
             : `かさ歯車 ${spec.teeth}T`;
         return {
+          ...meta,
           id: spec.id ?? `${prefix}_${spec.teeth}T`,
           name: spec.name ?? defaultName,
           category: 'gear',
@@ -1044,11 +1448,12 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       const clutch = Boolean(spec.clutch);
+      const roundHole = Boolean(spec.roundHole) || clutch;
       const connectors: ConnectorDef[] = [
         createConnectorFromStuds({
           id: 'center',
-          label: clutch ? 'クラッチ丸穴' : '中心アクスル穴',
-          type: clutch ? 'PIN_HOLE' : 'AXLE_HOLE',
+          label: clutch ? 'クラッチ丸穴' : roundHole ? '中心丸穴' : '中心アクスル穴',
+          type: roundHole ? 'PIN_HOLE' : 'AXLE_HOLE',
           posStuds: [0, 0, 0],
         }),
         createConnectorFromStuds({
@@ -1080,12 +1485,18 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       return {
+        ...meta,
         id: spec.id ?? (clutch ? `gear_clutch_${spec.teeth}T` : `gear_${spec.teeth}T`),
         name: spec.name ?? (clutch ? `クラッチギア ${spec.teeth}T` : `ギア ${spec.teeth}T`),
         category: 'gear',
         lengthStuds: Math.max(1, Math.round(spec.teeth / 8)),
         connectors,
-        geometrySpec: { kind: 'spur_gear', teeth: spec.teeth },
+        geometrySpec: {
+          kind: 'spur_gear',
+          teeth: spec.teeth,
+          roundHole,
+          variant: spec.whiteClutch ? 'white_clutch' : undefined,
+        },
       };
     }
   }

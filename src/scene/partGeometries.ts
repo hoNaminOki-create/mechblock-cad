@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BEAM_THICKNESS,
   HOLE_RADIUS,
@@ -9,169 +8,48 @@ import {
   THIN_BEAM_THICKNESS,
 } from '../catalog/partsCatalog';
 import type { PartDefinition } from '../types/cad';
+import {
+  createBallTurntableGeometry,
+  createChainLinkGeometry,
+  createCowlPanelGeometry,
+  createCrankArmGeometry,
+  createCurvedPanelGeometry as createEnhancedCurvedPanelGeometry,
+  createDrivingRingExtenderGeometry,
+  createElectronicsExtraGeometry,
+  createEngineExtraGeometry,
+  createEnhancedWheelHubGeometry,
+  createFairingGeometry,
+  createFlexAxleGeometry,
+  createGearboxHousingGeometry,
+  createPanelPlateGeometry,
+  createPinDoubleBlockGeometry,
+  createPortalHousingGeometry,
+  createRackHousingGeometry,
+  createRotorBladeGeometry,
+  createRubberBeltGeometry,
+  createSeatPanelGeometry,
+  createSpecialPartGeometry,
+  createSteeringArmGeometry,
+  createSteeringWheelGeometry,
+  createTaperedPanelGeometry,
+  createTireGeometry,
+  createTreadLinkGeometry,
+  createWaveSelectorGeometry,
+  createWheelArchGeometry,
+} from './extraPartGeometries';
+import {
+  createCrossAxlePath,
+  createHoleBoss,
+  createRoundedRectPath,
+  createRoundedRectShape,
+  createStadiumPath,
+  createStadiumShape,
+  mergeNormalized,
+  punchPinHoles,
+} from './geometryUtils';
 
 const geometryCache = new Map<string, THREE.BufferGeometry>();
 const collisionCache = new Map<string, THREE.BufferGeometry>();
-
-function normalizeForMerge(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const nonIndexed = g.index ? g.toNonIndexed() : g.clone();
-  if (nonIndexed.attributes.uv) {
-    nonIndexed.deleteAttribute('uv');
-  }
-  nonIndexed.computeVertexNormals();
-  return nonIndexed;
-}
-
-function mergeNormalized(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const normalized = parts.map(normalizeForMerge);
-  const merged = mergeGeometries(normalized, false);
-  for (const g of normalized) g.dispose();
-  if (!merged) {
-    return new THREE.BoxGeometry(4, 4, 4);
-  }
-  return merged;
-}
-
-function createCrossAxlePath(insetMm = 0): THREE.Path {
-  const arm = Math.max(0.45, 0.92 - insetMm * 0.35);
-  const outer = Math.max(1.3, 2.38 - insetMm * 0.4);
-  const path = new THREE.Path();
-  path.moveTo(-arm, outer);
-  path.lineTo(-arm, arm);
-  path.lineTo(-outer, arm);
-  path.lineTo(-outer, -arm);
-  path.lineTo(-arm, -arm);
-  path.lineTo(-arm, -outer);
-  path.lineTo(arm, -outer);
-  path.lineTo(arm, -arm);
-  path.lineTo(outer, -arm);
-  path.lineTo(outer, arm);
-  path.lineTo(arm, arm);
-  path.lineTo(arm, outer);
-  path.closePath();
-  return path;
-}
-
-const bossTemplateCache = new Map<string, THREE.BufferGeometry>();
-
-function createHoleBoss(
-  x: number,
-  y: number,
-  totalDepth: number,
-  innerR = HOLE_RADIUS,
-  outerR = 3.15,
-): THREE.BufferGeometry {
-  const key = `${totalDepth.toFixed(2)}_${innerR.toFixed(2)}_${outerR.toFixed(2)}`;
-  let template = bossTemplateCache.get(key);
-  if (!template) {
-    const ringShape = new THREE.Shape();
-    ringShape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
-    const inner = new THREE.Path();
-    inner.absarc(0, 0, innerR, 0, Math.PI * 2, true);
-    ringShape.holes.push(inner);
-
-    const bevel = 0.16;
-    const depth = Math.max(0.5, totalDepth - bevel * 2);
-    template = new THREE.ExtrudeGeometry(ringShape, {
-      depth,
-      bevelEnabled: true,
-      bevelThickness: bevel,
-      bevelSize: 0.12,
-      bevelSegments: 1,
-      curveSegments: 10,
-    });
-    template.translate(0, 0, -depth / 2);
-    bossTemplateCache.set(key, template);
-  }
-  const clone = template.clone();
-  clone.translate(x, y, 0);
-  return clone;
-}
-
-function createStadiumShape(halfSpan: number, r: number): THREE.Shape {
-  const shape = new THREE.Shape();
-  shape.moveTo(halfSpan, -r);
-  shape.absarc(halfSpan, 0, r, -Math.PI / 2, Math.PI / 2, false);
-  shape.lineTo(-halfSpan, r);
-  shape.absarc(-halfSpan, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
-  shape.closePath();
-  return shape;
-}
-
-function createStadiumPath(halfSpan: number, r: number): THREE.Path {
-  const path = new THREE.Path();
-  path.moveTo(halfSpan, r);
-  path.absarc(halfSpan, 0, r, Math.PI / 2, -Math.PI / 2, true);
-  path.lineTo(-halfSpan, -r);
-  path.absarc(-halfSpan, 0, r, -Math.PI / 2, Math.PI / 2, true);
-  path.closePath();
-  return path;
-}
-
-function createRoundedRectShape(w: number, h: number, corner: number): THREE.Shape {
-  const hw = w / 2 - corner;
-  const hh = h / 2 - corner;
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, -h / 2);
-  shape.lineTo(hw, -h / 2);
-  shape.absarc(hw, -hh, corner, -Math.PI / 2, 0, false);
-  shape.lineTo(w / 2, hh);
-  shape.absarc(hw, hh, corner, 0, Math.PI / 2, false);
-  shape.lineTo(-hw, h / 2);
-  shape.absarc(-hw, hh, corner, Math.PI / 2, Math.PI, false);
-  shape.lineTo(-w / 2, -hh);
-  shape.absarc(-hw, -hh, corner, Math.PI, (3 * Math.PI) / 2, false);
-  shape.closePath();
-  return shape;
-}
-
-function createRoundedRectPath(w: number, h: number, corner: number): THREE.Path {
-  const hw = w / 2 - corner;
-  const hh = h / 2 - corner;
-  const path = new THREE.Path();
-  path.moveTo(-hw, h / 2);
-  path.lineTo(hw, h / 2);
-  path.absarc(hw, hh, corner, Math.PI / 2, 0, true);
-  path.lineTo(w / 2, -hh);
-  path.absarc(hw, -hh, corner, 0, -Math.PI / 2, true);
-  path.lineTo(-hw, -h / 2);
-  path.absarc(-hw, -hh, corner, -Math.PI / 2, -Math.PI, true);
-  path.lineTo(-w / 2, hh);
-  path.absarc(-hw, hh, corner, Math.PI, Math.PI / 2, true);
-  path.closePath();
-  return path;
-}
-
-function punchPinHoles(
-  shape: THREE.Shape,
-  def: PartDefinition,
-  insetMm: number,
-): [number, number][] {
-  const holeR = HOLE_RADIUS + insetMm * 0.55;
-  const coords: [number, number][] = [];
-  for (const c of def.connectors) {
-    if (c.type === 'PIN_HOLE' || c.type === 'AXLE_HOLE') {
-      const [hx, hy] = c.localPosition;
-      const path = new THREE.Path();
-      if (c.type === 'AXLE_HOLE' && insetMm === 0) {
-        // Use cross hole when facing Z
-        if (Math.abs(c.localDirection[2]) > 0.9) {
-          const cross = createCrossAxlePath();
-          // translate cross path points
-          const offsetPath = new THREE.Path(
-            cross.getPoints().map((pt) => new THREE.Vector2(pt.x + hx, pt.y + hy)),
-          );
-          shape.holes.push(offsetPath);
-          continue;
-        }
-      }
-      path.absarc(hx, hy, holeR, 0, Math.PI * 2, true);
-      shape.holes.push(path);
-      coords.push([hx, hy]);
-    }
-  }
-  return coords;
-}
 
 // ---------- Beam Geometries ----------
 
@@ -496,7 +374,13 @@ function createHoledBrickGeometry(def: PartDefinition, insetMm: number): THREE.B
   }
 
   const shape = createRoundedRectShape(w, h, 0.45);
-  const holeCoords = holeLayout === 'side_pin' ? [] : punchPinHoles(shape, def, insetMm);
+  const punchZ =
+    holeLayout !== 'side_pin' &&
+    holeLayout !== 'double_side_pin' &&
+    holeLayout !== 'vertical_axle' &&
+    holeLayout !== 'ball' &&
+    holeLayout !== 'turntable_base';
+  const holeCoords = punchZ ? punchPinHoles(shape, def, insetMm) : [];
 
   const bevel = 0.18;
   const depth = d - bevel * 2;
@@ -523,11 +407,27 @@ function createHoledBrickGeometry(def: PartDefinition, insetMm: number): THREE.B
   for (const [hx, hy] of holeCoords) {
     parts.push(createHoleBoss(hx, hy, d + 0.08));
   }
-  if (holeLayout === 'side_pin') {
+  if (holeLayout === 'side_pin' || holeLayout === 'double_side_pin') {
     const pin = new THREE.CylinderGeometry(2.35, 2.35, STUD_PITCH, 16);
     pin.rotateX(Math.PI / 2);
     pin.translate(0, 0, d / 2 + STUD_PITCH / 2 - 0.2);
     parts.push(pin);
+    if (holeLayout === 'double_side_pin') {
+      const pinBack = new THREE.CylinderGeometry(2.35, 2.35, STUD_PITCH, 16);
+      pinBack.rotateX(Math.PI / 2);
+      pinBack.translate(0, 0, -(d / 2 + STUD_PITCH / 2 - 0.2));
+      parts.push(pinBack);
+    }
+  }
+  if (holeLayout === 'ball') {
+    const ball = new THREE.SphereGeometry(3.15, 16, 12);
+    ball.translate(0, 0, d / 2 + 3.2);
+    parts.push(ball);
+  }
+  if (holeLayout === 'socket') {
+    const cup = new THREE.SphereGeometry(4.2, 16, 12);
+    cup.translate(0, 0, d / 2 + 2.5);
+    parts.push(cup);
   }
   return mergeNormalized(parts);
 }
@@ -1047,7 +947,7 @@ function createSpurGearGeometry(
   bevelConical = false,
 ): THREE.BufferGeometry {
   const teeth = def.geometrySpec?.teeth ?? 16;
-  const isClutch = def.id.includes('clutch');
+  const isClutch = def.id.includes('clutch') || Boolean(def.geometrySpec?.roundHole);
   const pitchR = teeth / 2;
   const outerR = pitchR + 0.88 - insetMm;
   const rootR = Math.max(2.65, pitchR - 1.0 - insetMm * 0.5);
@@ -1199,13 +1099,14 @@ function createSpurGearGeometry(
   return mergeNormalized(parts);
 }
 
-function createWormGearGeometry(insetMm: number): THREE.BufferGeometry {
-  const halfLen = 7.8 - insetMm;
+function createWormGearGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  const lenStuds = def.geometrySpec?.lengthStuds ?? def.lengthStuds ?? 2;
+  const halfLen = (lenStuds * STUD_PITCH) / 2 - 0.2 - insetMm;
   const outerR = Math.max(2.6, 5.2 - insetMm);
   const rootR = Math.max(2.4, 3.6 - insetMm);
 
   const pts: THREE.Vector2[] = [new THREE.Vector2(2.4, -halfLen)];
-  const ribs = 5;
+  const ribs = lenStuds <= 1 ? 3 : 5;
   const stepZ = (halfLen * 2) / ribs;
   for (let i = 0; i < ribs; i++) {
     const z0 = -halfLen + i * stepZ;
@@ -1414,15 +1315,16 @@ function createShockAbsorberGeometry(def: PartDefinition, insetMm: number): THRE
   return mergeNormalized(parts);
 }
 
-function createLinearActuatorGeometry(insetMm: number): THREE.BufferGeometry {
-  const baseBox = new THREE.BoxGeometry(28 - insetMm, 11 - insetMm, 9 - insetMm);
-  baseBox.translate(-12, 0, 0);
-  const barrel = new THREE.CylinderGeometry(3.8 - insetMm, 3.8 - insetMm, 22, 18);
+function createLinearActuatorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  const scale = Math.max(0.65, (def.lengthStuds || 11) / 11);
+  const baseBox = new THREE.BoxGeometry(28 * scale - insetMm, 11 - insetMm, 9 - insetMm);
+  baseBox.translate(-12 * scale, 0, 0);
+  const barrel = new THREE.CylinderGeometry(3.8 - insetMm, 3.8 - insetMm, 22 * scale, 18);
   barrel.rotateZ(Math.PI / 2);
-  barrel.translate(6, 0, 0);
-  const rod = new THREE.CylinderGeometry(2.2 - insetMm * 0.4, 2.2 - insetMm * 0.4, 18, 16);
+  barrel.translate(6 * scale, 0, 0);
+  const rod = new THREE.CylinderGeometry(2.2 - insetMm * 0.4, 2.2 - insetMm * 0.4, 18 * scale, 16);
   rod.rotateZ(Math.PI / 2);
-  rod.translate(18, 0, 0);
+  rod.translate(18 * scale, 0, 0);
   return mergeNormalized([baseBox, barrel, rod]);
 }
 
@@ -1483,24 +1385,6 @@ function createPanelGeometry(def: PartDefinition, insetMm: number): THREE.Buffer
     body,
     ...holeCoords.map(([hx, hy]) => createHoleBoss(hx, hy, 4.2, HOLE_RADIUS, 3.1)),
   ]);
-}
-
-function createWheelHubGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
-  const outerR = (def.geometrySpec?.outerRadiusMm ?? 15.0) - insetMm;
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
-  if (insetMm === 0) punchPinHoles(shape, def, insetMm);
-  const depth = Math.max(4, 14.0 - insetMm * 2);
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: insetMm === 0,
-    bevelThickness: 0.35,
-    bevelSize: 0.25,
-    bevelSegments: 1,
-    curveSegments: insetMm > 0 ? 12 : 24,
-  });
-  body.translate(0, 0, -depth / 2);
-  return body;
 }
 
 // ---------- Specialized Technic Part Builders ----------
@@ -1742,8 +1626,9 @@ function createPneumaticGeometry(def: PartDefinition, insetMm: number): THREE.Bu
     lever.translate(0, 8, 0);
     return mergeNormalized([body, lever]);
   }
-  const len = variant === 'pump' ? 40 : 80;
-  const barrel = new THREE.CylinderGeometry(6.8 - insetMm, 6.8 - insetMm, len * 0.55, 16);
+  const len = Math.max(32, (def.lengthStuds || (variant === 'pump' ? 6 : 11)) * STUD_PITCH - 8);
+  const barrelR = variant === 'cylinder_small' ? 5.2 : 6.8;
+  const barrel = new THREE.CylinderGeometry(barrelR - insetMm, barrelR - insetMm, len * 0.55, 16);
   barrel.rotateZ(Math.PI / 2);
   barrel.translate(-len * 0.2, 0, 0);
   const rod = new THREE.CylinderGeometry(2.2 - insetMm * 0.4, 2.2 - insetMm * 0.4, len * 0.5, 12);
@@ -1796,17 +1681,6 @@ function createSuspensionArmGeometry(def: PartDefinition, insetMm: number): THRE
   });
   g.translate(0, 0, -(7.2 - insetMm * 2) / 2);
   return g;
-}
-
-function createCurvedPanelGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
-  const wStuds = def.geometrySpec?.widthStuds ?? 11;
-  const hStuds = def.geometrySpec?.heightStuds ?? 3;
-  const w = wStuds * STUD_PITCH - 0.5 - insetMm * 2;
-  const h = hStuds * STUD_PITCH - 0.5 - insetMm * 2;
-  const box = new THREE.BoxGeometry(w, h * 0.45, Math.max(2, 12 - insetMm * 2));
-  const lip = new THREE.BoxGeometry(w, h * 0.55, 3.2 - insetMm);
-  lip.translate(0, h * 0.35, -3);
-  return mergeNormalized([box, lip]);
 }
 
 function createPfMotorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -1867,10 +1741,14 @@ function buildGeometryForPart(partTypeId: string, insetMm: number): THREE.Buffer
     case 'pin_bar_holder':
     case 'pin_towball':
       return createPinGeometry(def, insetMm);
+    case 'pin_double_block':
+      return createPinDoubleBlockGeometry(def, insetMm);
     case 'bush':
       return createBushGeometry(def, insetMm);
     case 'axle':
       return createAxleGeometry(def, insetMm);
+    case 'flex_axle':
+      return createFlexAxleGeometry(def, insetMm);
     case 'axle_joiner':
       return createAxleJoinerGeometry(def, insetMm);
     case 'angle_connector':
@@ -1888,9 +1766,11 @@ function buildGeometryForPart(partTypeId: string, insetMm: number): THREE.Buffer
     case 'bevel_gear':
       return createSpurGearGeometry(def, insetMm, true);
     case 'worm_gear':
-      return createWormGearGeometry(insetMm);
+      return createWormGearGeometry(def, insetMm);
     case 'gear_rack':
       return createGearRackGeometry(def, insetMm);
+    case 'rack_housing':
+      return createRackHousingGeometry(insetMm);
     case 'knob_wheel':
       return createKnobWheelGeometry(insetMm);
     case 'turntable':
@@ -1899,8 +1779,20 @@ function buildGeometryForPart(partTypeId: string, insetMm: number): THREE.Buffer
       return createDifferentialGeometry(def, insetMm);
     case 'driving_ring':
       return createDrivingRingGeometry(def, insetMm);
+    case 'driving_ring_extender':
+      return createDrivingRingExtenderGeometry(def, insetMm);
     case 'gear_shifter':
       return createGearShifterGeometry(def, insetMm);
+    case 'wave_selector':
+      return createWaveSelectorGeometry(insetMm);
+    case 'gearbox_housing':
+      return createGearboxHousingGeometry(insetMm);
+    case 'chain_link':
+      return createChainLinkGeometry(insetMm);
+    case 'tread_link':
+      return createTreadLinkGeometry(def, insetMm);
+    case 'rubber_belt':
+      return createRubberBeltGeometry(def, insetMm);
     case 'banana_gear':
       return createBananaGearGeometry(insetMm);
     case 'pulley':
@@ -1918,27 +1810,83 @@ function buildGeometryForPart(partTypeId: string, insetMm: number): THREE.Buffer
     case 'shock_absorber':
       return createShockAbsorberGeometry(def, insetMm);
     case 'linear_actuator':
-      return createLinearActuatorGeometry(insetMm);
+      return createLinearActuatorGeometry(def, insetMm);
     case 'pneumatic':
       return createPneumaticGeometry(def, insetMm);
+    case 'actuator_bracket':
+    case 'pneumatic_tee':
+    case 'pneumatic_tank':
+    case 'pneumatic_hose':
+    case 'technic_hub':
+    case 'pu_motor':
+    case 'led_light':
+    case 'color_sensor':
+    case 'extension_cable':
+    case 'ribbed_hose':
+      return createElectronicsExtraGeometry(def, kind, insetMm);
     case 'engine_part':
       return createEnginePartGeometry(def, insetMm);
+    case 'engine_fan':
+    case 'engine_camshaft':
+    case 'engine_head':
+      return createEngineExtraGeometry(kind, insetMm);
+    case 'rotor_blade':
+      return createRotorBladeGeometry(insetMm);
+    case 'crank_arm':
+      return createCrankArmGeometry(insetMm);
     case 'crank_cam':
       return createCrankCamGeometry(def, insetMm);
     case 'steering_link':
       return createSteeringLinkGeometry(def, insetMm);
+    case 'steering_arm':
+      return createSteeringArmGeometry(def, insetMm);
+    case 'steering_wheel':
+      return createSteeringWheelGeometry(def, insetMm);
+    case 'portal_housing':
+      return createPortalHousingGeometry(def, insetMm);
+    case 'ball_turntable':
+      return createBallTurntableGeometry(insetMm);
     case 'suspension_arm':
       return createSuspensionArmGeometry(def, insetMm);
     case 'panel':
       return createPanelGeometry(def, insetMm);
     case 'curved_panel':
-      return createCurvedPanelGeometry(def, insetMm);
+      return createEnhancedCurvedPanelGeometry(def, insetMm);
+    case 'tapered_panel':
+      return createTaperedPanelGeometry(def, insetMm);
+    case 'fairing':
+      return createFairingGeometry(def, insetMm);
+    case 'wheel_arch':
+      return createWheelArchGeometry(def, insetMm);
+    case 'seat_panel':
+      return createSeatPanelGeometry(insetMm);
+    case 'cowl_panel':
+      return createCowlPanelGeometry(insetMm);
+    case 'panel_plate':
+      return createPanelPlateGeometry(def, insetMm);
     case 'pf_motor':
       return createPfMotorGeometry(def, insetMm);
     case 'battery_box':
       return createBatteryBoxGeometry(insetMm);
     case 'wheel_hub':
-      return createWheelHubGeometry(def, insetMm);
+      return createEnhancedWheelHubGeometry(def, insetMm);
+    case 'tire':
+      return createTireGeometry(def, insetMm);
+    case 'bucket':
+    case 'crane_hook':
+    case 'winch_drum':
+    case 'string_reel':
+    case 'forklift_fork':
+    case 'dozer_blade':
+    case 'outrigger_foot':
+    case 'rubber_pad':
+    case 'shooter':
+    case 'weight_block':
+    case 'pullback_motor':
+    case 'bumper_bar':
+    case 'side_mirror':
+    case 'exhaust_pipe':
+      return createSpecialPartGeometry(def, kind, insetMm);
     default:
       return createBeamGeometry(def, insetMm);
   }
