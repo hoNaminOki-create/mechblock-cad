@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  computeFlushPinSlideOffset,
+  detectInterferences,
+  hasNewInterferences,
+} from '../solver/interferenceSolver';
 import { areJointConnectorsCompatible } from '../solver/mateSolver';
 import { rerootSubtreeAt } from '../solver/sceneGraph';
 import type {
@@ -9,11 +14,17 @@ import type {
   SolvedScene,
 } from '../types/cad';
 import {
+  applyDeltaToExtraRoots,
   buildAssemblyGraph,
+  computeConnectorSnapDelta,
   getConnectedGroup,
   hasGroundedInGroup,
 } from './groupTransform';
-import { evaluateForwardKinematics } from './kinematicsSolver';
+import {
+  evaluateForwardKinematics,
+  snapSlideOffsetMm,
+  solveMultiJoint,
+} from './kinematicsSolver';
 
 export interface AutoJoinResult {
   parts: Record<string, PlacedPart>;
@@ -52,14 +63,42 @@ function computeRelativeConnectionParams(
 function inferAutoJointType(
   fastenerType: ConnectorType,
   holeType: ConnectorType,
-  fastenerCategory?: PartDefinition['category'],
 ): JointType {
   if (fastenerType === 'AXLE' && holeType === 'AXLE_HOLE') return 'rigid';
   if (fastenerType === 'AXLE' && holeType === 'PIN_HOLE') return 'cylindrical';
-  if (fastenerCategory === 'pin' && fastenerType === 'PIN' && holeType === 'PIN_HOLE') {
-    return 'revolute';
-  }
+  if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') return 'revolute';
   return 'revolute';
+}
+
+function snapAutoConnectionOffsets(
+  fastenerType: ConnectorType,
+  holeType: ConnectorType,
+  pinIsParent: boolean,
+  pinConnDef: PartDefinition['connectors'][number] | undefined,
+  holeDef: PartDefinition | undefined,
+  rawAngle: number,
+  rawSlide: number,
+  flipped: boolean,
+): { angleOffset: number; slideOffset: number } {
+  let slideOffset = rawSlide;
+  let angleOffset = rawAngle;
+
+  if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') {
+    if (pinConnDef && holeDef) {
+      const flush = computeFlushPinSlideOffset(pinConnDef, holeDef, pinIsParent);
+      slideOffset = pinIsParent || !flipped ? flush : -flush;
+    } else {
+      slideOffset = 0;
+    }
+  } else if (fastenerType === 'AXLE') {
+    slideOffset =
+      Math.abs(rawSlide) <= 2.0 ? 0 : snapSlideOffsetMm(rawSlide, { stepMm: 4 });
+    if (holeType === 'AXLE_HOLE') {
+      angleOffset = Math.round(rawAngle / (Math.PI / 2)) * (Math.PI / 2);
+    }
+  }
+
+  return { angleOffset, slideOffset };
 }
 
 /**
@@ -101,9 +140,9 @@ export function autoJoinNearbyFasteners(
   let joinedCount = 0;
   const messages: string[] = [];
 
-  const RADIAL_TOL_MM = 2.2;
-  const AXIAL_TOL_MM = 4.5;
-  const AXIS_DOT_MIN = 0.96;
+  const RADIAL_TOL_MM = 3.5;
+  const AXIAL_TOL_MM = 5.5;
+  const AXIS_DOT_MIN = 0.92;
 
   const pA = new THREE.Vector3();
   const pB = new THREE.Vector3();
@@ -208,56 +247,142 @@ export function autoJoinNearbyFasteners(
 
       const fastenerDef = catalog[fastenerPart.partTypeId];
       const holeDef = catalog[holePart.partTypeId];
-      const jointType = inferAutoJointType(fastenerType, holeType, fastenerDef?.category);
+      const fastenerConnDef = fastenerDef?.connectors.find((c) => c.id === fastenerConnId);
+      const jointType = inferAutoJointType(fastenerType, holeType);
 
       if (!sameGroup && !holeGrounded && !holePart.grounded) {
         const rel = computeRelativeConnectionParams(
           fastenerConnSolved.worldMatrix,
           holeConnSolved.worldMatrix,
         );
-        if (holePart.parentConnection) {
-          workingParts = rerootSubtreeAt(workingParts, catalog, holeId);
+        const snapped = snapAutoConnectionOffsets(
+          fastenerType,
+          holeType,
+          true,
+          fastenerConnDef,
+          holeDef,
+          rel.angleOffset,
+          rel.slideOffset,
+          rel.flipped,
+        );
+
+        let candidateParts = clonePartsMap(workingParts);
+        if (candidateParts[holeId]?.parentConnection) {
+          candidateParts = rerootSubtreeAt(candidateParts, catalog, holeId);
         }
-        workingParts[holeId].rootTransform = undefined;
-        workingParts[holeId].parentConnection = {
+        const deltaMat = computeConnectorSnapDelta(
+          fastenerConnSolved.worldMatrix,
+          holeConnSolved.worldMatrix,
+          snapped.angleOffset,
+          {
+            slideOffsetMm: snapped.slideOffset,
+            flipZ: rel.flipped,
+            order: 'rollThenFlip',
+          },
+        );
+        candidateParts[holeId].rootTransform = undefined;
+        candidateParts[holeId].parentConnection = {
           parentInstanceId: fastenerId,
           parentConnectorId: fastenerConnId,
           myConnectorId: holeConnId,
           jointType,
-          angleOffset: rel.angleOffset,
-          slideOffset: rel.slideOffset,
+          angleOffset: snapped.angleOffset,
+          slideOffset: snapped.slideOffset,
           flipped: rel.flipped,
         };
+        applyDeltaToExtraRoots(candidateParts, holeGroup, holeId, deltaMat, solvedScene);
+
+        const beforeCol = detectInterferences(workingParts, solvedScene, catalog);
+        const candSolved = evaluateForwardKinematics(candidateParts, catalog).solvedScene;
+        const afterCol = detectInterferences(candidateParts, candSolved, catalog);
+        if (hasNewInterferences(beforeCol, afterCol)) continue;
+
+        workingParts = candidateParts;
       } else if (!sameGroup && !fastenerGrounded && !fastenerPart.grounded) {
         const rel = computeRelativeConnectionParams(
           holeConnSolved.worldMatrix,
           fastenerConnSolved.worldMatrix,
         );
-        if (fastenerPart.parentConnection) {
-          workingParts = rerootSubtreeAt(workingParts, catalog, fastenerId);
+        const snapped = snapAutoConnectionOffsets(
+          fastenerType,
+          holeType,
+          false,
+          fastenerConnDef,
+          holeDef,
+          rel.angleOffset,
+          rel.slideOffset,
+          rel.flipped,
+        );
+
+        let candidateParts = clonePartsMap(workingParts);
+        if (candidateParts[fastenerId]?.parentConnection) {
+          candidateParts = rerootSubtreeAt(candidateParts, catalog, fastenerId);
         }
-        workingParts[fastenerId].rootTransform = undefined;
-        workingParts[fastenerId].parentConnection = {
+        const deltaMat = computeConnectorSnapDelta(
+          holeConnSolved.worldMatrix,
+          fastenerConnSolved.worldMatrix,
+          snapped.angleOffset,
+          {
+            slideOffsetMm: snapped.slideOffset,
+            flipZ: rel.flipped,
+            order: 'rollThenFlip',
+          },
+        );
+        candidateParts[fastenerId].rootTransform = undefined;
+        candidateParts[fastenerId].parentConnection = {
           parentInstanceId: holeId,
           parentConnectorId: holeConnId,
           myConnectorId: fastenerConnId,
           jointType,
-          angleOffset: rel.angleOffset,
-          slideOffset: rel.slideOffset,
+          angleOffset: snapped.angleOffset,
+          slideOffset: snapped.slideOffset,
           flipped: rel.flipped,
         };
+        applyDeltaToExtraRoots(candidateParts, fastenerGroup, fastenerId, deltaMat, solvedScene);
+
+        const beforeCol = detectInterferences(workingParts, solvedScene, catalog);
+        const candSolved = evaluateForwardKinematics(candidateParts, catalog).solvedScene;
+        const afterCol = detectInterferences(candidateParts, candSolved, catalog);
+        if (hasNewInterferences(beforeCol, afterCol)) continue;
+
+        workingParts = candidateParts;
       } else {
-        const ownerId = holePart.grounded && !fastenerPart.grounded ? fastenerId : holeId;
-        const ownerConn = ownerId === holeId ? holeConnId : fastenerConnId;
-        const tgtId = ownerId === holeId ? fastenerId : holeId;
-        const tgtConn = ownerId === holeId ? fastenerConnId : holeConnId;
-        workingParts[ownerId].secondaryConstraints.push({
-          kind: 'revolute_mate',
-          myConnectorId: ownerConn,
-          targetInstanceId: tgtId,
-          targetConnectorId: tgtConn,
-          solutionIndex: 0,
-        });
+        const multiRes = solveMultiJoint(
+          workingParts,
+          catalog,
+          { instanceId: fastenerId, connectorId: fastenerConnId },
+          { instanceId: holeId, connectorId: holeConnId },
+          { jointType, solutionIndex: 0 },
+        );
+        if (!multiRes.ok || multiRes.residualErrorMm > 0.1) continue;
+
+        let candidateParts = clonePartsMap(workingParts);
+        if (multiRes.rerootAtId) {
+          candidateParts = rerootSubtreeAt(candidateParts, catalog, multiRes.rerootAtId);
+        }
+        for (const mv of multiRes.moves) {
+          const p = candidateParts[mv.instanceId];
+          if (!p) continue;
+          if (p.parentConnection) {
+            if (mv.angleOffset !== undefined) p.parentConnection.angleOffset = mv.angleOffset;
+            if (mv.slideOffset !== undefined) p.parentConnection.slideOffset = mv.slideOffset;
+          } else if (mv.rootTransform) {
+            p.rootTransform = {
+              position: [...mv.rootTransform.position],
+              quaternion: [...mv.rootTransform.quaternion],
+            };
+          }
+        }
+        const ownerPart = candidateParts[multiRes.constraintOwnerId];
+        if (!ownerPart) continue;
+        ownerPart.secondaryConstraints.push(multiRes.constraint);
+
+        const beforeCol = detectInterferences(workingParts, solvedScene, catalog);
+        const candSolved = evaluateForwardKinematics(candidateParts, catalog).solvedScene;
+        const afterCol = detectInterferences(candidateParts, candSolved, catalog);
+        if (hasNewInterferences(beforeCol, afterCol)) continue;
+
+        workingParts = candidateParts;
       }
 
       occupied.add(makeOccKey(fastenerId, fastenerConnId));

@@ -67,7 +67,8 @@ export function JointDialog() {
       hasGroundedInComponent(parts, jointDraft.component2.instanceId),
   );
   const canUseAddMode = comp1HasParent || sameTree || bothTreesGrounded;
-  const isAddMode = jointDraft.mode === 'add' && canUseAddMode;
+  const canSwitchToReplace = canUseAddMode && !sameTree && !bothTreesGrounded;
+  const isAddMode = (jointDraft.mode === 'add' || sameTree || bothTreesGrounded) && canUseAddMode;
 
   const multiPreview = useMemo(() => {
     if (!isAddMode || !jointDraft.component1 || !jointDraft.component2) return null;
@@ -100,8 +101,8 @@ export function JointDialog() {
         </button>
       </div>
 
-      {/* Multi-joint mode switcher when component1 already has a parent joint or shares tree/grounded */}
-      {canUseAddMode && (
+      {/* Multi-joint mode switcher when component1 already has a parent joint (only allow replace across distinct non-grounded trees) */}
+      {canSwitchToReplace && (
         <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
           <button
             type="button"
@@ -123,7 +124,7 @@ export function JointDialog() {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            親ジョイントを置換
+            グループごと移動して置換
           </button>
         </div>
       )}
@@ -252,7 +253,14 @@ export function JointDialog() {
                   {multiPreview.residualErrorMm.toExponential(2)} mm）。
                 </>
               ) : (
-                multiPreview.reason
+                <>
+                  {multiPreview.reason}
+                  {bothTreesGrounded && !sameTree && (
+                    <div className="mt-1 text-amber-200/90">
+                      片方の空間固定 (Grounded) を解除すると一体移動して接続できます。
+                    </div>
+                  )}
+                </>
               )
             ) : (
               '既存の親ジョイントを保ったまま、可動パーツを協調移動して閉ループ結合します。'

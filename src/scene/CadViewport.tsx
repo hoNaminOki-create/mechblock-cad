@@ -340,6 +340,7 @@ function RootGizmo({
         onMouseUp={() => {
           isDraggingRef.current = false;
           if (controlsRef.current) controlsRef.current.enabled = true;
+          useCadStore.getState().finalizeRootTransform(part.instanceId);
         }}
         onObjectChange={() => {
           if (!anchorRef.current) return;
@@ -421,9 +422,13 @@ export function CadViewport() {
             solutionIndex: jointDraft.solutionIndex,
           },
         );
+        let resolvedPreviewParts = previewParts;
+        if (res.ok && res.rerootAtId) {
+          resolvedPreviewParts = rerootSubtreeAt(previewParts, PARTS_CATALOG, res.rerootAtId);
+        }
         const moves = res.ok ? res.moves : res.closestMoves ?? [];
         for (const mv of moves) {
-          const p = previewParts[mv.instanceId];
+          const p = resolvedPreviewParts[mv.instanceId];
           if (!p) continue;
           if (p.parentConnection) {
             if (mv.angleOffset !== undefined) p.parentConnection.angleOffset = mv.angleOffset;
@@ -437,8 +442,8 @@ export function CadViewport() {
         }
 
         return {
-          activeParts: previewParts,
-          solvedScene: solveSceneGraph(previewParts, PARTS_CATALOG),
+          activeParts: resolvedPreviewParts,
+          solvedScene: solveSceneGraph(resolvedPreviewParts, PARTS_CATALOG),
         };
       }
 
@@ -613,6 +618,13 @@ export function CadViewport() {
         <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/50 text-rose-200 text-xs font-medium backdrop-blur-sm">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
           <span>干渉検出: {collisions.length} 箇所</span>
+        </div>
+      )}
+
+      {interferenceEnabled && groupDrag?.isBlockedByCollision && collisions.length === 0 && (
+        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-200 text-xs font-medium backdrop-blur-sm">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>接触のため移動を制限中</span>
         </div>
       )}
 

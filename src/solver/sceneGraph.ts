@@ -90,12 +90,26 @@ export function rerootSubtreeAt(
     if (!oldPc) continue;
 
     const flipped = Boolean(oldPc.flipped);
+    const parentDef = catalog[parts[parentId]?.partTypeId ?? ''];
+    const childDef = catalog[parts[childId]?.partTypeId ?? ''];
+    const newParentConn = childDef?.connectors.find((c) => c.id === oldPc.myConnectorId);
+    const newChildConn = parentDef?.connectors.find((c) => c.id === oldPc.parentConnectorId);
+    let nextJointType = oldPc.jointType;
+    if (
+      nextJointType === 'rigid' &&
+      parentDef?.category !== 'pin' &&
+      ((newParentConn?.type === 'PIN' && newChildConn?.type === 'PIN_HOLE') ||
+        (newParentConn?.type === 'PIN_HOLE' && newChildConn?.type === 'PIN'))
+    ) {
+      nextJointType = 'revolute';
+    }
+
     nextParts[parentId].rootTransform = undefined;
     nextParts[parentId].parentConnection = {
       parentInstanceId: childId,
       parentConnectorId: oldPc.myConnectorId,
       myConnectorId: oldPc.parentConnectorId,
-      jointType: oldPc.jointType,
+      jointType: nextJointType,
       angleOffset: flipped ? oldPc.angleOffset : -oldPc.angleOffset,
       slideOffset: flipped ? oldPc.slideOffset : -oldPc.slideOffset,
       flipped,

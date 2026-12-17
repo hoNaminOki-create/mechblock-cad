@@ -1,0 +1,660 @@
+import * as THREE from 'three';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { getColorByCode, PARTS_CATALOG, STUD_PITCH } from '../../catalog/partsCatalog';
+import { detectInterferences } from '../../solver/interferenceSolver';
+import { solveMotionFrame } from '../../solver/motionSolver';
+import { solveSceneGraph } from '../../solver/sceneGraph';
+import { useCadStore } from '../../store/useCadStore';
+import type { PlacedPart } from '../../types/cad';
+import {
+  computeAssembly,
+  normalizeAngle,
+  solveMultiJoint,
+} from '../kinematicsSolver';
+
+const BLK = getColorByCode('BLK').hex;
+const DBG = getColorByCode('DBG').hex;
+const LBG = getColorByCode('LBG').hex;
+const RED = getColorByCode('RED').hex;
+const BLU = getColorByCode('BLU').hex;
+const YEL = getColorByCode('YEL').hex;
+
+function computeParallelPhaseError(
+  parts: Record<string, PlacedPart>,
+  gearAId: string,
+  gearBId: string,
+): number {
+  const solved = solveSceneGraph(parts, PARTS_CATALOG);
+  const defA = PARTS_CATALOG[parts[gearAId].partTypeId];
+  const defB = PARTS_CATALOG[parts[gearBId].partTypeId];
+  const connA = defA.connectors.find((c) => c.type === 'GEAR')!;
+  const connB = defB.connectors.find((c) => c.type === 'GEAR')!;
+  const scA = solved[gearAId].connectors[connA.id];
+  const scB = solved[gearBId].connectors[connB.id];
+
+  const posA = new THREE.Vector3(...scA.worldPosition);
+  const posB = new THREE.Vector3(...scB.worldPosition);
+  const axA = new THREE.Vector3(...scA.worldAxis).normalize();
+  const axB = new THREE.Vector3(...scB.worldAxis).normalize();
+
+  const u = posB.clone().sub(posA);
+  u.addScaledVector(axA, -u.dot(axA)).normalize();
+  const eA = scA.worldMatrix.elements;
+  const xA = new THREE.Vector3(eA[0], eA[1], eA[2]).normalize();
+  const yA = new THREE.Vector3(eA[4], eA[5], eA[6]).normalize();
+  const eB = scB.worldMatrix.elements;
+  const xB = new THREE.Vector3(eB[0], eB[1], eB[2]).normalize();
+  const yB = new THREE.Vector3(eB[4], eB[5], eB[6]).normalize();
+
+  const thetaA = Math.atan2(u.dot(yA), u.dot(xA));
+  const negU = u.clone().negate();
+  const thetaB = Math.atan2(negU.dot(yB), negU.dot(xB));
+  const s = axA.dot(axB) >= 0 ? 1 : -1;
+  return Math.abs(
+    normalizeAngle(
+      connA.gearParams!.teeth * thetaA + s * connB.gearParams!.teeth * thetaB - Math.PI,
+    ),
+  );
+}
+
+describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin Auto-Join', () => {
+  beforeEach(() => {
+    useCadStore.getState().clearScene();
+    useCadStore.getState().setAutoPinJoinEnabled(true);
+  });
+
+  // 1. Contact / Collision Detection & Penetration Prevention
+  it('detects direct parent-child beam overlap and stops group drag + inspector edits before collision', () => {
+    // 1a. Direct parent-child beam overlap at slideOffset = 0 is detected
+    const overlapParts: Record<string, PlacedPart> = {
+      base: {
+        instanceId: 'base',
+        partTypeId: 'beam_7L',
+        color: DBG,
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      child: {
+        instanceId: 'child',
+        partTypeId: 'beam_5L',
+        color: RED,
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: Math.PI / 4,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const overlapSolved = solveSceneGraph(overlapParts, PARTS_CATALOG);
+    expect(detectInterferences(overlapParts, overlapSolved, PARTS_CATALOG)).toHaveLength(1);
+
+    // 1b. Group drag stops before colliding with grounded obstacle
+    const store = useCadStore.getState();
+    store.addRootPart('beam_7L', DBG, [0, 0, 0]);
+    const wallId = useCadStore.getState().selectedInstanceId!;
+    store.addRootPart('beam_5L', RED, [4, 32, 0]);
+    const moverId = useCadStore.getState().selectedInstanceId!;
+
+    expect(useCadStore.getState().startGroupDrag(moverId)).toBe(true);
+    // Drag straight down onto wall at Y = 0
+    useCadStore.getState().updateGroupDrag([0, -32, 0]);
+    expect(useCadStore.getState().groupDrag?.isBlockedByCollision).toBe(true);
+    useCadStore.getState().endGroupDrag();
+
+    const afterDrag = useCadStore.getState();
+    const moverPos = afterDrag.computedAssembly.solvedScene[moverId].worldTransform.position;
+    // Stopped above wall (Y > 0), zero interferences
+    expect(moverPos[1]).toBeGreaterThan(4);
+    expect(
+      detectInterferences(
+        afterDrag.parts,
+        afterDrag.computedAssembly.solvedScene,
+        PARTS_CATALOG,
+      ),
+    ).toHaveLength(0);
+    void wallId;
+
+    // 1c. updateParentConnection blocks rotating a beam into an obstacle beam
+    store.clearScene();
+    store.addRootPart('beam_7L', DBG, [0, 0, 0]);
+    const base2 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(base2, 'hole_0', 'beam_5L', BLU, {
+      myConnectorId: 'hole_0',
+      jointType: 'rigid',
+      angleOffset: Math.PI / 2,
+      slideOffset: STUD_PITCH,
+    });
+    store.attachPartToConnector(base2, 'hole_4', 'beam_5L', RED, {
+      myConnectorId: 'hole_0',
+      jointType: 'revolute',
+      angleOffset: Math.PI / 2,
+      slideOffset: STUD_PITCH,
+    });
+    const swingingId = useCadStore.getState().selectedInstanceId!;
+
+    // Rotate swinging arm toward angle = PI (directly into blue beam at x=0..0, y=0..32)
+    useCadStore.getState().updateParentConnection(swingingId, { angleOffset: Math.PI });
+    const afterRotate = useCadStore.getState();
+    expect(afterRotate.parts[swingingId].parentConnection?.angleOffset).toBeCloseTo(
+      Math.PI / 2,
+      5,
+    );
+    expect(
+      detectInterferences(
+        afterRotate.parts,
+        afterRotate.computedAssembly.solvedScene,
+        PARTS_CATALOG,
+      ),
+    ).toHaveLength(0);
+  });
+
+  // 2. Solving Joints Requiring Movement of Upstream Ancestor Structures
+  it('moves multi-hop upstream structures and handles non-root grounded parts when closing joints', () => {
+    // 2a. 3-link serial chain where grandparent & parent point far away (-X / -Y)
+    const parts: Record<string, PlacedPart> = {
+      base: {
+        instanceId: 'base',
+        partTypeId: 'beam_11L',
+        color: DBG,
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      arm1: {
+        instanceId: 'arm1',
+        partTypeId: 'beam_5L',
+        color: YEL,
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_2', // (-24, 0)
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: Math.PI, // points left (-56, 0)
+          slideOffset: STUD_PITCH,
+        },
+        secondaryConstraints: [],
+      },
+      arm2: {
+        instanceId: 'arm2',
+        partTypeId: 'beam_5L',
+        color: RED,
+        parentConnection: {
+          parentInstanceId: 'arm1',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: 0, // points further left (-88, 0)
+          slideOffset: STUD_PITCH,
+        },
+        secondaryConstraints: [],
+      },
+      arm3: {
+        instanceId: 'arm3',
+        partTypeId: 'beam_3L',
+        color: BLU,
+        parentConnection: {
+          parentInstanceId: 'arm2',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: STUD_PITCH,
+        },
+        secondaryConstraints: [],
+      },
+    };
+
+    const res = solveMultiJoint(
+      parts,
+      PARTS_CATALOG,
+      { instanceId: 'arm3', connectorId: 'hole_2' },
+      { instanceId: 'base', connectorId: 'hole_8' }, // (+24, 0) -> dist 48mm from hole_2
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.residualErrorMm).toBeLessThan(1e-4);
+    expect(res.moves.some((m) => m.instanceId === 'arm1')).toBe(true);
+
+    // 2b. Non-root grounded part reroot: base (root, NOT grounded) -> mid (grounded!) -> tip
+    const nonRootGrounded: Record<string, PlacedPart> = {
+      free_top: {
+        instanceId: 'free_top',
+        partTypeId: 'beam_7L',
+        color: YEL,
+        grounded: false,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      anchored_mid: {
+        instanceId: 'anchored_mid',
+        partTypeId: 'beam_5L',
+        color: DBG,
+        grounded: true,
+        parentConnection: {
+          parentInstanceId: 'free_top',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: Math.PI / 2,
+          slideOffset: STUD_PITCH,
+        },
+        secondaryConstraints: [],
+      },
+      rocker_on_mid: {
+        instanceId: 'rocker_on_mid',
+        partTypeId: 'beam_5L',
+        color: BLU,
+        grounded: false,
+        parentConnection: {
+          parentInstanceId: 'anchored_mid',
+          parentConnectorId: 'hole_4',
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: Math.PI / 2,
+          slideOffset: STUD_PITCH,
+        },
+        secondaryConstraints: [],
+      },
+    };
+
+    const resNonRoot = solveMultiJoint(
+      nonRootGrounded,
+      PARTS_CATALOG,
+      { instanceId: 'free_top', connectorId: 'hole_6' },
+      { instanceId: 'rocker_on_mid', connectorId: 'hole_4' },
+    );
+    expect(resNonRoot.ok).toBe(true);
+    if (!resNonRoot.ok) return;
+    expect(resNonRoot.rerootAtId).toBe('anchored_mid');
+    expect(resNonRoot.residualErrorMm).toBeLessThan(1e-4);
+
+    // 2c. Reverse assembly: pin attached as child of beam defaults to revolute (not rigid)
+    const store = useCadStore.getState();
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+    store.addRootPart('beam_7L', DBG, [0, 0, 0]);
+    const bId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(bId, 'hole_1', 'pin_2L', BLK, { myConnectorId: 'pin_a' });
+    const pinId = useCadStore.getState().selectedInstanceId!;
+    expect(useCadStore.getState().parts[pinId].parentConnection?.jointType).toBe('revolute');
+  });
+
+  // 3. Gear Meshing (Tooth-to-Valley Alignment, Manual Rotate, Drag IK, 90° Bevel & Worm)
+  it('auto-aligns meshing spur gear phases, propagates manual & drag rotations, and drives 90° bevel & worm gears', () => {
+    const store = useCadStore.getState();
+    store.setAutoPinJoinEnabled(false);
+
+    // 3a. 8T + 24T + 16T + 20T phase alignment & manual rotation
+    store.addRootPart('beam_11L', DBG, [0, 0, 0]);
+    const frameId = useCadStore.getState().selectedInstanceId!;
+
+    store.attachPartToConnector(frameId, 'hole_1', 'axle_3L', BLK, {
+      myConnectorId: 'axle_1',
+      jointType: 'revolute',
+      slideOffset: 0,
+    });
+    const ax1 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(ax1, 'axle_2', 'gear_8T', LBG, {
+      myConnectorId: 'center',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const g8 = useCadStore.getState().selectedInstanceId!;
+
+    store.attachPartToConnector(frameId, 'hole_3', 'axle_3L', BLK, {
+      myConnectorId: 'axle_1',
+      jointType: 'revolute',
+      slideOffset: 0,
+    });
+    const ax2 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(ax2, 'axle_2', 'gear_24T', YEL, {
+      myConnectorId: 'center',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const g24 = useCadStore.getState().selectedInstanceId!;
+
+    // Verify 8T <-> 24T auto tooth-to-valley phase alignment
+    const stAfterPlace = useCadStore.getState();
+    expect(computeParallelPhaseError(stAfterPlace.parts, g8, g24)).toBeLessThan(1e-3);
+    expect(
+      detectInterferences(
+        stAfterPlace.parts,
+        stAfterPlace.computedAssembly.solvedScene,
+        PARTS_CATALOG,
+      ),
+    ).toHaveLength(0);
+
+    // Manual Inspector rotation on ax1 by +60 deg -> ax2 rotates by -20 deg (-1/3)
+    const beforeAx2Angle = stAfterPlace.parts[ax2].parentConnection!.angleOffset;
+    useCadStore.getState().updateParentConnection(ax1, { angleOffset: Math.PI / 3 });
+    const afterManual = useCadStore.getState();
+    expect(afterManual.parts[ax2].parentConnection!.angleOffset).toBeCloseTo(
+      normalizeAngle(beforeAx2Angle - Math.PI / 9),
+      4,
+    );
+
+    // 16T + 16T and 12T + 20T phase alignment
+    store.clearScene();
+    store.addRootPart('beam_9L', DBG, [0, 0, 0]);
+    const f2 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(f2, 'hole_1', 'axle_3L', BLK, {
+      myConnectorId: 'axle_1',
+      jointType: 'revolute',
+      slideOffset: 0,
+    });
+    const a16a = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(a16a, 'axle_2', 'gear_16T', LBG, {
+      myConnectorId: 'center',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const g16a = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(f2, 'hole_3', 'axle_3L', BLK, {
+      myConnectorId: 'axle_1',
+      jointType: 'revolute',
+      slideOffset: 0,
+    });
+    const a16b = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(a16b, 'axle_2', 'gear_16T', LBG, {
+      myConnectorId: 'center',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const g16b = useCadStore.getState().selectedInstanceId!;
+    expect(computeParallelPhaseError(useCadStore.getState().parts, g16a, g16b)).toBeLessThan(
+      1e-3,
+    );
+
+    // 3b. 3D kinematic drag rotates follower gear via computeAssembly softTargets
+    useCadStore.getState().loadPreset('gear_crank');
+    const gearCrankParts = useCadStore.getState().parts;
+    const baseOut = gearCrankParts.axle_out.parentConnection!.angleOffset;
+    const dragRes = computeAssembly(gearCrankParts, PARTS_CATALOG, {
+      softTargets: [
+        {
+          instanceId: 'rocker',
+          localPoint: [16, 0, 0],
+          targetWorldPosition: [30, 38, 8],
+          weight: 0.25,
+        },
+      ],
+      seedBranches: false,
+    });
+    const dOut = normalizeAngle(dragRes.activeAnglesRad.axle_out - baseOut);
+    expect(Math.abs(dOut)).toBeGreaterThan(0.05);
+    expect(dragRes.activeAnglesRad.axle_in).toBeCloseTo(-3 * dOut, 3);
+
+    // 3c. 90-degree double bevel gear mesh (12T -> 20T)
+    const bevelParts: Record<string, PlacedPart> = {
+      frame_z: {
+        instanceId: 'frame_z',
+        partTypeId: 'beam_5L',
+        color: DBG,
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      frame_y: {
+        instanceId: 'frame_y',
+        partTypeId: 'beam_5L',
+        color: DBG,
+        grounded: true,
+        rootTransform: {
+          position: [0, 16, 0],
+          quaternion: [Math.sin(Math.PI / 4), 0, 0, Math.cos(Math.PI / 4)],
+        },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      ax_x: {
+        instanceId: 'ax_x',
+        partTypeId: 'axle_4L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'frame_z',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'axle_1',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+        driver: { enabled: true, rpm: 60, direction: 1 },
+      },
+      bevel_12: {
+        instanceId: 'bevel_12',
+        partTypeId: 'double_bevel_12T',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'ax_x',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      ax_y: {
+        instanceId: 'ax_y',
+        partTypeId: 'axle_4L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'frame_y',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'axle_1',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      bevel_20: {
+        instanceId: 'bevel_20',
+        partTypeId: 'double_bevel_20T',
+        color: DBG,
+        parentConnection: {
+          parentInstanceId: 'ax_y',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const bevelFrame = solveMotionFrame(bevelParts, PARTS_CATALOG, 0.25);
+    expect(bevelFrame.activeAnglesRad.ax_x).toBeCloseTo(Math.PI / 2, 4);
+    expect(Math.abs(bevelFrame.activeAnglesRad.ax_y)).toBeCloseTo(
+      (Math.PI / 2) * (12 / 20),
+      4,
+    );
+
+    // 3d. 90-degree worm gear driving 24T spur gear (ratio 1:24)
+    const wormParts: Record<string, PlacedPart> = {
+      frame: {
+        instanceId: 'frame',
+        partTypeId: 'beam_5L',
+        color: DBG,
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      worm_mount: {
+        instanceId: 'worm_mount',
+        partTypeId: 'beam_3L',
+        color: DBG,
+        rootTransform: {
+          position: [-8, 16.5, 0],
+          quaternion: [0, Math.sin(Math.PI / 4), 0, Math.cos(Math.PI / 4)],
+        },
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      worm_drive_axle: {
+        instanceId: 'worm_drive_axle',
+        partTypeId: 'axle_4L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'worm_mount',
+          parentConnectorId: 'hole_1',
+          myConnectorId: 'axle_1',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+        driver: { enabled: true, rpm: 60, direction: 1 },
+      },
+      worm_axle: {
+        instanceId: 'worm_axle',
+        partTypeId: 'axle_3L',
+        color: BLK,
+        parentConnection: {
+          parentInstanceId: 'frame',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'axle_1',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      worm: {
+        instanceId: 'worm',
+        partTypeId: 'gear_worm',
+        color: DBG,
+        parentConnection: {
+          parentInstanceId: 'worm_drive_axle',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      spur_24: {
+        instanceId: 'spur_24',
+        partTypeId: 'gear_24T',
+        color: LBG,
+        parentConnection: {
+          parentInstanceId: 'worm_axle',
+          parentConnectorId: 'axle_1',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const wormFrame = solveMotionFrame(wormParts, PARTS_CATALOG, 1.0); // 1 rev = 2*PI
+    expect(Math.abs(wormFrame.activeAnglesRad.worm_axle)).toBeCloseTo(
+      (2 * Math.PI) / 24,
+      4,
+    );
+  });
+
+  // 4. Flush Pin Seating (Exact 0mm offset, no collar overlap on pin_3L_bush)
+  it('seats beams flush on pins (0mm offset, 8mm Z gap) and omits pin_a on bush head', () => {
+    expect(PARTS_CATALOG.pin_3L_bush.connectors.some((c) => c.id === 'pin_a')).toBe(false);
+    expect(PARTS_CATALOG.pin_3L_bush.connectors.map((c) => c.id)).toEqual([
+      'pin_mid',
+      'pin_b',
+    ]);
+
+    const store = useCadStore.getState();
+    store.addRootPart('beam_5L', DBG, [0, 0, 0]);
+    const baseId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(baseId, 'hole_2', 'pin_2L', BLK, { myConnectorId: 'pin_a' });
+    const pinId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(pinId, 'pin_b', 'beam_3L', RED);
+    const topId = useCadStore.getState().selectedInstanceId!;
+
+    const st = useCadStore.getState();
+    expect(st.parts[topId].parentConnection?.slideOffset).toBe(0);
+    const zBase = st.computedAssembly.solvedScene[baseId].worldTransform.position[2];
+    const zTop = st.computedAssembly.solvedScene[topId].worldTransform.position[2];
+    expect(Math.abs(zTop - zBase)).toBeCloseTo(STUD_PITCH, 5);
+    expect(
+      detectInterferences(st.parts, st.computedAssembly.solvedScene, PARTS_CATALOG),
+    ).toHaveLength(0);
+  });
+
+  // 5. Proximity Auto-Join Between Pin and Beam Hole via Group Drag & Kinematic Drag
+  it('auto-joins pin and beam hole cleanly when dragged close via group drag or kinematic drag', () => {
+    // 5a. Group drag bringing beam-mounted pin close to grounded beam hole
+    const store = useCadStore.getState();
+    store.setAutoPinJoinEnabled(true);
+    store.addRootPart('beam_5L', DBG, [0, 0, 0]);
+    const groundedId = useCadStore.getState().selectedInstanceId!;
+
+    store.addRootPart('beam_5L', RED, [24, 32, 8]);
+    const freeBeamId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(freeBeamId, 'hole_2', 'pin_2L', BLK, {
+      myConnectorId: 'pin_b',
+    });
+    const freePinId = useCadStore.getState().selectedInstanceId!;
+    // Pin's pin_a sits at (24, 32, 0). Grounded hole_2 sits at (0, 0, 0).
+
+    expect(useCadStore.getState().startGroupDrag(freeBeamId)).toBe(true);
+    // Drag group within 3mm of grounded.hole_2 -> magnetic snap & pin auto-join!
+    useCadStore.getState().updateGroupDrag([-22, -30, 0]);
+    expect(useCadStore.getState().groupDrag?.snapTarget).not.toBeNull();
+    useCadStore.getState().endGroupDrag();
+
+    const afterGroupSnap = useCadStore.getState();
+    expect(afterGroupSnap.parts[freePinId].parentConnection).not.toBeNull();
+    const pGround = afterGroupSnap.computedAssembly.solvedScene[groundedId].worldTransform.position;
+    const pFree = afterGroupSnap.computedAssembly.solvedScene[freeBeamId].worldTransform.position;
+    expect(Math.hypot(pFree[0] - pGround[0], pFree[1] - pGround[1])).toBeLessThan(1e-3);
+    expect(Math.abs(pFree[2] - pGround[2])).toBeCloseTo(STUD_PITCH, 4);
+    expect(
+      detectInterferences(
+        afterGroupSnap.parts,
+        afterGroupSnap.computedAssembly.solvedScene,
+        PARTS_CATALOG,
+      ),
+    ).toHaveLength(0);
+
+    // 5b. Kinematic drag swinging a movable arm's hole onto an exposed pin triggers auto-join
+    store.clearScene();
+    store.setAutoPinJoinEnabled(true);
+    store.addRootPart('beam_7L', DBG, [0, 0, 0]);
+    const baseId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(baseId, 'hole_0', 'pin_2L', BLK, { myConnectorId: 'pin_a' });
+    const pivotPin = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(pivotPin, 'pin_b', 'beam_5L', RED, {
+      myConnectorId: 'hole_0',
+      jointType: 'revolute',
+      angleOffset: Math.PI / 4, // tilted up at 45 deg
+    });
+    const armId = useCadStore.getState().selectedInstanceId!;
+    // Target pin at hole_4 (32mm away from hole_0 along +X), flush with arm Z=+8
+    store.attachPartToConnector(baseId, 'hole_4', 'pin_2L', BLK, { myConnectorId: 'pin_a' });
+    const targetPinId = useCadStore.getState().selectedInstanceId!;
+
+    const targetPos =
+      useCadStore.getState().computedAssembly.solvedScene[targetPinId].connectors.pin_b
+        .worldPosition;
+    useCadStore.getState().startKinematicDrag(armId, [16, 0, 0], [targetPos[0], targetPos[1], targetPos[2]]);
+    useCadStore.getState().updateKinematicDragTarget([targetPos[0], targetPos[1], targetPos[2]]);
+    useCadStore.getState().computeAssemblyNow();
+    useCadStore.getState().endKinematicDrag();
+
+    const afterKin = useCadStore.getState();
+    const hasJoinedConstraint =
+      afterKin.parts[armId].secondaryConstraints.length > 0 ||
+      afterKin.parts[targetPinId].secondaryConstraints.length > 0;
+    expect(hasJoinedConstraint).toBe(true);
+  });
+});

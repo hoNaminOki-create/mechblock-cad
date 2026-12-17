@@ -97,7 +97,10 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
     lengthStuds: 2,
     catalogNumber: 210,
     subcategory: SUB_GEAR,
-    connectors: [axleHole('center', '中心アクスル穴', [0, 0, 0])],
+    connectors: [
+      axleHole('center', '中心アクスル穴', [0, 0, 0]),
+      gearTeethConn(1, 4.5, 'ウォーム歯 (2L)'),
+    ],
     geometrySpec: { kind: 'worm_gear', lengthStuds: 2 },
   },
   {
@@ -107,7 +110,10 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
     lengthStuds: 1,
     catalogNumber: 211,
     subcategory: SUB_GEAR,
-    connectors: [axleHole('center', '中心アクスル穴', [0, 0, 0])],
+    connectors: [
+      axleHole('center', '中心アクスル穴', [0, 0, 0]),
+      gearTeethConn(1, 4.5, 'ウォーム歯 (1L)'),
+    ],
     geometrySpec: { kind: 'worm_gear', lengthStuds: 1 },
   },
   {

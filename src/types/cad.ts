@@ -306,6 +306,7 @@ export type MultiJointResult =
   | {
       ok: true;
       moves: MultiJointMove[];
+      rerootAtId?: string;
       constraintOwnerId: string;
       constraint: SecondaryConstraint;
       residualErrorMm: number;

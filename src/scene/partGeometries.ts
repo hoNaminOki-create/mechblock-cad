@@ -584,18 +584,33 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
   }
 
   if (kind === 'pin_half') {
+    const variant = def.geometrySpec?.variant;
     const shaftR = Math.max(1.2, 2.34 - insetMm);
-    const pts = [
-      new THREE.Vector2(0, -6.0 + insetMm),
-      new THREE.Vector2(shaftR - 0.3, -6.0 + insetMm),
-      new THREE.Vector2(shaftR, -5.2),
-      new THREE.Vector2(shaftR, -0.6),
-      new THREE.Vector2(3.0 - insetMm, -0.6),
-      new THREE.Vector2(3.0 - insetMm, 0.6),
-      new THREE.Vector2(2.4 - insetMm, 0.6),
-      new THREE.Vector2(2.4 - insetMm, 3.6 - insetMm),
-      new THREE.Vector2(0, 3.6 - insetMm),
-    ];
+    const isExtendedPin = variant === 'three_quarter' || variant === 'pin_1_5L';
+    const pts = isExtendedPin
+      ? [
+          new THREE.Vector2(0, -8.0 + insetMm),
+          new THREE.Vector2(shaftR - 0.3, -8.0 + insetMm),
+          new THREE.Vector2(shaftR, -7.2),
+          new THREE.Vector2(shaftR, -0.5),
+          new THREE.Vector2(3.0 - insetMm, -0.5),
+          new THREE.Vector2(3.0 - insetMm, 0.5),
+          new THREE.Vector2(shaftR, 0.5),
+          new THREE.Vector2(shaftR, 3.3),
+          new THREE.Vector2(shaftR - 0.3, 4.0 - insetMm),
+          new THREE.Vector2(0, 4.0 - insetMm),
+        ]
+      : [
+          new THREE.Vector2(0, -4.0 + insetMm),
+          new THREE.Vector2(shaftR - 0.3, -4.0 + insetMm),
+          new THREE.Vector2(shaftR, -3.2),
+          new THREE.Vector2(shaftR, -0.5),
+          new THREE.Vector2(3.0 - insetMm, -0.5),
+          new THREE.Vector2(3.0 - insetMm, 0.5),
+          new THREE.Vector2(Math.max(1.5, 2.4 - insetMm), 0.5),
+          new THREE.Vector2(Math.max(1.5, 2.4 - insetMm), Math.max(1.2, 2.6 - insetMm)),
+          new THREE.Vector2(0, Math.max(1.2, 2.6 - insetMm)),
+        ];
     const g = new THREE.LatheGeometry(pts, insetMm > 0 ? 12 : 24);
     g.rotateX(Math.PI / 2);
     g.computeVertexNormals();

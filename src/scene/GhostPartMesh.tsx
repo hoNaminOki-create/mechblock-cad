@@ -5,12 +5,17 @@ import { PARTS_CATALOG, STUD_PITCH } from '../catalog/partsCatalog';
 import { computeConnectorSnapDelta } from '../engine/groupTransform';
 import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
 import {
+  computeFlushPinSlideOffset,
   findCollisionFreeConnectorOffset,
   findCollisionFreeRootPosition,
 } from '../solver/interferenceSolver';
-import { areConnectorsCompatible } from '../solver/mateSolver';
+import {
+  areConnectorsCompatible,
+  areJointConnectorsCompatible,
+} from '../solver/mateSolver';
 import { solveSceneGraph } from '../solver/sceneGraph';
 import {
+  collectOccupiedConnectorKeys,
   getMovingGroupIdsForMoveTool,
   pickCompatibleConnector,
   useCadStore,
@@ -155,6 +160,23 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
     return filtered;
   }, [parts, excludedIds]);
 
+  const occupiedKeys = useMemo(
+    () => collectOccupiedConnectorKeys(parts, excludedIds),
+    [parts, excludedIds],
+  );
+
+  const movingSelfOccupied = useMemo(() => {
+    const set = new Set<string>();
+    if (!movingInstanceId) return set;
+    const prefix = `${movingInstanceId}::`;
+    for (const k of occupiedKeys) {
+      if (k.startsWith(prefix)) {
+        set.add(k.slice(prefix.length));
+      }
+    }
+    return set;
+  }, [movingInstanceId, occupiedKeys]);
+
   // Reset per-snap caches when scene or placement params change
   useEffect(() => {
     connOffsetCacheRef.current = null;
@@ -211,12 +233,17 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
     for (const part of Object.values(nonExcludedParts)) {
       const solved = solvedScene[part.instanceId];
       if (!solved) continue;
+      const parentDef = PARTS_CATALOG[part.partTypeId];
 
       for (const conn of Object.values(solved.connectors)) {
+        if (conn.type === 'GEAR') continue;
+        if (occupiedKeys.has(`${part.instanceId}::${conn.id}`)) continue;
+
         const compatible = pickCompatibleConnector(
           ghostDef.connectors,
           conn.type,
           placeConnectorIndex,
+          movingInstanceId ? movingSelfOccupied : undefined,
         );
         if (!compatible) continue;
 
@@ -228,12 +255,26 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         const score = perpDist * 10 + camDist * 0.02;
         if (score < bestDistScore) {
           bestDistScore = score;
+          const isPinMate =
+            (conn.type === 'PIN' && compatible.type === 'PIN_HOLE') ||
+            (conn.type === 'PIN_HOLE' && compatible.type === 'PIN');
+          const pinIsParent = conn.type === 'PIN';
+          const parentConnDef = parentDef?.connectors.find((c) => c.id === conn.id);
           const baseSlide =
             !movingInstanceId &&
             conn.type === 'PIN_HOLE' &&
             compatible.type === 'PIN_HOLE'
               ? STUD_PITCH
-              : 0;
+              : isPinMate && parentDef && parentConnDef
+                ? (() => {
+                    const flush = computeFlushPinSlideOffset(
+                      pinIsParent ? parentConnDef : compatible,
+                      pinIsParent ? ghostDef : parentDef,
+                      pinIsParent,
+                    );
+                    return pinIsParent || !placeFlipped ? flush : -flush;
+                  })()
+                : 0;
           bestConnector = {
             parentInstanceId: part.instanceId,
             parentConnectorId: conn.id,
@@ -246,11 +287,85 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
       }
     }
 
+    // Proximity magnetic snap for fastener <-> hole when hovering near workplane
+    if (!bestConnector && ray.intersectPlane(WORKPLANE, tmpHit)) {
+      const gx = Math.round(tmpHit.x / 4) * 4;
+      const gy = Math.round(tmpHit.y / 4) * 4;
+      const gz = placeSlideOffset;
+      const qz = Math.sin(placeAngleOffset / 2);
+      const qw = Math.cos(placeAngleOffset / 2);
+      const freePartMat = new THREE.Matrix4().compose(
+        new THREE.Vector3(gx, gy, gz),
+        new THREE.Quaternion(0, 0, qz, qw).normalize(),
+        new THREE.Vector3(1, 1, 1),
+      );
+
+      let bestProxDist = 8.0;
+      for (const myConn of ghostDef.connectors) {
+        if (movingInstanceId && movingSelfOccupied.has(myConn.id)) continue;
+        if (
+          myConn.type !== 'PIN' &&
+          myConn.type !== 'PIN_HOLE' &&
+          myConn.type !== 'AXLE' &&
+          myConn.type !== 'AXLE_HOLE'
+        ) {
+          continue;
+        }
+        const myWorldMat = new THREE.Matrix4().multiplyMatrices(
+          freePartMat,
+          buildJointOriginMatrix(myConn),
+        );
+        tmpVec.setFromMatrixPosition(myWorldMat);
+
+        for (const part of Object.values(nonExcludedParts)) {
+          const solved = solvedScene[part.instanceId];
+          const pDef = PARTS_CATALOG[part.partTypeId];
+          if (!solved || !pDef) continue;
+
+          for (const conn of Object.values(solved.connectors)) {
+            if (occupiedKeys.has(`${part.instanceId}::${conn.id}`)) continue;
+            if (!areJointConnectorsCompatible(conn.type, myConn.type)) continue;
+
+            const d = tmpVec.distanceTo(
+              tmpPos.set(conn.worldPosition[0], conn.worldPosition[1], conn.worldPosition[2]),
+            );
+            if (d < bestProxDist) {
+              bestProxDist = d;
+              const isPinMate =
+                (conn.type === 'PIN' && myConn.type === 'PIN_HOLE') ||
+                (conn.type === 'PIN_HOLE' && myConn.type === 'PIN');
+              const pinIsParent = conn.type === 'PIN';
+              const parentConnDef = pDef.connectors.find((c) => c.id === conn.id);
+              const baseSlide =
+                isPinMate && parentConnDef
+                  ? (() => {
+                      const flush = computeFlushPinSlideOffset(
+                        pinIsParent ? parentConnDef : myConn,
+                        pinIsParent ? ghostDef : pDef,
+                        pinIsParent,
+                      );
+                      return pinIsParent || !placeFlipped ? flush : -flush;
+                    })()
+                  : 0;
+              bestConnector = {
+                parentInstanceId: part.instanceId,
+                parentConnectorId: conn.id,
+                parentConnPos: conn.worldPosition,
+                parentConnAxis: conn.worldAxis,
+                myConnectorId: myConn.id,
+                baseSlide,
+              };
+            }
+          }
+        }
+      }
+    }
+
     if (bestConnector) {
       const parentPart = nonExcludedParts[bestConnector.parentInstanceId];
       if (parentPart) {
         const desiredSlide = bestConnector.baseSlide + placeSlideOffset;
-        const cacheKey = `${bestConnector.parentInstanceId}_${bestConnector.parentConnectorId}_${bestConnector.myConnectorId}_${placeAngleOffset.toFixed(4)}_${desiredSlide.toFixed(2)}_${placeFlipped}_${interferenceEnabled}`;
+        const cacheKey = `${bestConnector.parentInstanceId}_${bestConnector.parentConnectorId}_${bestConnector.myConnectorId}_${placeAngleOffset.toFixed(4)}_${desiredSlide.toFixed(2)}_${placeFlipped}_${interferenceEnabled}_${movingInstanceId ?? 'new'}`;
 
         let resolved = connOffsetCacheRef.current?.key === cacheKey
           ? connOffsetCacheRef.current.result
@@ -269,6 +384,14 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
                 placeAngleOffset,
                 desiredSlide,
                 placeFlipped,
+                movingInstanceId && excludedIds.size > 1
+                  ? {
+                      movingInstanceId,
+                      movingGroupIds: excludedIds,
+                      fullParts: parts,
+                      baseSolvedScene: solvedScene,
+                    }
+                  : undefined,
               )
             : { slideOffset: desiredSlide, flipped: placeFlipped, hasCollision: false };
           connOffsetCacheRef.current = { key: cacheKey, result: resolved };
@@ -467,7 +590,11 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             target.parentInstanceId,
             target.parentConnectorId,
             target.myConnectorId,
-            { slideOffset: target.slideOffset, flipped: target.flipped },
+            {
+              slideOffset: target.slideOffset,
+              flipped: target.flipped,
+              rejectOnCollision: true,
+            },
           );
         } else {
           store.commitMoveToRootPosition(target.worldPos);
@@ -483,6 +610,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
               myConnectorId: target.myConnectorId,
               slideOffset: target.slideOffset,
               flipped: target.flipped,
+              rejectOnCollision: true,
             },
           );
         } else {

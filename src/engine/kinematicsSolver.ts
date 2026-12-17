@@ -24,7 +24,7 @@ const EPS = 1e-6;
 const AXIS_PARALLEL_DOT = 0.985;
 const GEAR_AXIS_PARALLEL_DOT = 0.995;
 const GEAR_AXIAL_TOLERANCE_MM = 5.0;
-const GEAR_RADIAL_TOLERANCE_MM = 0.65;
+const GEAR_RADIAL_TOLERANCE_MM = 0.75;
 
 const _vX = new THREE.Vector3();
 const _vY = new THREE.Vector3();
@@ -1256,10 +1256,439 @@ function computePureConstraintErrors(
 
 interface GearNode {
   instanceId: string;
+  partTypeId: string;
   teeth: number;
   pitchRadius: number;
+  isBevelLike: boolean;
+  isWorm: boolean;
+  lengthStuds: number;
   position: THREE.Vector3;
   axis: THREE.Vector3;
+  worldMatrix: THREE.Matrix4;
+}
+
+function isBevelLikeGearDef(def: PartDefinition): boolean {
+  const kind = def.geometrySpec?.kind;
+  const variant = def.geometrySpec?.variant;
+  return (
+    kind === 'knob_wheel' ||
+    (kind === 'bevel_gear' &&
+      (variant === 'bevel' || variant === 'double_bevel' || variant === 'crown'))
+  );
+}
+
+function collectGearNodes(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  solvedScene: SolvedScene,
+): GearNode[] {
+  const gearNodes: GearNode[] = [];
+  for (const part of Object.values(parts)) {
+    const def = catalog[part.partTypeId];
+    const solvedPart = solvedScene[part.instanceId];
+    if (!def || !solvedPart) continue;
+    const isBevelLike = isBevelLikeGearDef(def);
+    const isWorm = def.geometrySpec?.kind === 'worm_gear';
+    for (const connDef of def.connectors) {
+      if (connDef.type === 'GEAR' && connDef.gearParams) {
+        const sc = solvedPart.connectors[connDef.id];
+        if (!sc) continue;
+        gearNodes.push({
+          instanceId: part.instanceId,
+          partTypeId: part.partTypeId,
+          teeth: connDef.gearParams.teeth,
+          pitchRadius: connDef.gearParams.pitchRadius,
+          isBevelLike,
+          isWorm,
+          lengthStuds: def.lengthStuds,
+          position: new THREE.Vector3(...sc.worldPosition),
+          axis: new THREE.Vector3(...sc.worldAxis).normalize(),
+          worldMatrix: sc.worldMatrix.clone(),
+        });
+      }
+    }
+  }
+  return gearNodes;
+}
+
+interface GearMeshRelation {
+  kind: 'parallel' | 'bevel90' | 'worm';
+  ratio: number;
+}
+
+function computeAxisIntersection(
+  posA: THREE.Vector3,
+  axA: THREE.Vector3,
+  posB: THREE.Vector3,
+  axB: THREE.Vector3,
+): { intersection: THREE.Vector3; closestA: THREE.Vector3; closestB: THREE.Vector3; axisDist: number } | null {
+  const dot = axA.dot(axB);
+  const cross = new THREE.Vector3().crossVectors(axA, axB);
+  const crossLen = cross.length();
+  if (crossLen < 1e-4) return null;
+  const diff = posB.clone().sub(posA);
+  const axisDist = Math.abs(diff.dot(cross)) / crossLen;
+  const denom = 1 - dot * dot;
+  if (denom < 1e-4) return null;
+  const dDotA = diff.dot(axA);
+  const dDotB = diff.dot(axB);
+  const s = (dDotA - dot * dDotB) / denom;
+  const t = (dot * dDotA - dDotB) / denom;
+  const cA = posA.clone().addScaledVector(axA, s);
+  const cB = posB.clone().addScaledVector(axB, t);
+  return {
+    intersection: cA.clone().add(cB).multiplyScalar(0.5),
+    closestA: cA,
+    closestB: cB,
+    axisDist,
+  };
+}
+
+function findMeshingGearRelation(
+  cur: GearNode,
+  neighbor: GearNode,
+): GearMeshRelation | null {
+  const axisDot = cur.axis.dot(neighbor.axis);
+
+  // 1. Parallel coplanar spur / double-bevel gears
+  if (Math.abs(axisDot) >= GEAR_AXIS_PARALLEL_DOT) {
+    if (cur.isWorm || neighbor.isWorm) return null;
+    const diff = neighbor.position.clone().sub(cur.position);
+    const axialOffset = Math.abs(diff.dot(cur.axis));
+    if (axialOffset > GEAR_AXIAL_TOLERANCE_MM) return null;
+    const perp = diff.addScaledVector(cur.axis, -diff.dot(cur.axis));
+    const centerDist = perp.length();
+    const expectedDist = cur.pitchRadius + neighbor.pitchRadius;
+    if (Math.abs(centerDist - expectedDist) > GEAR_RADIAL_TOLERANCE_MM) return null;
+    const axisSign = axisDot >= 0 ? 1 : -1;
+    return {
+      kind: 'parallel',
+      ratio: -(cur.teeth / neighbor.teeth) * axisSign,
+    };
+  }
+
+  // 2. 90-degree orthogonal bevel / double-bevel / crown / knob-wheel or worm -> spur
+  if (Math.abs(axisDot) <= 0.08) {
+    const res = computeAxisIntersection(
+      cur.position,
+      cur.axis,
+      neighbor.position,
+      neighbor.axis,
+    );
+    if (!res) return null;
+    const { intersection, closestA, closestB, axisDist } = res;
+
+    if (cur.isBevelLike && neighbor.isBevelLike) {
+      if (axisDist > 1.5) return null;
+      const distCur = cur.position.distanceTo(intersection);
+      const distNei = neighbor.position.distanceTo(intersection);
+      if (
+        Math.abs(distCur - neighbor.pitchRadius) > 2.2 ||
+        Math.abs(distNei - cur.pitchRadius) > 2.2
+      ) {
+        return null;
+      }
+      const rVecCur = neighbor.position.clone().sub(intersection);
+      const rVecNei = cur.position.clone().sub(intersection);
+      const tCur = new THREE.Vector3().crossVectors(cur.axis, rVecCur);
+      const tNei = new THREE.Vector3().crossVectors(neighbor.axis, rVecNei);
+      if (tCur.lengthSq() < 1e-6 || tNei.lengthSq() < 1e-6) return null;
+      const sign = tCur.dot(tNei) >= 0 ? 1 : -1;
+      return {
+        kind: 'bevel90',
+        ratio: sign * (cur.teeth / neighbor.teeth),
+      };
+    }
+
+    // Non-backdrivable worm gear driving a spur gear (axes are perpendicular skew lines spaced by r_worm + r_spur)
+    if (cur.isWorm && !neighbor.isWorm) {
+      const axialOnSpur = Math.abs(closestB.clone().sub(neighbor.position).dot(neighbor.axis));
+      const axialOnWorm = Math.abs(closestA.clone().sub(cur.position).dot(cur.axis));
+      const wormHalfLen = (cur.lengthStuds * 8.0) / 2 + 1.5;
+      if (axialOnSpur > 5.0 || axialOnWorm > wormHalfLen) return null;
+      const expectedDist = cur.pitchRadius + neighbor.pitchRadius;
+      if (Math.abs(axisDist - expectedDist) > 1.5) return null;
+
+      const tSpur = new THREE.Vector3().crossVectors(
+        neighbor.axis,
+        closestA.clone().sub(closestB),
+      );
+      if (tSpur.lengthSq() < 1e-6) return null;
+      const sign = tSpur.dot(cur.axis) >= 0 ? 1 : -1;
+      return {
+        kind: 'worm',
+        ratio: sign * (1 / neighbor.teeth),
+      };
+    }
+  }
+
+  return null;
+}
+
+function propagateGearTrainDeltas(
+  workingParts: Record<string, PlacedPart>,
+  baseAngles: Record<string, number>,
+  catalog: Record<string, PartDefinition>,
+  baseSolved: SolvedScene,
+  drivenDeltas: Record<string, number>,
+  rotatedTargets: Set<string>,
+  lockedInstanceIds?: Set<string>,
+): boolean {
+  const gearNodes = collectGearNodes(workingParts, catalog, baseSolved);
+  if (gearNodes.length < 2) return false;
+
+  let propagatedAny = false;
+  const gearDeltas: Record<string, number> = {};
+  const queue: GearNode[] = [];
+
+  for (const node of gearNodes) {
+    const eff = getEffectiveGearDelta(
+      node.instanceId,
+      workingParts,
+      drivenDeltas,
+      baseSolved,
+      node.axis,
+    );
+    if (Math.abs(eff) > 1e-9) {
+      gearDeltas[node.instanceId] = eff;
+      queue.push(node);
+    }
+  }
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const curDelta = gearDeltas[cur.instanceId];
+
+    for (const neighbor of gearNodes) {
+      if (neighbor.instanceId === cur.instanceId) continue;
+      if (gearDeltas[neighbor.instanceId] !== undefined) continue;
+
+      const rel = findMeshingGearRelation(cur, neighbor);
+      if (!rel) continue;
+
+      const neighborDelta = curDelta * rel.ratio;
+      gearDeltas[neighbor.instanceId] = neighborDelta;
+
+      const target = findCoaxialRotatableAncestor(
+        neighbor.instanceId,
+        neighbor.position,
+        neighbor.axis,
+        workingParts,
+        catalog,
+        baseSolved,
+      );
+      if (
+        target &&
+        !rotatedTargets.has(target.instanceId) &&
+        workingParts[target.instanceId]?.parentConnection
+      ) {
+        rotatedTargets.add(target.instanceId);
+        const appliedDelta = neighborDelta * target.axisSign;
+        const origBaseAngle =
+          baseAngles[target.instanceId] ??
+          workingParts[target.instanceId].parentConnection!.angleOffset;
+        workingParts[target.instanceId].parentConnection!.angleOffset = normalizeAngle(
+          origBaseAngle + appliedDelta,
+        );
+        drivenDeltas[target.instanceId] =
+          (drivenDeltas[target.instanceId] ?? 0) + appliedDelta;
+        propagatedAny = true;
+        if (lockedInstanceIds) {
+          lockPartAndAncestors(target.instanceId, workingParts, lockedInstanceIds);
+          lockPartAndAncestors(neighbor.instanceId, workingParts, lockedInstanceIds);
+        }
+
+        // Propagate to other gears sharing the newly rotated axle (compound gear train)
+        for (const coGear of gearNodes) {
+          if (gearDeltas[coGear.instanceId] !== undefined) continue;
+          const coEff = getEffectiveGearDelta(
+            coGear.instanceId,
+            workingParts,
+            drivenDeltas,
+            baseSolved,
+            coGear.axis,
+          );
+          if (Math.abs(coEff) > 1e-9) {
+            gearDeltas[coGear.instanceId] = coEff;
+            queue.push(coGear);
+          }
+        }
+      }
+      queue.push(neighbor);
+    }
+  }
+
+  return propagatedAny;
+}
+
+/**
+ * Propagates a manual rotation delta applied to `changedInstanceId` (e.g., via Inspector slider)
+ * to all meshing gears along connected parallel / bevel / worm gear trains.
+ */
+export function propagateManualGearDelta(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  changedInstanceId: string,
+  deltaAngleRad: number,
+): Record<string, PlacedPart> {
+  if (Math.abs(deltaAngleRad) <= 1e-7) return parts;
+  const baseSolved = evaluateForwardKinematics(parts, catalog).solvedScene;
+  const nextParts: Record<string, PlacedPart> = {};
+  const baseAngles: Record<string, number> = {};
+  for (const [id, p] of Object.entries(parts)) {
+    nextParts[id] = {
+      ...p,
+      parentConnection: p.parentConnection ? { ...p.parentConnection } : null,
+      rootTransform: p.rootTransform
+        ? {
+            position: [...p.rootTransform.position],
+            quaternion: [...p.rootTransform.quaternion],
+          }
+        : undefined,
+    };
+    if (p.parentConnection) {
+      baseAngles[id] = p.parentConnection.angleOffset;
+    }
+  }
+
+  const drivenDeltas: Record<string, number> = { [changedInstanceId]: deltaAngleRad };
+  const rotatedTargets = new Set<string>([changedInstanceId]);
+  const changed = propagateGearTrainDeltas(
+    nextParts,
+    baseAngles,
+    catalog,
+    baseSolved,
+    drivenDeltas,
+    rotatedTargets,
+  );
+  return changed ? nextParts : parts;
+}
+
+/**
+ * Automatically adjusts gear tooth phase (`angleOffset` on coaxial rotatable joint) for newly placed
+ * or moved gears so meshing parallel gear teeth sit cleanly inside opposite valleys (tooth-to-valley).
+ */
+export function alignMeshingGearPhases(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  targetInstanceIds: string[],
+): Record<string, PlacedPart> {
+  if (targetInstanceIds.length === 0) return parts;
+
+  const workingParts: Record<string, PlacedPart> = {};
+  for (const [id, p] of Object.entries(parts)) {
+    workingParts[id] = {
+      ...p,
+      parentConnection: p.parentConnection ? { ...p.parentConnection } : null,
+      rootTransform: p.rootTransform
+        ? {
+            position: [...p.rootTransform.position],
+            quaternion: [...p.rootTransform.quaternion],
+          }
+        : undefined,
+    };
+  }
+
+  const targetSet = new Set(targetInstanceIds);
+  let baseSolved = evaluateForwardKinematics(workingParts, catalog).solvedScene;
+  let gearNodes = collectGearNodes(workingParts, catalog, baseSolved);
+  if (gearNodes.length < 2) return parts;
+
+  const targetGearIds = new Set<string>();
+  for (const g of gearNodes) {
+    if (targetSet.has(g.instanceId)) {
+      targetGearIds.add(g.instanceId);
+      continue;
+    }
+    const rot = findCoaxialRotatableAncestor(
+      g.instanceId,
+      g.position,
+      g.axis,
+      workingParts,
+      catalog,
+      baseSolved,
+    );
+    if (rot && targetSet.has(rot.instanceId)) {
+      targetGearIds.add(g.instanceId);
+    }
+  }
+  if (targetGearIds.size === 0) return parts;
+
+  const fixedGearIds = new Set<string>();
+  for (const g of gearNodes) {
+    if (!targetGearIds.has(g.instanceId)) {
+      fixedGearIds.add(g.instanceId);
+    }
+  }
+  if (fixedGearIds.size === 0) return parts;
+
+  const alignedTargets = new Set<string>();
+  let anyUpdated = false;
+  let progressed = true;
+
+  while (progressed) {
+    progressed = false;
+    for (const tId of targetGearIds) {
+      if (alignedTargets.has(tId)) continue;
+      const gTarget = gearNodes.find((g) => g.instanceId === tId);
+      if (!gTarget) continue;
+
+      let refNode: GearNode | null = null;
+      for (const fId of fixedGearIds) {
+        const gRef = gearNodes.find((g) => g.instanceId === fId);
+        if (!gRef) continue;
+        const rel = findMeshingGearRelation(gRef, gTarget);
+        if (rel && rel.kind === 'parallel') {
+          refNode = gRef;
+          break;
+        }
+      }
+      if (!refNode) continue;
+
+      alignedTargets.add(tId);
+      fixedGearIds.add(tId);
+      progressed = true;
+
+      const u = gTarget.position.clone().sub(refNode.position);
+      u.addScaledVector(refNode.axis, -u.dot(refNode.axis));
+      if (u.lengthSq() < 1e-6) continue;
+      u.normalize();
+
+      const eA = refNode.worldMatrix.elements;
+      const xA = new THREE.Vector3(eA[0], eA[1], eA[2]).normalize();
+      const yA = new THREE.Vector3(eA[4], eA[5], eA[6]).normalize();
+      const eB = gTarget.worldMatrix.elements;
+      const xB = new THREE.Vector3(eB[0], eB[1], eB[2]).normalize();
+      const yB = new THREE.Vector3(eB[4], eB[5], eB[6]).normalize();
+
+      const thetaA = Math.atan2(u.dot(yA), u.dot(xA));
+      const negU = u.clone().negate();
+      const thetaB = Math.atan2(negU.dot(yB), negU.dot(xB));
+      const s = refNode.axis.dot(gTarget.axis) >= 0 ? 1 : -1;
+      const err = normalizeAngle(refNode.teeth * thetaA + s * gTarget.teeth * thetaB - Math.PI);
+
+      if (Math.abs(err) > 1e-4) {
+        const deltaGear = (s * err) / gTarget.teeth;
+        const rot = findCoaxialRotatableAncestor(
+          gTarget.instanceId,
+          gTarget.position,
+          gTarget.axis,
+          workingParts,
+          catalog,
+          baseSolved,
+        );
+        if (rot && workingParts[rot.instanceId]?.parentConnection) {
+          const pc = workingParts[rot.instanceId].parentConnection!;
+          pc.angleOffset = normalizeAngle(pc.angleOffset + deltaGear * rot.axisSign);
+          anyUpdated = true;
+          baseSolved = evaluateForwardKinematics(workingParts, catalog).solvedScene;
+          gearNodes = collectGearNodes(workingParts, catalog, baseSolved);
+        }
+      }
+    }
+  }
+
+  return anyUpdated ? workingParts : parts;
 }
 
 function findCoaxialRotatableAncestor(
@@ -1499,115 +1928,19 @@ export function computeAssembly(
     }
 
     const { solvedScene: baseSolved } = evaluateForwardKinematics(workingParts, catalog);
-    const gearNodes: GearNode[] = [];
-    for (const part of Object.values(workingParts)) {
-      const def = catalog[part.partTypeId];
-      const solvedPart = baseSolved[part.instanceId];
-      if (!def || !solvedPart) continue;
-      for (const connDef of def.connectors) {
-        if (connDef.type === 'GEAR' && connDef.gearParams) {
-          const sc = solvedPart.connectors[connDef.id];
-          if (!sc) continue;
-          gearNodes.push({
-            instanceId: part.instanceId,
-            teeth: connDef.gearParams.teeth,
-            pitchRadius: connDef.gearParams.pitchRadius,
-            position: new THREE.Vector3(...sc.worldPosition),
-            axis: new THREE.Vector3(...sc.worldAxis).normalize(),
-          });
-        }
-      }
+    const baseAngles: Record<string, number> = {};
+    for (const [id, p] of Object.entries(parts)) {
+      if (p.parentConnection) baseAngles[id] = p.parentConnection.angleOffset;
     }
-
-    if (gearNodes.length > 1) {
-      const gearDeltas: Record<string, number> = {};
-      const queue: GearNode[] = [];
-
-      for (const node of gearNodes) {
-        const eff = getEffectiveGearDelta(
-          node.instanceId,
-          workingParts,
-          drivenDeltas,
-          baseSolved,
-          node.axis,
-        );
-        if (Math.abs(eff) > 1e-9) {
-          gearDeltas[node.instanceId] = eff;
-          queue.push(node);
-        }
-      }
-
-      while (queue.length > 0) {
-        const cur = queue.shift()!;
-        const curDelta = gearDeltas[cur.instanceId];
-
-        for (const neighbor of gearNodes) {
-          if (neighbor.instanceId === cur.instanceId) continue;
-          if (gearDeltas[neighbor.instanceId] !== undefined) continue;
-
-          const axisDot = cur.axis.dot(neighbor.axis);
-          if (Math.abs(axisDot) < GEAR_AXIS_PARALLEL_DOT) continue;
-
-          const diff = neighbor.position.clone().sub(cur.position);
-          const axialOffset = Math.abs(diff.dot(cur.axis));
-          if (axialOffset > GEAR_AXIAL_TOLERANCE_MM) continue;
-
-          const perp = diff.addScaledVector(cur.axis, -diff.dot(cur.axis));
-          const centerDist = perp.length();
-          const expectedDist = cur.pitchRadius + neighbor.pitchRadius;
-          if (Math.abs(centerDist - expectedDist) > GEAR_RADIAL_TOLERANCE_MM) continue;
-
-          const ratio = cur.teeth / neighbor.teeth;
-          const axisSign = axisDot >= 0 ? 1 : -1;
-          const neighborDelta = -curDelta * ratio * axisSign;
-          gearDeltas[neighbor.instanceId] = neighborDelta;
-
-          const target = findCoaxialRotatableAncestor(
-            neighbor.instanceId,
-            neighbor.position,
-            neighbor.axis,
-            workingParts,
-            catalog,
-            baseSolved,
-          );
-          if (
-            target &&
-            !rotatedTargets.has(target.instanceId) &&
-            workingParts[target.instanceId]?.parentConnection
-          ) {
-            rotatedTargets.add(target.instanceId);
-            const appliedDelta = neighborDelta * target.axisSign;
-            const origBaseAngle =
-              parts[target.instanceId]?.parentConnection?.angleOffset ??
-              workingParts[target.instanceId].parentConnection!.angleOffset;
-            workingParts[target.instanceId].parentConnection!.angleOffset = normalizeAngle(
-              origBaseAngle + appliedDelta,
-            );
-            drivenDeltas[target.instanceId] =
-              (drivenDeltas[target.instanceId] ?? 0) + appliedDelta;
-            lockPartAndAncestors(target.instanceId, workingParts, lockedInstanceIds);
-            lockPartAndAncestors(neighbor.instanceId, workingParts, lockedInstanceIds);
-
-            // Propagate to other gears sharing the newly rotated axle (compound gear train)
-            for (const coGear of gearNodes) {
-              if (gearDeltas[coGear.instanceId] !== undefined) continue;
-              const coEff = getEffectiveGearDelta(
-                coGear.instanceId,
-                workingParts,
-                drivenDeltas,
-                baseSolved,
-                coGear.axis,
-              );
-              if (Math.abs(coEff) > 1e-9) {
-                gearDeltas[coGear.instanceId] = coEff;
-                queue.push(coGear);
-              }
-            }
-          }
-          queue.push(neighbor);
-        }
-      }
-    }
+    propagateGearTrainDeltas(
+      workingParts,
+      baseAngles,
+      catalog,
+      baseSolved,
+      drivenDeltas,
+      rotatedTargets,
+      lockedInstanceIds,
+    );
   }
 
   const hasClosedLoops =
@@ -1668,6 +2001,89 @@ export function computeAssembly(
         }
       } else if (dlsResult.roots[id]) {
         part.rootTransform = dlsResult.roots[id];
+      }
+    }
+
+    // During interactive 3D kinematic dragging, propagate any rotated gear shaft to meshing follower gears
+    if (hasSoftTargets) {
+      const dragDeltas: Record<string, number> = {};
+      const dragRotated = new Set<string>();
+      const baseAngles: Record<string, number> = {};
+      for (const [id, p] of Object.entries(workingParts)) {
+        if (!p.parentConnection) continue;
+        const origAngle =
+          options.initialStateOverrides?.[id]?.angleOffset ??
+          parts[id]?.parentConnection?.angleOffset ??
+          p.parentConnection.angleOffset;
+        baseAngles[id] = p.parentConnection.angleOffset;
+        const delta = normalizeAngle(p.parentConnection.angleOffset - origAngle);
+        if (Math.abs(delta) > 1e-6) {
+          dragDeltas[id] = delta;
+          dragRotated.add(id);
+        }
+      }
+
+      if (dragRotated.size > 0) {
+        const { solvedScene: postDragSolved } = evaluateForwardKinematics(workingParts, catalog);
+        const gearLocked = new Set<string>(lockedInstanceIds);
+        for (const id of dragRotated) {
+          lockPartAndAncestors(id, workingParts, gearLocked);
+        }
+        const beforeTargets = new Set<string>(dragRotated);
+        const propagated = propagateGearTrainDeltas(
+          workingParts,
+          baseAngles,
+          catalog,
+          postDragSolved,
+          dragDeltas,
+          dragRotated,
+          gearLocked,
+        );
+        const newlyRotatedTargets = Array.from(dragRotated).filter((id) => !beforeTargets.has(id));
+        const hasDownstreamLoop = newlyRotatedTargets.some((tId) => {
+          const stack = [tId];
+          const seen = new Set<string>();
+          while (stack.length > 0) {
+            const cur = stack.pop()!;
+            if (seen.has(cur)) continue;
+            seen.add(cur);
+            const p = workingParts[cur];
+            if (!p) continue;
+            if (p.secondaryConstraints.length > 0) return true;
+            for (const other of Object.values(workingParts)) {
+              if (other.secondaryConstraints.some((sc) => sc.targetInstanceId === cur)) {
+                return true;
+              }
+              if (other.parentConnection?.parentInstanceId === cur) {
+                stack.push(other.instanceId);
+              }
+            }
+          }
+          return false;
+        });
+
+        if (propagated && hasClosedLoops && hasDownstreamLoop) {
+          const followUp = solveKinematicsDLS(workingParts, catalog, {
+            ...options,
+            lockedInstanceIds: gearLocked,
+            initialStateOverrides: undefined,
+            seedBranches: false,
+            maxIterations: 25,
+          });
+          dlsResult = followUp;
+          for (const [id, part] of Object.entries(workingParts)) {
+            if (part.parentConnection) {
+              if (followUp.angles[id] !== undefined) {
+                part.parentConnection.angleOffset = followUp.angles[id];
+              }
+              if (followUp.slides[id] !== undefined) {
+                part.parentConnection.slideOffset = followUp.slides[id];
+              }
+            } else if (followUp.roots[id]) {
+              part.rootTransform = followUp.roots[id];
+            }
+          }
+        }
       }
     }
   }
@@ -1741,6 +2157,96 @@ export interface SolveMultiJointOptions {
   excludeConstraint?: { ownerId: string; index: number };
 }
 
+function getTreeRootIdLocal(parts: Record<string, PlacedPart>, startId: string): string {
+  let cur = startId;
+  const visited = new Set<string>();
+  while (cur && !visited.has(cur)) {
+    visited.add(cur);
+    const parentId = parts[cur]?.parentConnection?.parentInstanceId;
+    if (!parentId || !parts[parentId]) return cur;
+    cur = parentId;
+  }
+  return cur;
+}
+
+function rerootSubtreeAtLocal(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  newRootId: string,
+): Record<string, PlacedPart> {
+  const target = parts[newRootId];
+  if (!target || !target.parentConnection) return parts;
+
+  const { solvedScene } = evaluateForwardKinematics(parts, catalog);
+  const nextParts: Record<string, PlacedPart> = {};
+  for (const [id, p] of Object.entries(parts)) {
+    nextParts[id] = {
+      ...p,
+      parentConnection: p.parentConnection ? { ...p.parentConnection } : null,
+      rootTransform: p.rootTransform
+        ? {
+            position: [...p.rootTransform.position],
+            quaternion: [...p.rootTransform.quaternion],
+          }
+        : undefined,
+    };
+  }
+
+  const chain: string[] = [];
+  let cur: string | undefined = newRootId;
+  const visited = new Set<string>();
+  while (cur && parts[cur] && !visited.has(cur)) {
+    visited.add(cur);
+    chain.push(cur);
+    const parentId: string | undefined = parts[cur].parentConnection?.parentInstanceId;
+    cur = parentId && parts[parentId] ? parentId : undefined;
+  }
+
+  for (let i = 0; i < chain.length - 1; i++) {
+    const childId = chain[i];
+    const parentId = chain[i + 1];
+    const oldPc = parts[childId].parentConnection;
+    if (!oldPc) continue;
+
+    const flipped = Boolean(oldPc.flipped);
+    const parentDef = catalog[parts[parentId]?.partTypeId ?? ''];
+    const childDef = catalog[parts[childId]?.partTypeId ?? ''];
+    const newParentConn = childDef?.connectors.find((c) => c.id === oldPc.myConnectorId);
+    const newChildConn = parentDef?.connectors.find((c) => c.id === oldPc.parentConnectorId);
+    let nextJointType = oldPc.jointType;
+    if (
+      nextJointType === 'rigid' &&
+      parentDef?.category !== 'pin' &&
+      ((newParentConn?.type === 'PIN' && newChildConn?.type === 'PIN_HOLE') ||
+        (newParentConn?.type === 'PIN_HOLE' && newChildConn?.type === 'PIN'))
+    ) {
+      nextJointType = 'revolute';
+    }
+
+    nextParts[parentId].rootTransform = undefined;
+    nextParts[parentId].parentConnection = {
+      parentInstanceId: childId,
+      parentConnectorId: oldPc.myConnectorId,
+      myConnectorId: oldPc.parentConnectorId,
+      jointType: nextJointType,
+      angleOffset: flipped ? oldPc.angleOffset : -oldPc.angleOffset,
+      slideOffset: flipped ? oldPc.slideOffset : -oldPc.slideOffset,
+      flipped,
+    };
+  }
+
+  const newRootSolved = solvedScene[newRootId];
+  nextParts[newRootId].parentConnection = null;
+  if (newRootSolved) {
+    nextParts[newRootId].rootTransform = {
+      position: [...newRootSolved.worldTransform.position],
+      quaternion: [...newRootSolved.worldTransform.quaternion],
+    };
+  }
+
+  return nextParts;
+}
+
 /**
  * Fusion (DCM) style multi-joint solver:
  * Moves all movable non-grounded parts within their joint limits by the minimum amount
@@ -1764,7 +2270,7 @@ export function solveMultiJoint(
   }
 
   // Clone parts and optionally exclude an existing constraint being flipped/edited
-  const workingParts: Record<string, PlacedPart> = {};
+  let workingParts: Record<string, PlacedPart> = {};
   for (const [id, p] of Object.entries(parts)) {
     let scs = p.secondaryConstraints.map((sc) => ({ ...sc }));
     if (options.excludeConstraint && options.excludeConstraint.ownerId === id) {
@@ -1781,6 +2287,28 @@ export function solveMultiJoint(
           }
         : undefined,
     };
+  }
+
+  // If a component has a sole grounded part that is NOT the tree root, reroot the solver copy at it
+  // so former ancestor parts above that grounded part can move as children!
+  let rerootAtId: string | undefined;
+  const rootA = getTreeRootIdLocal(workingParts, selA.instanceId);
+  const rootB = getTreeRootIdLocal(workingParts, selB.instanceId);
+  const treeIds = new Set<string>();
+  for (const id of Object.keys(workingParts)) {
+    const r = getTreeRootIdLocal(workingParts, id);
+    if (r === rootA || r === rootB) {
+      treeIds.add(id);
+    }
+  }
+  const groundedInSameRoots = Array.from(treeIds).filter((id) => workingParts[id]?.grounded);
+  if (
+    rootA === rootB &&
+    groundedInSameRoots.length === 1 &&
+    workingParts[groundedInSameRoots[0]]?.parentConnection
+  ) {
+    rerootAtId = groundedInSameRoots[0];
+    workingParts = rerootSubtreeAtLocal(workingParts, catalog, rerootAtId);
   }
 
   const { solvedScene, partMatrices } = evaluateForwardKinematics(workingParts, catalog);
@@ -2014,13 +2542,119 @@ export function solveMultiJoint(
   // Stage 2: Expand to ALL movable DOFs across the assembly (upstream cranks, intermediate links, sliders)
   if (
     (!best || best.dls.residualErrorMm > MULTI_JOINT_TOL_MM) &&
-    allMovableSet.size > localDofSet.size
+    allMovableSet.size > 0
   ) {
     const stage2Candidates: CandidateRun[] = [];
-    if (!isExplicitFlip) {
+    if (!isExplicitFlip && allMovableSet.size > localDofSet.size) {
       stage2Candidates.push(runCandidate(allMovableSet, false, false, undefined, 70));
+      stage2Candidates.push(runCandidate(allMovableSet, true, isExplicitFlip, undefined, 70));
     }
-    stage2Candidates.push(runCandidate(allMovableSet, true, isExplicitFlip, undefined, 70));
+
+    // Collect full upstream movable chains from selA and selB toward their roots
+    const chainA: string[] = [];
+    const chainB: string[] = [];
+    const collectChain = (startId: string, out: string[]) => {
+      let cur: string | undefined = startId;
+      const seen = new Set<string>();
+      while (cur && workingParts[cur] && !seen.has(cur)) {
+        seen.add(cur);
+        if (allMovableSet.has(cur)) out.push(cur);
+        cur = workingParts[cur].parentConnection?.parentInstanceId;
+      }
+    };
+    collectChain(selA.instanceId, chainA);
+    collectChain(selB.instanceId, chainB);
+
+    // Multi-link geometric CCD seeding across the full serial chains (3 passes)
+    const buildCcdSeed = (initialAngleBumpA = 0, initialAngleBumpB = 0): Record<string, StateOverride> => {
+      const seedAngles: Record<string, number> = {};
+      const seedSlides: Record<string, number> = {};
+      const seedRoots: Record<string, RootTransform | undefined> = {};
+      for (const [id, p] of Object.entries(workingParts)) {
+        if (p.parentConnection) {
+          seedAngles[id] = p.parentConnection.angleOffset;
+          seedSlides[id] = p.parentConnection.slideOffset;
+        } else {
+          seedRoots[id] = p.rootTransform;
+        }
+      }
+      if (chainA.length > 0 && initialAngleBumpA !== 0) {
+        const lastA = chainA[chainA.length - 1];
+        seedAngles[lastA] = normalizeAngle((seedAngles[lastA] ?? 0) + initialAngleBumpA);
+      }
+      if (chainB.length > 0 && initialAngleBumpB !== 0) {
+        const lastB = chainB[chainB.length - 1];
+        seedAngles[lastB] = normalizeAngle((seedAngles[lastB] ?? 0) + initialAngleBumpB);
+      }
+
+      const mats: Record<string, THREE.Matrix4> = {};
+      const curTipA = new THREE.Vector3();
+      const curAxA = new THREE.Vector3();
+      const curTipB = new THREE.Vector3();
+      const curAxB = new THREE.Vector3();
+      const pivPos = new THREE.Vector3();
+      const pivAx = new THREE.Vector3();
+      const localA = infos[selA.instanceId]?.connectorLocalMats[selA.connectorId];
+      const localB = infos[selB.instanceId]?.connectorLocalMats[selB.connectorId];
+
+      const stepChainToward = (
+        chain: string[],
+        endOwnerId: string,
+        endLocal: THREE.Matrix4,
+        targetOwnerId: string,
+        targetLocal: THREE.Matrix4,
+      ) => {
+        for (const dofId of chain) {
+          const pc = workingParts[dofId]?.parentConnection;
+          const info = infos[dofId];
+          if (!pc || !info) continue;
+          const jt = getEffectiveJointType(workingParts[dofId], info.def, info.parentConnDef, info.myConnDef);
+          const pivInfo = infos[pc.parentInstanceId];
+          const pivLocal = pivInfo?.connectorLocalMats[pc.parentConnectorId];
+          if (!pivInfo || !pivLocal) continue;
+
+          resolvePartMatrices(infos, seedAngles, seedSlides, seedRoots, mats);
+          getConnectorWorldPosAndAxis(mats[endOwnerId], endLocal, curTipA, curAxA);
+          getConnectorWorldPosAndAxis(mats[targetOwnerId], targetLocal, curTipB, curAxB);
+          getConnectorWorldPosAndAxis(mats[pivInfo.instanceId], pivLocal, pivPos, pivAx);
+
+          if (jt === 'revolute' || jt === 'cylindrical') {
+            const desiredDir = curTipB.clone().sub(pivPos);
+            const dAng = getDeltaAngleForDirection(pivPos, curTipA, desiredDir, pivAx);
+            seedAngles[dofId] = normalizeAngle((seedAngles[dofId] ?? 0) + dAng);
+          }
+          if (jt === 'slider' || jt === 'cylindrical') {
+            const deltaAlong = curTipB.clone().sub(curTipA).dot(pivAx);
+            seedSlides[dofId] = (seedSlides[dofId] ?? 0) + deltaAlong;
+          }
+        }
+      };
+
+      if (localA && localB) {
+        for (let pass = 0; pass < 3; pass++) {
+          if (chainA.length > 0) {
+            stepChainToward(chainA, selA.instanceId, localA, selB.instanceId, localB);
+          }
+          if (chainB.length > 0) {
+            stepChainToward(chainB, selB.instanceId, localB, selA.instanceId, localA);
+          }
+        }
+      }
+
+      const ov: Record<string, StateOverride> = {};
+      for (const id of allMovableSet) {
+        ov[id] = { angleOffset: seedAngles[id], slideOffset: seedSlides[id] };
+      }
+      return ov;
+    };
+
+    stage2Candidates.push(runCandidate(allMovableSet, false, false, buildCcdSeed(0, 0), 80));
+    stage2Candidates.push(
+      runCandidate(allMovableSet, false, false, buildCcdSeed(Math.PI / 2, -Math.PI / 2), 80),
+    );
+    stage2Candidates.push(
+      runCandidate(allMovableSet, false, false, buildCcdSeed(-Math.PI / 2, Math.PI / 2), 80),
+    );
 
     // Zigzag perturbations across all movable DOFs to escape collinear dead-centers
     for (const sign of [1, -1]) {
@@ -2050,43 +2684,76 @@ export function solveMultiJoint(
       stage2Candidates.push(runCandidate(allMovableSet, false, false, pert, 80));
     }
 
-    // Collect upstream movable ancestors not in localDofSet and try major quadrant rotations
+    // Collect upstream movable ancestors and try quadrant + intermediate angle/slide kicks
     const upstreamAncestors: string[] = [];
-    for (const startId of [selA.instanceId, selB.instanceId]) {
-      let cur = workingParts[startId]?.parentConnection?.parentInstanceId;
-      const seen = new Set<string>([startId]);
-      while (cur && workingParts[cur] && !seen.has(cur)) {
-        seen.add(cur);
-        if (allMovableSet.has(cur) && !localDofSet.has(cur) && !upstreamAncestors.includes(cur)) {
-          upstreamAncestors.push(cur);
-        }
-        cur = workingParts[cur].parentConnection?.parentInstanceId;
-      }
+    for (const cid of [...chainA, ...chainB]) {
+      if (!upstreamAncestors.includes(cid)) upstreamAncestors.push(cid);
     }
 
     const bestSoFar = pickBest(stage2Candidates);
     if (!bestSoFar || bestSoFar.dls.residualErrorMm > MULTI_JOINT_TOL_MM) {
-      for (const ancId of upstreamAncestors.slice(0, 3)) {
+      for (const ancId of upstreamAncestors.slice(0, 6)) {
         const ancPc = workingParts[ancId]?.parentConnection;
         if (!ancPc) continue;
-        for (const kickDeg of [90, -90, 180]) {
-          const pert: Record<string, StateOverride> = {
-            [ancId]: {
-              angleOffset: normalizeAngle(ancPc.angleOffset + (kickDeg * Math.PI) / 180),
-              slideOffset: ancPc.slideOffset,
-            },
-          };
-          let idx = 0;
-          for (const lid of localDofSet) {
-            const lpc = workingParts[lid]?.parentConnection;
-            if (!lpc || lid === ancId) continue;
-            pert[lid] = {
-              angleOffset: normalizeAngle(lpc.angleOffset + (idx % 2 === 0 ? 0.45 : -0.75)),
-              slideOffset: lpc.slideOffset,
+        const ancInfo = infos[ancId];
+        const ancJt = getEffectiveJointType(
+          workingParts[ancId],
+          ancInfo?.def,
+          ancInfo?.parentConnDef,
+          ancInfo?.myConnDef,
+        );
+        const angleKicks =
+          ancJt === 'revolute' || ancJt === 'cylindrical'
+            ? [60, -60, 90, -90, 120, -120, 180]
+            : [0];
+        const slideKicks =
+          ancJt === 'slider' || ancJt === 'cylindrical' ? [16, -16, 32, -32] : [0];
+
+        for (const kickDeg of angleKicks) {
+          for (const kickSlide of slideKicks) {
+            if (kickDeg === 0 && kickSlide === 0) continue;
+            const pert: Record<string, StateOverride> = {
+              [ancId]: {
+                angleOffset: normalizeAngle(ancPc.angleOffset + (kickDeg * Math.PI) / 180),
+                slideOffset: ancPc.slideOffset + kickSlide,
+              },
             };
-            idx++;
+            let idx = 0;
+            for (const lid of localDofSet) {
+              const lpc = workingParts[lid]?.parentConnection;
+              if (!lpc || lid === ancId) continue;
+              pert[lid] = {
+                angleOffset: normalizeAngle(lpc.angleOffset + (idx % 2 === 0 ? 0.45 : -0.75)),
+                slideOffset: lpc.slideOffset,
+              };
+              idx++;
+            }
+            stage2Candidates.push(runCandidate(allMovableSet, false, false, pert, 80));
           }
-          stage2Candidates.push(runCandidate(allMovableSet, false, false, pert, 80));
+        }
+      }
+
+      // Paired kicks for the top 2 upstream ancestors simultaneously (handles 2-stage folded arms)
+      const upPair = upstreamAncestors.filter((id) => !localDofSet.has(id)).slice(0, 2);
+      if (upPair.length === 2) {
+        const pc0 = workingParts[upPair[0]]?.parentConnection;
+        const pc1 = workingParts[upPair[1]]?.parentConnection;
+        if (pc0 && pc1) {
+          for (const k0 of [-90, 90]) {
+            for (const k1 of [-90, 90]) {
+              const pert: Record<string, StateOverride> = {
+                [upPair[0]]: {
+                  angleOffset: normalizeAngle(pc0.angleOffset + (k0 * Math.PI) / 180),
+                  slideOffset: pc0.slideOffset,
+                },
+                [upPair[1]]: {
+                  angleOffset: normalizeAngle(pc1.angleOffset + (k1 * Math.PI) / 180),
+                  slideOffset: pc1.slideOffset,
+                },
+              };
+              stage2Candidates.push(runCandidate(allMovableSet, false, false, pert, 85));
+            }
+          }
         }
       }
     }
@@ -2197,6 +2864,7 @@ export function solveMultiJoint(
   return {
     ok: true,
     moves,
+    ...(rerootAtId ? { rerootAtId } : {}),
     constraintOwnerId: ownerRef.instanceId,
     constraint,
     residualErrorMm: best.dls.residualErrorMm,

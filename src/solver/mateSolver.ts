@@ -34,8 +34,7 @@ export function areConnectorsCompatible(a: ConnectorType, b: ConnectorType): boo
     pair === 'PIN_HOLE+PIN_HOLE' ||
     pair === 'ANTI_STUD+STUD' ||
     pair === 'SLIDER_CARRIAGE+SLIDER_RAIL' ||
-    pair === 'TIRE_BORE+WHEEL_RIM' ||
-    pair === 'GEAR+GEAR'
+    pair === 'TIRE_BORE+WHEEL_RIM'
   );
 }
 

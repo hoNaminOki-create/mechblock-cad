@@ -958,6 +958,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       if (variant === 'half' || variant === 'three_quarter' || variant === 'pin_1_5L') {
         const isThreeQuarter = variant === 'three_quarter';
         const isPin15 = variant === 'pin_1_5L';
+        const isExtendedPin = isThreeQuarter || isPin15;
         return {
           ...meta,
           id: spec.id,
@@ -967,17 +968,17 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           connectors: [
             createConnectorFromStuds({
               id: 'pin_a',
-              label: 'ピン側',
+              label: isExtendedPin ? 'ピン側 (1L)' : 'ピン側 (0.5L)',
               type: 'PIN',
-              posStuds: [0, 0, -0.25],
-              lengthStuds: 1,
+              posStuds: [0, 0, isExtendedPin ? -0.5 : -0.25],
+              lengthStuds: isExtendedPin ? 1 : 0.5,
             }),
             createConnectorFromStuds({
-              id: isThreeQuarter || isPin15 ? 'pin_b' : 'stud_b',
-              label: isThreeQuarter ? '3/4先端' : isPin15 ? 'ハーフピン側' : 'ポッチ側',
-              type: isThreeQuarter || isPin15 ? 'PIN' : 'STUD',
-              posStuds: [0, 0, 0.375],
-              lengthStuds: isThreeQuarter || isPin15 ? 0.5 : undefined,
+              id: isExtendedPin ? 'pin_b' : 'stud_b',
+              label: isThreeQuarter ? '3/4先端 (0.5L)' : isPin15 ? 'ハーフピン側 (0.5L)' : 'ポッチ側',
+              type: isExtendedPin ? 'PIN' : 'STUD',
+              posStuds: [0, 0, isExtendedPin ? 0.25 : 0.125],
+              lengthStuds: isExtendedPin ? 0.5 : undefined,
             }),
           ],
           geometrySpec: { kind: 'pin_half', variant },
@@ -1225,14 +1226,18 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       // standard / long_bush pins parameterized by lengthStuds
       const connectors: ConnectorDef[] = [];
       if (spec.lengthStuds >= 3) {
+        if (variant !== 'long_bush') {
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'pin_a',
+              label: 'ピン側 A (-8mm)',
+              type: 'PIN',
+              posStuds: [0, 0, -1],
+              lengthStuds: 1,
+            }),
+          );
+        }
         connectors.push(
-          createConnectorFromStuds({
-            id: 'pin_a',
-            label: 'ピン側 A (-8mm)',
-            type: 'PIN',
-            posStuds: [0, 0, -1],
-            lengthStuds: 1,
-          }),
           createConnectorFromStuds({
             id: 'pin_mid',
             label: 'ピン中央 (0mm)',
