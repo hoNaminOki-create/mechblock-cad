@@ -578,12 +578,80 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
 
   if (kind === 'pin_bar_holder') {
     const shaftR = Math.max(1.2, 2.34 - insetMm);
-    const pinPart = new THREE.CylinderGeometry(shaftR, shaftR, 7.6 - insetMm, 16);
+    const lipR = Math.max(1.3, 2.48 - insetMm);
+    const grooveR = Math.max(1.1, 2.12 - insetMm);
+    const collarR = Math.max(1.5, 3.0 - insetMm);
+    const pinPts = [
+      new THREE.Vector2(0, -8 + insetMm),
+      new THREE.Vector2(shaftR - 0.4, -8 + insetMm),
+      new THREE.Vector2(lipR, -7.4),
+      new THREE.Vector2(lipR, -6.7),
+      new THREE.Vector2(grooveR, -6.5),
+      new THREE.Vector2(shaftR, -5.8),
+      new THREE.Vector2(shaftR, -0.5),
+      new THREE.Vector2(collarR, -0.5),
+      new THREE.Vector2(collarR, 0.5),
+      new THREE.Vector2(0, 0.5),
+    ];
+    const pinPart = new THREE.LatheGeometry(pinPts, insetMm > 0 ? 12 : 22);
     pinPart.rotateX(Math.PI / 2);
-    pinPart.translate(0, 0, -4);
-    const holder = new THREE.CylinderGeometry(3.4 - insetMm, 3.4 - insetMm, 7.2 - insetMm, 16);
-    holder.translate(0, 0, 4.2);
-    return mergeNormalized([pinPart, holder]);
+
+    const holeConn = def.connectors.find((c) => c.type === 'PIN_HOLE');
+    const holderPos = holeConn?.localPosition ?? [0, 0, 0.5 * STUD_PITCH];
+    const holderBarrel = buildHollowBarrelGeometry(
+      Math.max(2.4, 3.7 - insetMm),
+      HOLE_RADIUS + insetMm * 0.4,
+      Math.max(2.0, 7.2 - insetMm * 2),
+      insetMm,
+      false,
+    );
+    const q = holeConn
+      ? buildConnectorBasisQuaternion(holeConn.localDirection, holeConn.localUp)
+      : new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    holderBarrel.applyQuaternion(q);
+    holderBarrel.translate(holderPos[0], holderPos[1], holderPos[2]);
+
+    const neckLen = Math.max(1.0, Math.abs(holderPos[2]) - 2.6);
+    const neck = new THREE.CylinderGeometry(2.6 - insetMm * 0.5, 2.6 - insetMm * 0.5, neckLen, 14);
+    neck.rotateX(Math.PI / 2);
+    neck.translate(0, 0, Math.sign(holderPos[2] || 1) * (neckLen / 2 + 0.3));
+    return mergeNormalized([pinPart, neck, holderBarrel]);
+  }
+
+  if (def.geometrySpec?.variant === 'center_pin_hole') {
+    const shaftR = Math.max(1.2, 2.34 - insetMm);
+    const lipR = Math.max(1.3, 2.48 - insetMm);
+    const grooveR = Math.max(1.1, 2.12 - insetMm);
+    const collarR = Math.max(1.5, 3.05 - insetMm);
+    const halfLen = 12 - insetMm;
+
+    const buildPinEnd = (sign: 1 | -1) => {
+      const pts = [
+        new THREE.Vector2(0, 3.2),
+        new THREE.Vector2(collarR, 3.2),
+        new THREE.Vector2(collarR, 4.1),
+        new THREE.Vector2(shaftR, 4.1),
+        new THREE.Vector2(shaftR, halfLen - 2.1),
+        new THREE.Vector2(grooveR, halfLen - 1.45),
+        new THREE.Vector2(lipR, halfLen - 1.25),
+        new THREE.Vector2(lipR, halfLen - 0.55),
+        new THREE.Vector2(shaftR - 0.45, halfLen),
+        new THREE.Vector2(0, halfLen),
+      ];
+      const g = new THREE.LatheGeometry(pts, insetMm > 0 ? 12 : 24);
+      g.rotateX(sign > 0 ? Math.PI / 2 : -Math.PI / 2);
+      return g;
+    };
+
+    const centerBarrel = buildHollowBarrelGeometry(
+      Math.max(2.5, 3.75 - insetMm),
+      HOLE_RADIUS + insetMm * 0.4,
+      Math.max(2.0, 7.6 - insetMm * 2),
+      insetMm,
+      false,
+    );
+    centerBarrel.rotateX(-Math.PI / 2);
+    return mergeNormalized([centerBarrel, buildPinEnd(1), buildPinEnd(-1)]);
   }
 
   if (kind === 'pin_half') {
@@ -850,9 +918,107 @@ function createAxleGeometry(def: PartDefinition, insetMm: number): THREE.BufferG
 
 // ---------- Connectors ----------
 
+function buildConnectorBasisQuaternion(
+  dir: [number, number, number],
+  up?: [number, number, number],
+): THREE.Quaternion {
+  const zAxis = new THREE.Vector3(dir[0], dir[1], dir[2]);
+  if (zAxis.lengthSq() < 1e-8) zAxis.set(0, 0, 1);
+  else zAxis.normalize();
+
+  const upHint = new THREE.Vector3(...(up ?? [0, 1, 0]));
+  const xAxis = new THREE.Vector3().crossVectors(upHint, zAxis);
+  if (xAxis.lengthSq() < 1e-8) {
+    const alt = Math.abs(zAxis.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    xAxis.crossVectors(alt, zAxis);
+  }
+  xAxis.normalize();
+  const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis),
+  );
+}
+
+function buildHollowBarrelGeometry(
+  outerR: number,
+  innerR: number,
+  depth: number,
+  insetMm: number,
+  isAxleHole: boolean,
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, Math.max(1.8, outerR), 0, Math.PI * 2, false);
+  if (isAxleHole) {
+    shape.holes.push(createCrossAxlePath(insetMm));
+  } else {
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, Math.min(outerR - 0.5, innerR), 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+  }
+  const bevel = insetMm > 0 ? 0.04 : 0.16;
+  const extrudeDepth = Math.max(1.2, depth - bevel * 2);
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: extrudeDepth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: bevel,
+    bevelSize: insetMm > 0 ? 0 : 0.12,
+    bevelSegments: 1,
+    curveSegments: insetMm > 0 ? 12 : 20,
+  });
+  geom.translate(0, 0, -extrudeDepth / 2);
+  return geom;
+}
+
+function buildFrictionPinShaft(lengthMm: number, insetMm: number): THREE.BufferGeometry {
+  const len = Math.max(4.0, lengthMm - insetMm * 2);
+  const half = len / 2;
+  const shaftR = Math.max(1.2, 2.34 - insetMm);
+  const lipR = Math.max(1.3, 2.48 - insetMm);
+  const grooveR = Math.max(1.1, 2.12 - insetMm);
+  const collarR = Math.max(1.5, 2.95 - insetMm);
+
+  const pts = [
+    new THREE.Vector2(0, -half),
+    new THREE.Vector2(collarR, -half),
+    new THREE.Vector2(collarR, -half + 1.0),
+    new THREE.Vector2(shaftR, -half + 1.0),
+    new THREE.Vector2(shaftR, half - 2.0),
+    new THREE.Vector2(grooveR, half - 1.45),
+    new THREE.Vector2(lipR, half - 1.25),
+    new THREE.Vector2(lipR, half - 0.55),
+    new THREE.Vector2(shaftR - 0.45, half),
+    new THREE.Vector2(0, half),
+  ];
+  const g = new THREE.LatheGeometry(pts, insetMm > 0 ? 10 : 18);
+  g.rotateX(Math.PI / 2);
+  return g;
+}
+
 function createAxleJoinerGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
   const len = def.lengthStuds * STUD_PITCH - insetMm * 2;
   const outerR = Math.max(2.4, 3.7 - insetMm);
+  const hasMidPinHole = def.connectors.some((c) => c.type === 'PIN_HOLE');
+
+  if (hasMidPinHole) {
+    // Open center perpendicular PIN_HOLE barrel + coaxial AXLE_HOLE sleeves on -Z / +Z
+    const midBarrel = buildHollowBarrelGeometry(
+      outerR,
+      HOLE_RADIUS + insetMm * 0.4,
+      Math.max(2.2, 7.6 - insetMm * 2),
+      insetMm,
+      false,
+    );
+    midBarrel.rotateX(-Math.PI / 2);
+
+    const endDepth = Math.max(2.5, (len - 7.6) / 2);
+    const offsetZ = 3.8 + endDepth / 2;
+    const sleevePos = buildHollowBarrelGeometry(outerR, HOLE_RADIUS, endDepth, insetMm, true);
+    sleevePos.translate(0, 0, offsetZ);
+    const sleeveNeg = buildHollowBarrelGeometry(outerR, HOLE_RADIUS, endDepth, insetMm, true);
+    sleeveNeg.translate(0, 0, -offsetZ);
+    return mergeNormalized([midBarrel, sleeveNeg, sleevePos]);
+  }
+
   const shape = new THREE.Shape();
   shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
   shape.holes.push(createCrossAxlePath(insetMm));
@@ -868,6 +1034,11 @@ function createAxleJoinerGeometry(def: PartDefinition, insetMm: number): THREE.B
     curveSegments: 22,
   });
   body.translate(0, 0, -depth / 2);
+
+  if (def.geometrySpec?.grooved && insetMm === 0) {
+    const collar = new THREE.TorusGeometry(outerR - 0.12, 0.28, 8, 24);
+    return mergeNormalized([body, collar]);
+  }
   return body;
 }
 
@@ -876,146 +1047,178 @@ function createAngleConnectorGeometry(def: PartDefinition, insetMm: number): THR
   const rad = (angleDeg * Math.PI) / 180;
   const rHub = Math.max(2.5, 3.8 - insetMm);
 
-  // Center pin hub along Z
-  const hubShape = new THREE.Shape();
-  hubShape.absarc(0, 0, rHub, 0, Math.PI * 2, false);
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, HOLE_RADIUS + insetMm * 0.5, 0, Math.PI * 2, true);
-  hubShape.holes.push(hole);
-  const hub = new THREE.ExtrudeGeometry(hubShape, {
-    depth: Math.max(3, 7.6 - insetMm * 2),
-    bevelEnabled: insetMm === 0,
-    bevelThickness: 0.2,
-    bevelSize: 0.14,
-    bevelSegments: 1,
-    curveSegments: 20,
-  });
-  hub.translate(0, 0, -(7.6 - insetMm * 2) / 2);
+  const hub = buildHollowBarrelGeometry(
+    rHub,
+    HOLE_RADIUS + insetMm * 0.45,
+    Math.max(3, 7.6 - insetMm * 2),
+    insetMm,
+    false,
+  );
 
-  // Sleeve 1 pointing -X
-  const sleeveShape = new THREE.Shape();
-  sleeveShape.absarc(0, 0, Math.max(2.3, 3.6 - insetMm), 0, Math.PI * 2, false);
-  sleeveShape.holes.push(createCrossAxlePath(insetMm));
-  const sleeve1 = new THREE.ExtrudeGeometry(sleeveShape, {
-    depth: 7.5,
-    bevelEnabled: false,
-    curveSegments: 18,
-  });
+  // Sleeve 1 points along -X centered on STUD_PITCH (-8mm)
+  const sleeveLen = 8.4 - insetMm;
+  const sleeve1 = buildHollowBarrelGeometry(
+    Math.max(2.3, 3.65 - insetMm),
+    HOLE_RADIUS,
+    sleeveLen,
+    insetMm,
+    true,
+  );
   sleeve1.rotateY(-Math.PI / 2);
-  sleeve1.translate(-3.4, 0, 0);
+  sleeve1.translate(-STUD_PITCH + 0.4, 0, 0);
 
   // Angle Connector #1 (32013) is single-ended (-X sleeve only)
   if (angleDeg <= 0.01) {
     return mergeNormalized([hub, sleeve1]);
   }
 
-  // Sleeve 2 forms interior angle `angleDeg` with sleeve 1 (-X), i.e. direction angle (PI - rad)
+  // Sleeve 2 forms interior angle `angleDeg` with sleeve 1 (-X)
   const dir2Angle = Math.PI - rad;
-  const sleeve2 = new THREE.ExtrudeGeometry(sleeveShape, {
-    depth: 7.5,
-    bevelEnabled: false,
-    curveSegments: 18,
-  });
+  const sleeve2 = buildHollowBarrelGeometry(
+    Math.max(2.3, 3.65 - insetMm),
+    HOLE_RADIUS,
+    sleeveLen,
+    insetMm,
+    true,
+  );
   sleeve2.rotateY(Math.PI / 2);
   sleeve2.rotateZ(dir2Angle);
-  sleeve2.translate(3.4 * Math.cos(dir2Angle), 3.4 * Math.sin(dir2Angle), 0);
+  sleeve2.translate((STUD_PITCH - 0.4) * Math.cos(dir2Angle), (STUD_PITCH - 0.4) * Math.sin(dir2Angle), 0);
 
   return mergeNormalized([hub, sleeve1, sleeve2]);
 }
 
-function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
-  const variant = def.geometrySpec?.variant ?? 'perp_1x1';
-  const r = Math.max(1.5, 3.7 - insetMm);
-  const depthZ = Math.max(2, 7.6 - insetMm * 2);
+function createConnectorDrivenGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  const rOuter = Math.max(2.2, 3.75 - insetMm);
+  const holeDepth = Math.max(2.0, 7.6 - insetMm * 2);
+  const parts: THREE.BufferGeometry[] = [];
+  const anchors: { pos: THREE.Vector3; radius: number; isHole: boolean }[] = [];
 
-  if (variant === 'perp_1x1' || variant === 'cross_block') {
-    const zShape = new THREE.Shape();
-    zShape.absarc(0, 0, r, 0, Math.PI * 2, false);
-    const zHole = new THREE.Path();
-    zHole.absarc(0, 0, HOLE_RADIUS + insetMm * 0.4, 0, Math.PI * 2, true);
-    zShape.holes.push(zHole);
-    const blockA = new THREE.ExtrudeGeometry(zShape, {
-      depth: depthZ,
-      bevelEnabled: insetMm === 0,
-      bevelThickness: 0.16,
-      bevelSize: 0.12,
-      bevelSegments: 1,
-      curveSegments: 16,
-    });
-    blockA.translate(0, 0, -depthZ / 2);
+  for (const conn of def.connectors) {
+    const pos = new THREE.Vector3(...conn.localPosition);
+    const q = buildConnectorBasisQuaternion(conn.localDirection, conn.localUp);
 
-    const yShape = new THREE.Shape();
-    yShape.absarc(0, 0, r, 0, Math.PI * 2, false);
-    yShape.holes.push(createCrossAxlePath(insetMm));
-    const blockB = new THREE.ExtrudeGeometry(yShape, {
-      depth: depthZ,
-      bevelEnabled: insetMm === 0,
-      bevelThickness: 0.16,
-      bevelSize: 0.12,
-      bevelSegments: 1,
-      curveSegments: 16,
-    });
-    blockB.rotateX(-Math.PI / 2);
-    blockB.translate(STUD_PITCH, -depthZ / 2, 0);
-
-    const bridge = new THREE.BoxGeometry(STUD_PITCH * 0.55, 5.6 - insetMm * 2, 5.6 - insetMm * 2);
-    bridge.translate(STUD_PITCH / 2, 0, 0);
-    return mergeNormalized([blockA, blockB, bridge]);
-  }
-
-  if (variant === 'perp_3L') {
-    const shape = createStadiumShape(STUD_PITCH, r);
-    for (const hx of [-STUD_PITCH, STUD_PITCH]) {
-      const h = new THREE.Path();
-      h.absarc(hx, 0, HOLE_RADIUS + insetMm * 0.4, 0, Math.PI * 2, true);
-      shape.holes.push(h);
+    if (conn.type === 'PIN_HOLE' || conn.type === 'AXLE_HOLE') {
+      const barrel = buildHollowBarrelGeometry(
+        rOuter,
+        HOLE_RADIUS + insetMm * 0.4,
+        holeDepth,
+        insetMm,
+        conn.type === 'AXLE_HOLE',
+      );
+      barrel.applyQuaternion(q);
+      barrel.translate(pos.x, pos.y, pos.z);
+      parts.push(barrel);
+      anchors.push({ pos, radius: rOuter, isHole: true });
+    } else if (conn.type === 'PIN') {
+      if (conn.id.includes('ball')) {
+        const stem = new THREE.CylinderGeometry(1.7 - insetMm * 0.4, 1.7 - insetMm * 0.4, 4.2, 12);
+        stem.rotateX(Math.PI / 2);
+        stem.translate(0, 0, -2.0);
+        stem.applyQuaternion(q);
+        stem.translate(pos.x, pos.y, pos.z);
+        const ball = new THREE.SphereGeometry(Math.max(1.8, 3.0 - insetMm), 16, 12);
+        ball.translate(pos.x, pos.y, pos.z);
+        parts.push(stem, ball);
+        anchors.push({ pos: pos.clone().addScaledVector(new THREE.Vector3(...conn.localDirection).normalize(), -4.0), radius: 2.6, isHole: false });
+      } else {
+        const pinLen = conn.length ?? STUD_PITCH;
+        const shaft = buildFrictionPinShaft(pinLen, insetMm);
+        shaft.applyQuaternion(q);
+        shaft.translate(pos.x, pos.y, pos.z);
+        parts.push(shaft);
+        const baseAnchor = pos
+          .clone()
+          .addScaledVector(new THREE.Vector3(...conn.localDirection).normalize(), -pinLen * 0.45);
+        anchors.push({ pos: baseAnchor, radius: 2.4, isHole: false });
+      }
+    } else if (conn.type === 'AXLE') {
+      const axLenStuds = (conn.length ?? STUD_PITCH) / STUD_PITCH;
+      const shaft = createAxleMeshRaw(axLenStuds, insetMm);
+      shaft.applyQuaternion(q);
+      shaft.translate(pos.x, pos.y, pos.z);
+      parts.push(shaft);
+      const baseAnchor = pos
+        .clone()
+        .addScaledVector(new THREE.Vector3(...conn.localDirection).normalize(), -(axLenStuds * STUD_PITCH) * 0.45);
+      anchors.push({ pos: baseAnchor, radius: 2.4, isHole: false });
     }
-    const body = new THREE.ExtrudeGeometry(shape, {
-      depth: depthZ,
-      bevelEnabled: insetMm === 0,
-      bevelThickness: 0.18,
-      bevelSize: 0.14,
-      bevelSegments: 1,
-      curveSegments: 18,
-    });
-    body.translate(0, 0, -depthZ / 2);
-    if (insetMm > 0) return body;
-
-    const yShape = new THREE.Shape();
-    yShape.absarc(0, 0, r, 0, Math.PI * 2, false);
-    yShape.holes.push(createCrossAxlePath(insetMm));
-    const midCollar = new THREE.ExtrudeGeometry(yShape, {
-      depth: depthZ + 0.4,
-      bevelEnabled: true,
-      bevelThickness: 0.14,
-      bevelSize: 0.1,
-      bevelSegments: 1,
-      curveSegments: 16,
-    });
-    midCollar.rotateX(-Math.PI / 2);
-    midCollar.translate(0, -(depthZ + 0.4) / 2, 0);
-    return mergeNormalized([body, midCollar]);
   }
 
-  // double_pin_3L
-  const shape = createStadiumShape(STUD_PITCH, r);
-  shape.holes.push(createCrossAxlePath(insetMm));
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth: Math.max(2, 7.4 - insetMm * 2),
-    bevelEnabled: insetMm === 0,
-    bevelThickness: 0.2,
-    bevelSize: 0.14,
-    bevelSegments: 1,
-    curveSegments: 18,
-  });
-  body.translate(0, 0, -(7.4 - insetMm * 2) / 2);
-  const pinA = new THREE.CylinderGeometry(2.3 - insetMm, 2.3 - insetMm, 8, 16);
-  pinA.rotateX(Math.PI / 2);
-  pinA.translate(-STUD_PITCH, 0, 4);
-  const pinB = new THREE.CylinderGeometry(2.3 - insetMm, 2.3 - insetMm, 8, 16);
-  pinB.rotateX(Math.PI / 2);
-  pinB.translate(STUD_PITCH, 0, 4);
-  return mergeNormalized([body, pinA, pinB]);
+  // Add central hub if all anchors are radial arms away from origin (e.g. 3-way 120° hub)
+  if (
+    anchors.length >= 2 &&
+    anchors.every((a) => a.pos.length() > 4.5) &&
+    def.geometrySpec?.kind === 'multi_hub'
+  ) {
+    const centerHub = new THREE.CylinderGeometry(rOuter, rOuter, holeDepth, 18);
+    centerHub.rotateX(Math.PI / 2);
+    parts.push(centerHub);
+    anchors.push({ pos: new THREE.Vector3(0, 0, 0), radius: rOuter, isHole: false });
+  }
+
+  // Build trimmed structural ribs via Minimum Spanning Tree so holes stay 100% open
+  if (anchors.length >= 2) {
+    const n = anchors.length;
+    const inTree = new Array<boolean>(n).fill(false);
+    inTree[0] = true;
+    const connectedPairs: [number, number][] = [];
+
+    for (let step = 1; step < n; step++) {
+      let bestU = -1;
+      let bestV = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (!inTree[i]) continue;
+        for (let j = 0; j < n; j++) {
+          if (inTree[j]) continue;
+          const d = anchors[i].pos.distanceTo(anchors[j].pos);
+          if (d < bestD) {
+            bestD = d;
+            bestU = i;
+            bestV = j;
+          }
+        }
+      }
+      if (bestU >= 0 && bestV >= 0) {
+        inTree[bestV] = true;
+        connectedPairs.push([bestU, bestV]);
+      }
+    }
+
+    const zDir = new THREE.Vector3(0, 0, 1);
+    for (const [i, j] of connectedPairs) {
+      const a = anchors[i];
+      const b = anchors[j];
+      const delta = b.pos.clone().sub(a.pos);
+      const dist = delta.length();
+      if (dist < 0.5) continue;
+      const trimA = a.isHole ? Math.min(a.radius * 0.9, dist * 0.4) : 0.4;
+      const trimB = b.isHole ? Math.min(b.radius * 0.9, dist * 0.4) : 0.4;
+      const segLen = dist - trimA - trimB;
+      if (segLen <= 0.35) continue;
+
+      const ribW = Math.max(1.8, 5.2 - insetMm * 2);
+      const rib = new THREE.BoxGeometry(ribW, ribW, segLen + 0.6);
+      const dir = delta.clone().normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(zDir, dir);
+      rib.applyQuaternion(q);
+      const mid = a.pos
+        .clone()
+        .addScaledVector(dir, trimA + segLen / 2);
+      rib.translate(mid.x, mid.y, mid.z);
+      parts.push(rib);
+    }
+  }
+
+  if (parts.length === 0) {
+    return new THREE.BoxGeometry(7.2, 7.2, 7.2);
+  }
+  return mergeNormalized(parts);
+}
+
+function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  return createConnectorDrivenGeometry(def, insetMm);
 }
 
 // ---------- Gears & Transmission ----------
@@ -2157,41 +2360,48 @@ function createBiscuitBeamGeometry(def: PartDefinition, insetMm: number): THREE.
 }
 
 function createMultiHubGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
-  const variant = def.geometrySpec?.variant ?? '3way';
-  const r = Math.max(2.0, 3.6 - insetMm);
+  return createConnectorDrivenGeometry(def, insetMm);
+}
+
+function createToggleJointGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  return createConnectorDrivenGeometry(def, insetMm);
+}
+
+function createBallSocketGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  const firstConn = def.connectors[0];
+  const isPinStem = firstConn?.type === 'PIN';
+  const stem = isPinStem
+    ? (() => {
+        const s = buildFrictionPinShaft(STUD_PITCH, insetMm);
+        s.rotateY(Math.PI);
+        s.translate(0, 0, -0.5 * STUD_PITCH);
+        return s;
+      })()
+    : (() => {
+        const s = buildHollowBarrelGeometry(
+          Math.max(2.3, 3.6 - insetMm),
+          HOLE_RADIUS,
+          Math.max(3.0, 7.4 - insetMm * 2),
+          insetMm,
+          true,
+        );
+        s.translate(0, 0, -0.5 * STUD_PITCH);
+        return s;
+      })();
+
   if (insetMm > 0) {
-    return new THREE.BoxGeometry(16, 16, 7.2);
+    const cup = new THREE.SphereGeometry(4.4 - insetMm, 12, 10);
+    cup.translate(0, 0, 0.5 * STUD_PITCH);
+    return mergeNormalized([stem, cup]);
   }
-  const hub = new THREE.CylinderGeometry(3.8, 3.8, 7.6, 16);
-  hub.rotateX(Math.PI / 2);
-  const parts: THREE.BufferGeometry[] = [hub];
-  const armAngles =
-    variant === '4way'
-      ? [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]
-      : variant === 't_bar'
-        ? [0, Math.PI, -Math.PI / 2]
-        : [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3];
-  for (const ang of armAngles) {
-    const sleeve = new THREE.CylinderGeometry(r, r, 7.6, 14);
-    sleeve.rotateZ(-Math.PI / 2 + ang);
-    sleeve.translate(Math.cos(ang) * 4.5, Math.sin(ang) * 4.5, 0);
-    parts.push(sleeve);
-  }
-  return mergeNormalized(parts);
-}
 
-function createToggleJointGeometry(insetMm: number): THREE.BufferGeometry {
-  const body = new THREE.BoxGeometry(15.2 - insetMm * 2, 7.4 - insetMm * 2, 7.4 - insetMm * 2);
-  return body;
-}
-
-function createBallSocketGeometry(insetMm: number): THREE.BufferGeometry {
-  const stem = new THREE.CylinderGeometry(3.4 - insetMm, 3.4 - insetMm, 7.5 - insetMm, 16);
-  stem.rotateX(Math.PI / 2);
-  stem.translate(0, 0, -3.5);
-  const cup = new THREE.SphereGeometry(4.6 - insetMm, 16, 12);
-  cup.translate(0, 0, 3.5);
-  return mergeNormalized([stem, cup]);
+  // Open C-socket cup with inner ball cavity
+  const cup = new THREE.SphereGeometry(4.6, 18, 12, 0, Math.PI * 2, 0.55, Math.PI - 0.55);
+  cup.rotateX(Math.PI / 2);
+  cup.translate(0, 0, 0.5 * STUD_PITCH);
+  const rim = new THREE.TorusGeometry(3.3, 0.85, 10, 20);
+  rim.translate(0, 0, 0.5 * STUD_PITCH + 2.6);
+  return mergeNormalized([stem, cup, rim]);
 }
 
 function createDifferentialGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -2691,9 +2901,9 @@ function buildGeometryForPart(partTypeId: string, insetMm: number): THREE.Buffer
     case 'multi_hub':
       return createMultiHubGeometry(def, insetMm);
     case 'toggle_joint':
-      return createToggleJointGeometry(insetMm);
+      return createToggleJointGeometry(def, insetMm);
     case 'ball_socket':
-      return createBallSocketGeometry(insetMm);
+      return createBallSocketGeometry(def, insetMm);
     case 'spur_gear':
       return createSpurGearGeometry(def, insetMm, false);
     case 'bevel_gear':

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { isRubberPart, PARTS_CATALOG } from '../catalog/partsCatalog';
+import {
+  getEdgeColorForPartColor,
+  isDarkColorHex,
+  isRubberPart,
+  PARTS_CATALOG,
+} from '../catalog/partsCatalog';
 import { computeAssembly } from '../engine/kinematicsSolver';
 import type { PlacedPart, SolvedScene } from '../types/cad';
 import { getPartGeometry } from './partGeometries';
@@ -167,10 +172,12 @@ function buildStudioRig(
         edgeGeoCache.set(part.partTypeId, edgeGeo);
         disposables.push(edgeGeo);
       }
+      const resolvedColor =
+        rubber && part.color.toUpperCase() === '#1B2A34' ? '#20252a' : part.color;
       const edgeMat = new THREE.LineBasicMaterial({
-        color: '#111827',
+        color: getEdgeColorForPartColor(resolvedColor),
         transparent: true,
-        opacity: rubber ? 0.18 : 0.24,
+        opacity: isDarkColorHex(resolvedColor) ? (rubber ? 0.35 : 0.55) : (rubber ? 0.18 : 0.24),
       });
       disposables.push(edgeMat);
       mesh.add(new THREE.LineSegments(edgeGeo, edgeMat));

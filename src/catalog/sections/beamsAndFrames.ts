@@ -42,22 +42,26 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   // #32 is custom triangle_thin
 
   // 3. ビーム / リフトアーム（角度付き・L字・T字） #35 - #46
-  { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [4], catalogNumber: 35, subcategory: SUB_BEAM_BENT },
-  { kind: 'bent_beam', id: 'beam_3x5_L', name: 'リフトアーム L字 3 x 5 厚型', armAStuds: 5, armBStuds: 3, angleDeg: 90, catalogNumber: 36, subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [4], catalogNumber: 35, designId: '32140', subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_2x3_L_oval', name: 'リフトアーム 2 x 3 - L型 (71708)', armAStuds: 3, armBStuds: 2, angleDeg: 90, catalogNumber: 469, designId: '71708', subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_3x5_L', name: 'リフトアーム L字 3 x 5 厚型', armAStuds: 5, armBStuds: 3, angleDeg: 90, catalogNumber: 36, designId: '32526', subcategory: SUB_BEAM_BENT },
   // #37 is custom beam_3x3_T
-  { kind: 'bent_beam', id: 'beam_4x4_bent', name: 'リフトアーム ベント 1 x 7（4-4 角度付き）', armAStuds: 4, armBStuds: 4, angleDeg: 53.13, axleHoleIndices: [0, 6], catalogNumber: 38, subcategory: SUB_BEAM_BENT },
-  { kind: 'bent_beam', id: 'beam_4x6_bent', name: 'リフトアーム ベント 1 x 9（6-4 角度付き）', armAStuds: 4, armBStuds: 6, angleDeg: 53.13, axleHoleIndices: [0, 8], catalogNumber: 39, subcategory: SUB_BEAM_BENT },
-  { kind: 'bent_beam', id: 'beam_7x3_bent', name: 'リフトアーム ベント 1 x 9（7-3 角度付き）', armAStuds: 7, armBStuds: 3, angleDeg: 53.13, axleHoleIndices: [0, 8], catalogNumber: 40, subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_4x4_bent', name: 'リフトアーム ベント 1 x 7（4-4 角度付き）', armAStuds: 4, armBStuds: 4, angleDeg: 53.13, axleHoleIndices: [0, 6], catalogNumber: 38, designId: '32348', subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_4x6_bent', name: 'リフトアーム ベント 1 x 9（6-4 角度付き）', armAStuds: 4, armBStuds: 6, angleDeg: 53.13, axleHoleIndices: [0, 8], catalogNumber: 39, designId: '6629', subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_7x3_bent', name: 'リフトアーム ベント 1 x 9（7-3 角度付き）', armAStuds: 7, armBStuds: 3, angleDeg: 53.13, axleHoleIndices: [0, 8], catalogNumber: 40, designId: '32271', subcategory: SUB_BEAM_BENT },
   // #41 is custom beam_double_bent_11_5
 
-  // 4. フレーム（オープンフレーム・特殊ビーム） #47 - #53
-  { kind: 'open_frame', id: 'frame_5x7', name: 'オープンフレーム 5 x 7', cols: 7, rows: 5, sideHoles: true, catalogNumber: 47, subcategory: SUB_FRAME },
-  { kind: 'open_frame', id: 'frame_5x11', name: 'オープンフレーム 5 x 11', cols: 11, rows: 5, catalogNumber: 48, subcategory: SUB_FRAME },
-  { kind: 'open_frame', id: 'frame_7x11', name: 'オープンフレーム 7 x 11', cols: 11, rows: 7, catalogNumber: 49, subcategory: SUB_FRAME },
-  { kind: 'open_frame', id: 'frame_11x15', name: 'オープンフレーム 11 x 15', cols: 15, rows: 11, catalogNumber: 50, subcategory: SUB_FRAME },
+  // 4. フレーム（オープンフレーム・特殊ビーム） #47 - #53 + Brickers
+  { kind: 'open_frame', id: 'frame_5x7', name: 'オープンフレーム 5 x 7', cols: 7, rows: 5, sideHoles: true, catalogNumber: 47, designId: '64179', subcategory: SUB_FRAME },
+  { kind: 'open_frame', id: 'frame_5x11', name: 'オープンフレーム 5 x 11', cols: 11, rows: 5, catalogNumber: 48, designId: '64178', subcategory: SUB_FRAME },
+  { kind: 'open_frame', id: 'frame_7x11', name: 'オープンフレーム 7 x 11', cols: 11, rows: 7, catalogNumber: 49, designId: '39794', subcategory: SUB_FRAME },
+  { kind: 'open_frame', id: 'frame_11x15', name: 'オープンフレーム 11 x 15', cols: 15, rows: 11, catalogNumber: 50, designId: '39790', subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_3x11', name: 'オープンフレーム 3 x 11', cols: 11, rows: 3, catalogNumber: 51, subcategory: SUB_FRAME },
-  { kind: 'open_frame', id: 'frame_3x19', name: 'オープンフレーム 3 x 19', cols: 19, rows: 3, catalogNumber: 52, subcategory: SUB_FRAME },
+  { kind: 'open_frame', id: 'frame_3x13', name: 'リフトアーム フレーム 3 x 13 - オープンセンター (4526)', cols: 13, rows: 3, catalogNumber: 470, designId: '4526', subcategory: SUB_FRAME },
+  { kind: 'open_frame', id: 'frame_3x19', name: 'オープンフレーム 3 x 19', cols: 19, rows: 3, catalogNumber: 52, designId: '67491', subcategory: SUB_FRAME },
   { kind: 'open_frame', id: 'frame_7x15', name: 'オープンフレーム 7 x 15', cols: 15, rows: 7, catalogNumber: 53, subcategory: SUB_FRAME },
+  { kind: 'holed_brick', id: 'frame_4x4_brick', name: 'テクニック ブロック 4 x 4 - オープンセンター (32324)', widthStuds: 4, lengthStuds: 4, holeLayout: 'open_frame', catalogNumber: 471, designId: '32324', subcategory: SUB_FRAME },
+  { kind: 'holed_brick', id: 'frame_6x8_brick', name: 'テクニック ブロック 6 x 8 - オープンセンター (32532)', widthStuds: 6, lengthStuds: 8, holeLayout: 'open_frame', catalogNumber: 472, designId: '32532', subcategory: SUB_FRAME },
 ];
 
 const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [

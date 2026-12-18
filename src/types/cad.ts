@@ -55,6 +55,8 @@ export interface PartDefinition {
   category: PartCategory;
   lengthStuds: number;
   catalogNumber?: number;
+  /** Official LEGO / Brickers Design ID (e.g. '87082', '65098', '32013') */
+  designId?: string;
   subcategory?: string;
   /** Authentic LEGO Technic color codes (e.g. 'BLK', 'LBG', 'RED') produced for this mold */
   availableColors?: string[];

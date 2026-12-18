@@ -494,6 +494,7 @@ export function InspectorPanel() {
             </div>
             <p className="text-[11px] font-mono text-neutral-600 mt-0.5">
               {selected.instanceId}
+              {def.designId ? ` · #${def.designId}` : ''}
             </p>
           </div>
           {selected.grounded && (

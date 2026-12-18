@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { isRubberPart, PARTS_CATALOG } from '../catalog/partsCatalog';
+import {
+  getEdgeColorForPartColor,
+  isDarkColorHex,
+  isRubberPart,
+  PARTS_CATALOG,
+} from '../catalog/partsCatalog';
 import { getPartGeometry } from './partGeometries';
 
 const THUMB_WIDTH = 160;
@@ -187,9 +192,15 @@ export function renderPartThumbnailSync(partTypeId: string, color: string): stri
   camera.updateProjectionMatrix();
 
   const isRubber = isRubberPart(def);
+  const resolvedColor =
+    isRubber && color.toUpperCase() === '#1B2A34' ? '#20252a' : color;
   meshObj.geometry = geom;
   meshObj.material = getMaterial(color, isRubber);
   edgesObj.geometry = getEdgesGeometry(partTypeId, geom);
+  if (edgeMat) {
+    edgeMat.color.set(getEdgeColorForPartColor(resolvedColor));
+    edgeMat.opacity = isDarkColorHex(resolvedColor) ? 0.85 : 0.72;
+  }
   edgesObj.visible = !isRubber;
 
   renderer.render(scene, camera);

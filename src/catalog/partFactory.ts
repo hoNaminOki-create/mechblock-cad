@@ -292,7 +292,7 @@ export function ensurePartJointOriginMatrices(def: PartDefinition): PartDefiniti
   return { ...def, connectors };
 }
 
-export type ParametricPartSpec =
+export type ParametricPartSpec = (
   | {
       kind: 'straight_beam';
       lengthStuds: number;
@@ -376,6 +376,8 @@ export type ParametricPartSpec =
         | 'clip'
         | 'double_plate'
         | 'double_3L_hole'
+        | 'double_axle_65098'
+        | 'center_pin_hole'
         | 'axle_mid_hole'
         | 'rubber_axle'
         | 'pin_1_5L';
@@ -424,16 +426,18 @@ export type ParametricPartSpec =
       name?: string;
       catalogNumber?: number;
       subcategory?: string;
-    };
+    }
+) & { designId?: string };
 
 /**
  * Generates a PartDefinition (with geometrySpec and stud-unit JointOrigin Matrix4s)
  * from a compact parametric specification.
  */
 export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
-  const meta: Pick<PartDefinition, 'catalogNumber' | 'subcategory'> = {
+  const meta: Pick<PartDefinition, 'catalogNumber' | 'subcategory' | 'designId'> = {
     ...(spec.catalogNumber !== undefined ? { catalogNumber: spec.catalogNumber } : {}),
     ...(spec.subcategory !== undefined ? { subcategory: spec.subcategory } : {}),
+    ...(spec.designId !== undefined ? { designId: spec.designId } : {}),
   };
 
   switch (spec.kind) {
@@ -1154,6 +1158,76 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
             }),
           ],
           geometrySpec: { kind: 'pin_bar_holder', variant },
+        };
+      }
+      if (variant === 'double_axle_65098') {
+        return {
+          ...meta,
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
+          connectors: [
+            createConnectorFromStuds({
+              id: 'pin_a',
+              label: 'ピン A',
+              type: 'PIN',
+              posStuds: [-1, 0, 0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_b',
+              label: 'ピン B',
+              type: 'PIN',
+              posStuds: [1, 0, 0.5],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'axle_center',
+              label: '中央アクスル穴',
+              type: 'AXLE_HOLE',
+              posStuds: [0, 0, 0],
+              direction: [0, 1, 0],
+              up: [0, 0, 1],
+            }),
+          ],
+          geometrySpec: { kind: 'pin_double_block', variant },
+        };
+      }
+      if (variant === 'center_pin_hole') {
+        return {
+          ...meta,
+          id: spec.id,
+          name: spec.name,
+          category: 'pin',
+          lengthStuds: spec.lengthStuds,
+          ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
+          connectors: [
+            createConnectorFromStuds({
+              id: 'pin_a',
+              label: 'ピン側 A (-8mm)',
+              type: 'PIN',
+              posStuds: [0, 0, -1],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_b',
+              label: 'ピン側 B (+8mm)',
+              type: 'PIN',
+              posStuds: [0, 0, 1],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'hole_center',
+              label: '中央ピン穴',
+              type: 'PIN_HOLE',
+              posStuds: [0, 0, 0],
+              direction: [0, 1, 0],
+              up: [0, 0, 1],
+            }),
+          ],
+          geometrySpec: { kind: 'pin_standard', variant },
         };
       }
       if (variant === 'double_plate' || variant === 'double_3L_hole') {

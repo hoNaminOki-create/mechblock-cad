@@ -58,6 +58,8 @@ const PIN_AND_BUSH_COLORS: Record<string, string[]> = {
   pin_3L: ['BLU', 'BLK', 'LBG'],
   pin_3L_smooth: ['TAN', 'LBG'],
   pin_3L_bush: ['LBG', 'RED', 'BLK', 'TAN'],
+  pin_3L_center_hole: ['BLK', 'LBG', 'DBG'],
+  pin_double_65098: ['BLK', 'LBG', 'DBG'],
   pin_3_4: ['TAN', 'LBG', 'DBG'],
   pin_half: ['BLU', 'LBG', 'TAN'],
   pin_half_smooth: ['LBG', 'TAN', 'BLU'],
@@ -226,6 +228,29 @@ export function getAvailableColorsForPart(def?: PartDefinition): ColorOption[] {
 export function getDefaultColorHexForPart(def?: PartDefinition): string {
   const available = getAvailableColorsForPart(def);
   return available[0]?.hex ?? PART_COLORS[0].hex;
+}
+
+export function isDarkColorHex(hex: string): boolean {
+  const cleaned = hex.trim().replace('#', '');
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((ch) => ch + ch)
+          .join('')
+      : cleaned;
+  if (full.length !== 6) return false;
+  const r = Number.parseInt(full.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(full.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(full.slice(4, 6), 16) / 255;
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return false;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const maxC = Math.max(r, g, b);
+  return luminance < 0.22 || (luminance < 0.36 && maxC < 0.44);
+}
+
+export function getEdgeColorForPartColor(hex: string): string {
+  return isDarkColorHex(hex) ? '#f8fafc' : '#171717';
 }
 
 export function isRubberPart(def?: PartDefinition): boolean {

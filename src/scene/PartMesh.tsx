@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
-import { isMotorPart, isRubberPart, PARTS_CATALOG } from '../catalog/partsCatalog';
+import {
+  getEdgeColorForPartColor,
+  isMotorPart,
+  isRubberPart,
+  PARTS_CATALOG,
+} from '../catalog/partsCatalog';
 import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
 import {
   areConnectorsCompatible,
@@ -464,9 +469,7 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
                 ? '#fecaca'
                 : isSelected
                   ? '#dc2626'
-                  : isRubber
-                    ? '#09090b'
-                    : '#171717'
+                  : getEdgeColorForPartColor(displayColor)
             }
           />
         )}

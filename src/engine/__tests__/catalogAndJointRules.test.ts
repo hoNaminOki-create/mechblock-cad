@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  getDefaultColorHexForPart,
+  getEdgeColorForPartColor,
+  isDarkColorHex,
   isMotorPart,
   isRubberPart,
   PARTS_CATALOG,
@@ -1130,6 +1133,71 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
       expect(Math.max(Math.abs(box.max.x), Math.abs(box.max.y))).toBeCloseTo(expectedR, 0);
       // Pure LatheGeometry without merged BoxGeometry lugs keeps vertex count compact (< 1200)
       expect(geom.attributes.position.count).toBeLessThan(1200);
+    }
+  });
+
+  it('uses white outlines for black/dark colors and registers 87082, 65098 & Brickers Technic parts with aligned connector meshes', () => {
+    // White edge color for black, dark rubber, dark blue, dark red; dark edge color for bright colors
+    for (const darkHex of ['#1B2A34', '#20252a', '#0A3463', '#720E0F', '#184632', '#582A12']) {
+      expect(isDarkColorHex(darkHex)).toBe(true);
+      expect(getEdgeColorForPartColor(darkHex)).toBe('#f8fafc');
+    }
+    for (const lightHex of ['#C91A09', '#F2CD37', '#FFFFFF', '#A0A5A9', '#6C6E68']) {
+      expect(isDarkColorHex(lightHex)).toBe(false);
+      expect(getEdgeColorForPartColor(lightHex)).toBe('#171717');
+    }
+
+    // LEGO 87082-026 and 65098-026
+    const p87082 = PARTS_CATALOG.pin_3L_center_hole;
+    expect(p87082?.designId).toBe('87082');
+    expect(getDefaultColorHexForPart(p87082)).toBe('#1B2A34');
+    expect(p87082.connectors.filter((c) => c.type === 'PIN')).toHaveLength(2);
+    expect(p87082.connectors.some((c) => c.type === 'PIN_HOLE' && Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
+
+    const p65098 = PARTS_CATALOG.pin_double_65098;
+    expect(p65098?.designId).toBe('65098');
+    expect(getDefaultColorHexForPart(p65098)).toBe('#1B2A34');
+    expect(p65098.connectors.filter((c) => c.type === 'PIN')).toHaveLength(2);
+    expect(p65098.connectors.some((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
+
+    // Brickers Technic additions
+    for (const id of [
+      'conn_pin_15100',
+      'conn_hub_22961',
+      'conn_block_39793',
+      'conn_L_55615',
+      'conn_toggle_double_87408',
+      'conn_pin_3L_2pin_15461',
+      'brick_1x1_axle',
+      'beam_2x3_L_oval',
+      'frame_3x13',
+      'frame_4x4_brick',
+      'frame_6x8_brick',
+      'gear_12T_flat',
+      'gear_20T_flat',
+    ]) {
+      const def = PARTS_CATALOG[id];
+      expect(def, `Missing Brickers part: ${id}`).toBeDefined();
+      const geom = getPartGeometry(id);
+      geom.computeBoundingBox();
+      expect(geom.boundingBox).not.toBeNull();
+      expect(geom.attributes.position.count).toBeGreaterThan(0);
+    }
+
+    // Every connector geometry bounding box covers every connector localPosition accurately
+    for (const connPart of PARTS_LIST.filter((p) => p.category === 'connector')) {
+      const geom = getPartGeometry(connPart.id);
+      geom.computeBoundingBox();
+      const box = geom.boundingBox!;
+      for (const c of connPart.connectors) {
+        const [x, y, z] = c.localPosition;
+        expect(x, `${connPart.id}.${c.id} x`).toBeGreaterThanOrEqual(box.min.x - 2.5);
+        expect(x, `${connPart.id}.${c.id} x`).toBeLessThanOrEqual(box.max.x + 2.5);
+        expect(y, `${connPart.id}.${c.id} y`).toBeGreaterThanOrEqual(box.min.y - 2.5);
+        expect(y, `${connPart.id}.${c.id} y`).toBeLessThanOrEqual(box.max.y + 2.5);
+        expect(z, `${connPart.id}.${c.id} z`).toBeGreaterThanOrEqual(box.min.z - 2.5);
+        expect(z, `${connPart.id}.${c.id} z`).toBeLessThanOrEqual(box.max.z + 2.5);
+      }
     }
   });
 });

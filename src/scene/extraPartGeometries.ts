@@ -436,6 +436,69 @@ export function createPinDoubleBlockGeometry(
   def: PartDefinition,
   insetMm: number,
 ): THREE.BufferGeometry {
+  const variant = def.geometrySpec?.variant;
+  if (variant === 'double_axle_65098' || variant === 'double_3L_hole') {
+    const isAxle65098 = variant === 'double_axle_65098';
+    const r = Math.max(2.3, 3.7 - insetMm);
+    const depthY = Math.max(2.2, 7.6 - insetMm * 2);
+
+    // Central perpendicular barrel (AXLE_HOLE for 65098, PIN_HOLE for double_3L_hole)
+    const centerShape = new THREE.Shape();
+    centerShape.absarc(0, 0, r, 0, Math.PI * 2, false);
+    if (isAxle65098) {
+      centerShape.holes.push(createCrossAxlePath(insetMm));
+    } else {
+      const h = new THREE.Path();
+      h.absarc(0, 0, HOLE_RADIUS + insetMm * 0.4, 0, Math.PI * 2, true);
+      centerShape.holes.push(h);
+    }
+    const centerBarrel = new THREE.ExtrudeGeometry(centerShape, {
+      depth: depthY,
+      bevelEnabled: insetMm === 0,
+      bevelThickness: 0.14,
+      bevelSize: 0.1,
+      bevelSegments: 1,
+      curveSegments: 18,
+    });
+    centerBarrel.translate(0, 0, -depthY / 2);
+    centerBarrel.rotateX(-Math.PI / 2);
+
+    // Reinforced 3L bridge arms to x = +-STUD_PITCH (without plugging center bore)
+    const armLen = STUD_PITCH - 3.0;
+    const armH = Math.max(2.0, 7.2 - insetMm * 2);
+    const armD = Math.max(1.8, 3.4 - insetMm);
+    const armL = new THREE.BoxGeometry(armLen, armH, armD);
+    armL.translate(-3.1 - armLen / 2, 0, 0);
+    const armR = new THREE.BoxGeometry(armLen, armH, armD);
+    armR.translate(3.1 + armLen / 2, 0, 0);
+
+    // Two parallel friction pins at x = +-STUD_PITCH pointing +Z
+    const pinOffset = isAxle65098 ? STUD_PITCH : 0.5 * STUD_PITCH;
+    const shaftR = Math.max(1.2, 2.34 - insetMm);
+    const lipR = Math.max(1.3, 2.48 - insetMm);
+    const grooveR = Math.max(1.1, 2.12 - insetMm);
+    const collarR = Math.max(1.5, 2.95 - insetMm);
+    const pinPts = [
+      new THREE.Vector2(0, 0),
+      new THREE.Vector2(collarR, 0),
+      new THREE.Vector2(collarR, 1.0),
+      new THREE.Vector2(shaftR, 1.0),
+      new THREE.Vector2(shaftR, 6.0),
+      new THREE.Vector2(grooveR, 6.55),
+      new THREE.Vector2(lipR, 6.75),
+      new THREE.Vector2(lipR, 7.45),
+      new THREE.Vector2(shaftR - 0.45, 8.0 - insetMm),
+      new THREE.Vector2(0, 8.0 - insetMm),
+    ];
+    const pinA = new THREE.LatheGeometry(pinPts, insetMm > 0 ? 10 : 18);
+    pinA.rotateX(Math.PI / 2);
+    pinA.translate(-pinOffset, 0, 0);
+    const pinB = pinA.clone();
+    pinB.translate(pinOffset * 2, 0, 0);
+
+    return mergeNormalized([centerBarrel, armL, armR, pinA, pinB]);
+  }
+
   const len = def.lengthStuds * STUD_PITCH - 0.4 - insetMm * 2;
   const base = new THREE.BoxGeometry(len, 7.4 - insetMm * 2, 3.2 - insetMm);
   const pinA = new THREE.CylinderGeometry(2.3 - insetMm, 2.3 - insetMm, 8 - insetMm, 14);
