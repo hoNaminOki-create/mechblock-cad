@@ -18,6 +18,7 @@ import {
   applyPreviewMatricesToSolvedScene,
   snapGroupToConnector,
 } from '../engine/groupTransform';
+import { findMeshedGearPartners } from '../engine/gearMesh';
 import { solveMultiJoint } from '../engine/kinematicsSolver';
 import { detectInterferences } from '../solver/interferenceSolver';
 import {
@@ -25,7 +26,7 @@ import {
   solveSceneGraph,
 } from '../solver/sceneGraph';
 import { useCadStore } from '../store/useCadStore';
-import type { CameraPreset, PlacedPart } from '../types/cad';
+import type { CameraPreset, PlacedPart, SolvedScene } from '../types/cad';
 import { GhostPartMesh } from './GhostPartMesh';
 import { PartMesh } from './PartMesh';
 import { updateLiveViewportCamera } from './viewportCameraRef';
@@ -365,6 +366,277 @@ function RootGizmo({
   );
 }
 
+function MultiSelectionGizmo({
+  selectedIds,
+  mode,
+  controlsRef,
+  parts,
+  solvedScene,
+}: {
+  selectedIds: string[];
+  mode: 'translate' | 'rotate';
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  parts: Record<string, PlacedPart>;
+  solvedScene: SolvedScene;
+}) {
+  const anchorRef = useRef<THREE.Group>(null!);
+  const isDraggingRef = useRef(false);
+  const startMatrixRef = useRef<THREE.Matrix4 | null>(null);
+  const basePartsRef = useRef<Record<string, PlacedPart> | null>(null);
+  const baseSolvedRef = useRef<SolvedScene | null>(null);
+
+  const centroid = useMemo(() => {
+    const center = new THREE.Vector3();
+    let count = 0;
+    for (const id of selectedIds) {
+      const s = solvedScene[id];
+      if (!s) continue;
+      center.x += s.worldTransform.position[0];
+      center.y += s.worldTransform.position[1];
+      center.z += s.worldTransform.position[2];
+      count++;
+    }
+    if (count > 0) center.divideScalar(count);
+    return [center.x, center.y, center.z] as [number, number, number];
+  }, [selectedIds, solvedScene]);
+
+  const boxSegments = useMemo(() => {
+    const box = new THREE.Box3();
+    const tmp = new THREE.Vector3();
+    let hasPoint = false;
+    for (const id of selectedIds) {
+      const part = parts[id];
+      const solved = solvedScene[id];
+      if (!part || !solved) continue;
+      const def = PARTS_CATALOG[part.partTypeId];
+      tmp.set(...solved.worldTransform.position);
+      box.expandByPoint(tmp);
+      hasPoint = true;
+      for (const conn of def?.connectors ?? []) {
+        tmp.set(...conn.localPosition).applyMatrix4(solved.worldMatrix);
+        box.expandByPoint(tmp);
+      }
+    }
+    if (!hasPoint) return [];
+    box.expandByScalar(8);
+    const { min, max } = box;
+    const corners: [number, number, number][] = [
+      [min.x, min.y, min.z],
+      [max.x, min.y, min.z],
+      [max.x, max.y, min.z],
+      [min.x, max.y, min.z],
+      [min.x, min.y, max.z],
+      [max.x, min.y, max.z],
+      [max.x, max.y, max.z],
+      [min.x, max.y, max.z],
+    ];
+    const edgeIdx: [number, number][] = [
+      [0, 1], [1, 2], [2, 3], [3, 0],
+      [4, 5], [5, 6], [6, 7], [7, 4],
+      [0, 4], [1, 5], [2, 6], [3, 7],
+    ];
+    return edgeIdx.map(([a, b]) => [corners[a], corners[b]] as [[number, number, number], [number, number, number]]);
+  }, [selectedIds, parts, solvedScene]);
+
+  useEffect(() => {
+    if (!isDraggingRef.current && anchorRef.current) {
+      anchorRef.current.position.set(centroid[0], centroid[1], centroid[2]);
+      anchorRef.current.quaternion.set(0, 0, 0, 1);
+      anchorRef.current.scale.set(1, 1, 1);
+      anchorRef.current.updateMatrixWorld();
+    }
+  }, [centroid]);
+
+  return (
+    <>
+      {boxSegments.map((seg, i) => (
+        <Line
+          key={i}
+          points={seg}
+          color="#dc2626"
+          lineWidth={1.2}
+          dashed
+          dashSize={3}
+          gapSize={2}
+        />
+      ))}
+      <mesh position={centroid}>
+        <sphereGeometry args={[1.5, 12, 12]} />
+        <meshBasicMaterial color="#dc2626" transparent opacity={0.85} depthTest={false} />
+      </mesh>
+      <group ref={anchorRef} position={centroid} />
+      <TransformControls
+        object={anchorRef}
+        mode={mode}
+        translationSnap={4}
+        rotationSnap={Math.PI / 12}
+        size={0.85}
+        onMouseDown={() => {
+          if (!anchorRef.current) return;
+          isDraggingRef.current = true;
+          anchorRef.current.updateMatrixWorld();
+          startMatrixRef.current = anchorRef.current.matrixWorld.clone();
+          const st = useCadStore.getState();
+          basePartsRef.current = st.parts;
+          baseSolvedRef.current = st.computedAssembly.solvedScene;
+          st.pushHistorySnapshot();
+          if (controlsRef.current) controlsRef.current.enabled = false;
+        }}
+        onMouseUp={() => {
+          isDraggingRef.current = false;
+          startMatrixRef.current = null;
+          basePartsRef.current = null;
+          baseSolvedRef.current = null;
+          if (controlsRef.current) controlsRef.current.enabled = true;
+          useCadStore.getState().finalizeSelectedPartsTransform();
+        }}
+        onObjectChange={() => {
+          if (
+            !anchorRef.current ||
+            !startMatrixRef.current ||
+            !basePartsRef.current ||
+            !baseSolvedRef.current
+          ) {
+            return;
+          }
+          anchorRef.current.updateMatrixWorld();
+          const deltaMatrix = new THREE.Matrix4().multiplyMatrices(
+            anchorRef.current.matrixWorld,
+            startMatrixRef.current.clone().invert(),
+          );
+          useCadStore
+            .getState()
+            .applyDeltaMatrixToSelectedParts(
+              deltaMatrix,
+              basePartsRef.current,
+              baseSolvedRef.current,
+            );
+        }}
+      />
+    </>
+  );
+}
+
+function TwoPartJointMarkers({
+  idA,
+  idB,
+  parts,
+  solvedScene,
+}: {
+  idA: string;
+  idB: string;
+  parts: Record<string, PlacedPart>;
+  solvedScene: SolvedScene;
+}) {
+  const markers = useMemo(() => {
+    const pA = parts[idA];
+    const pB = parts[idB];
+    const sA = solvedScene[idA];
+    const sB = solvedScene[idB];
+    if (!pA || !pB || !sA || !sB) return [];
+
+    const zAxis = new THREE.Vector3(0, 0, 1);
+    const items: {
+      key: string;
+      pos: [number, number, number];
+      quat: [number, number, number, number];
+      color: string;
+      line?: [[number, number, number], [number, number, number]];
+    }[] = [];
+
+    const pushConnectorRing = (
+      key: string,
+      partId: string,
+      connectorId: string,
+      color: string,
+    ) => {
+      const p = parts[partId];
+      const s = solvedScene[partId];
+      if (!p || !s) return;
+      const def = PARTS_CATALOG[p.partTypeId];
+      const conn = def?.connectors.find((c) => c.id === connectorId);
+      if (!conn) return;
+      const worldPos = new THREE.Vector3(...conn.localPosition).applyMatrix4(s.worldMatrix);
+      const worldAxis = new THREE.Vector3(...conn.localDirection)
+        .transformDirection(s.worldMatrix)
+        .normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(zAxis, worldAxis);
+      items.push({
+        key,
+        pos: [worldPos.x, worldPos.y, worldPos.z],
+        quat: [q.x, q.y, q.z, q.w],
+        color,
+      });
+    };
+
+    if (pA.parentConnection?.parentInstanceId === idB) {
+      pushConnectorRing(`tree_${idA}_p`, idB, pA.parentConnection.parentConnectorId, '#10b981');
+      pushConnectorRing(`tree_${idA}_c`, idA, pA.parentConnection.myConnectorId, '#059669');
+    }
+    if (pB.parentConnection?.parentInstanceId === idA) {
+      pushConnectorRing(`tree_${idB}_p`, idA, pB.parentConnection.parentConnectorId, '#10b981');
+      pushConnectorRing(`tree_${idB}_c`, idB, pB.parentConnection.myConnectorId, '#059669');
+    }
+
+    (pA.secondaryConstraints ?? []).forEach((sc, idx) => {
+      if (sc.targetInstanceId === idB) {
+        pushConnectorRing(`loop_${idA}_${idx}`, idA, sc.myConnectorId, '#f59e0b');
+      }
+    });
+    (pB.secondaryConstraints ?? []).forEach((sc, idx) => {
+      if (sc.targetInstanceId === idA) {
+        pushConnectorRing(`loop_${idB}_${idx}`, idB, sc.myConnectorId, '#f59e0b');
+      }
+    });
+
+    const gearMatch = findMeshedGearPartners(idA, parts, PARTS_CATALOG, solvedScene).find(
+      (mp) => mp.partnerId === idB,
+    );
+    if (gearMatch) {
+      const posA = sA.worldTransform.position;
+      const posB = sB.worldTransform.position;
+      items.push({
+        key: `gear_${idA}_${idB}`,
+        pos: [
+          (posA[0] + posB[0]) / 2,
+          (posA[1] + posB[1]) / 2,
+          (posA[2] + posB[2]) / 2,
+        ],
+        quat: [0, 0, 0, 1],
+        color: '#2563eb',
+        line: [posA, posB],
+      });
+    }
+
+    return items;
+  }, [idA, idB, parts, solvedScene]);
+
+  if (markers.length === 0) return null;
+
+  return (
+    <group>
+      {markers.map((m) => (
+        <group key={m.key}>
+          <mesh position={m.pos} quaternion={m.quat}>
+            <torusGeometry args={[3.8, 0.55, 12, 32]} />
+            <meshBasicMaterial color={m.color} transparent opacity={0.95} depthTest={false} />
+          </mesh>
+          {m.line && (
+            <Line
+              points={m.line}
+              color={m.color}
+              lineWidth={2}
+              dashed
+              dashSize={2.5}
+              gapSize={1.5}
+            />
+          )}
+        </group>
+      ))}
+    </group>
+  );
+}
+
 export function CadViewport() {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const partsGroupRef = useRef<THREE.Group | null>(null);
@@ -373,6 +645,8 @@ export function CadViewport() {
 
   const parts = useCadStore((s) => s.parts);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
+  const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
+  const multiGizmoMode = useCadStore((s) => s.multiGizmoMode);
   const computedAssembly = useCadStore((s) => s.computedAssembly);
   const dragTarget = useCadStore((s) => s.dragTarget);
   const groupDrag = useCadStore((s) => s.groupDrag);
@@ -586,7 +860,16 @@ export function CadViewport() {
     return set;
   }, [collisions]);
 
+  const isMultiSelected = selectedInstanceIds.length > 1;
+  const showMultiGizmo =
+    isMultiSelected &&
+    toolMode === 'select' &&
+    !movingInstanceId &&
+    !groupDrag &&
+    multiGizmoMode !== 'off';
+
   const selectedRootPart =
+    !isMultiSelected &&
     showTransformGizmo &&
     toolMode === 'select' &&
     !movingInstanceId &&
@@ -776,6 +1059,25 @@ export function CadViewport() {
 
         {selectedRootPart && (
           <RootGizmo part={selectedRootPart} controlsRef={controlsRef} />
+        )}
+
+        {showMultiGizmo && (
+          <MultiSelectionGizmo
+            selectedIds={selectedInstanceIds}
+            mode={multiGizmoMode === 'rotate' ? 'rotate' : 'translate'}
+            controlsRef={controlsRef}
+            parts={activeParts}
+            solvedScene={solvedScene}
+          />
+        )}
+
+        {selectedInstanceIds.length === 2 && toolMode === 'select' && !movingInstanceId && (
+          <TwoPartJointMarkers
+            idA={selectedInstanceIds[0]}
+            idB={selectedInstanceIds[1]}
+            parts={activeParts}
+            solvedScene={solvedScene}
+          />
         )}
 
         {dragLinePoints && (

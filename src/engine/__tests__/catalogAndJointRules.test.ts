@@ -1147,17 +1147,18 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
       expect(getEdgeColorForPartColor(lightHex)).toBe('#171717');
     }
 
-    // LEGO 87082-026 and 65098-026
+    // LEGO 87082 (Element 4560175) and 65098 (4-pin + center axle hole)
     const p87082 = PARTS_CATALOG.pin_3L_center_hole;
     expect(p87082?.designId).toBe('87082');
-    expect(getDefaultColorHexForPart(p87082)).toBe('#1B2A34');
+    expect(p87082?.elementId).toBe('4560175');
+    expect(getDefaultColorHexForPart(p87082)).toBe('#A0A5A9');
     expect(p87082.connectors.filter((c) => c.type === 'PIN')).toHaveLength(2);
     expect(p87082.connectors.some((c) => c.type === 'PIN_HOLE' && Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
 
     const p65098 = PARTS_CATALOG.pin_double_65098;
     expect(p65098?.designId).toBe('65098');
     expect(getDefaultColorHexForPart(p65098)).toBe('#1B2A34');
-    expect(p65098.connectors.filter((c) => c.type === 'PIN')).toHaveLength(2);
+    expect(p65098.connectors.filter((c) => c.type === 'PIN')).toHaveLength(4);
     expect(p65098.connectors.some((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
 
     // Brickers Technic additions
@@ -1199,5 +1200,91 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
         expect(z, `${connPart.id}.${c.id} z`).toBeLessThanOrEqual(box.max.z + 2.5);
       }
     }
+  });
+
+  it('registers Google Doc part additions (4211888, 6261372, 6259823), preserves orientation on copy-paste free move, and transforms multi-select groups rigidly', () => {
+    // 1. Google Doc part numbers & exact LDraw connector layouts
+    const p32138 = PARTS_CATALOG.pin_double_32138;
+    expect(p32138?.designId).toBe('32138');
+    expect(p32138?.elementId).toBe('4211888');
+    expect(p32138.connectors.filter((c) => c.type === 'PIN')).toHaveLength(4);
+    expect(p32138.connectors.some((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
+
+    const p6536 = PARTS_CATALOG.conn_perp_1x1;
+    expect(p6536?.designId).toBe('6536');
+    expect(p6536?.elementId).toBe('6261372');
+    expect(p6536.connectors.some((c) => c.type === 'PIN_HOLE' && Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    expect(p6536.connectors.some((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
+
+    const p41678 = PARTS_CATALOG.conn_perp_double_split_41678;
+    expect(p41678?.designId).toBe('41678');
+    expect(p41678?.elementId).toBe('6259823');
+    expect(p41678.connectors.some((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
+    expect(p41678.connectors.filter((c) => c.type === 'PIN_HOLE' && Math.abs(c.localDirection[2]) > 0.9)).toHaveLength(2);
+
+    for (const pid of ['pin_double_32138', 'conn_perp_1x1', 'conn_perp_double_split_41678']) {
+      const geom = getPartGeometry(pid);
+      const posAttr = geom.attributes.position;
+      expect(posAttr.count).toBeGreaterThan(0);
+      for (let i = 0; i < posAttr.array.length; i++) {
+        expect(Number.isFinite(posAttr.array[i])).toBe(true);
+      }
+      geom.computeBoundingBox();
+      expect(geom.boundingBox).not.toBeNull();
+    }
+
+    // 2. Copy & paste preserves rotated world orientation and enters free-move
+    const qRot = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.PI / 3, 0)).normalize();
+    const rotQuat: [number, number, number, number] = [qRot.x, qRot.y, qRot.z, qRot.w];
+    useCadStore.getState().addRootPart('beam_5L', '#C91A09', [0, 0, 0], rotQuat);
+    const origId = Object.keys(useCadStore.getState().parts)[0];
+    useCadStore.getState().selectPart(origId);
+    useCadStore.getState().copySelectedParts();
+    useCadStore.getState().pasteCopiedParts();
+
+    const afterPaste = useCadStore.getState();
+    const pastedId = afterPaste.movingInstanceId;
+    expect(pastedId).toBeTruthy();
+    expect(pastedId).not.toBe(origId);
+    const pastedQuat = new THREE.Quaternion(...afterPaste.placeOrientationQuat).normalize();
+    expect(Math.abs(pastedQuat.dot(qRot))).toBeGreaterThan(0.999);
+
+    afterPaste.commitMoveToRootPosition([48, 24, 0], afterPaste.placeOrientationQuat);
+    const committedPart = useCadStore.getState().parts[pastedId!];
+    const committedQuat = new THREE.Quaternion(
+      ...(committedPart.rootTransform?.quaternion ?? [0, 0, 0, 1]),
+    ).normalize();
+    expect(Math.abs(committedQuat.dot(qRot))).toBeGreaterThan(0.999);
+
+    // 3. Multi-select batch translate & rotate preserve rigid inter-part distance
+    useCadStore.getState().clearScene();
+    // Anchor first part (ensureAtLeastOneGrounded grounds the anchor, leaving the 2 target beams free)
+    useCadStore.getState().addRootPart('beam_3L', '#A0A5A9', [-80, -80, 0]);
+    useCadStore.getState().addRootPart('beam_5L', '#C91A09', [0, 0, 0]);
+    useCadStore.getState().addRootPart('beam_7L', '#0055BF', [80, 0, 0]);
+    const allIds = Object.keys(useCadStore.getState().parts);
+    const b1 = allIds[1];
+    const b2 = allIds[2];
+
+    useCadStore.getState().setSelectedParts([b1, b2]);
+    useCadStore.getState().translateSelectedParts([8, 16, 0], true);
+    const afterTrans = useCadStore.getState();
+    expect(afterTrans.parts[b1].rootTransform?.position).toEqual([8, 16, 0]);
+    expect(afterTrans.parts[b2].rootTransform?.position).toEqual([88, 16, 0]);
+
+    const p1Before = new THREE.Vector3(...afterTrans.computedAssembly.solvedScene[b1].worldTransform.position);
+    const p2Before = new THREE.Vector3(...afterTrans.computedAssembly.solvedScene[b2].worldTransform.position);
+    const distBefore = p1Before.distanceTo(p2Before);
+
+    useCadStore.getState().rotateSelectedParts('Y', Math.PI / 2, true);
+    const afterRot = useCadStore.getState();
+    const p1After = new THREE.Vector3(...afterRot.computedAssembly.solvedScene[b1].worldTransform.position);
+    const p2After = new THREE.Vector3(...afterRot.computedAssembly.solvedScene[b2].worldTransform.position);
+    expect(p1After.distanceTo(p2After)).toBeCloseTo(distBefore, 3);
+    // Centroid was [48, 16, 0]; rotating [8,16,0] and [88,16,0] +90 deg around Y places them at [48,16,+40] and [48,16,-40]
+    expect(p1After.x).toBeCloseTo(48, 3);
+    expect(p1After.z).toBeCloseTo(40, 3);
+    expect(p2After.x).toBeCloseTo(48, 3);
+    expect(p2After.z).toBeCloseTo(-40, 3);
   });
 });

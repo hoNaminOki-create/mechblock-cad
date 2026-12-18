@@ -376,6 +376,7 @@ export type ParametricPartSpec = (
         | 'clip'
         | 'double_plate'
         | 'double_3L_hole'
+        | 'double_axle_32138'
         | 'double_axle_65098'
         | 'center_pin_hole'
         | 'axle_mid_hole'
@@ -427,17 +428,18 @@ export type ParametricPartSpec = (
       catalogNumber?: number;
       subcategory?: string;
     }
-) & { designId?: string };
+) & { designId?: string; elementId?: string };
 
 /**
  * Generates a PartDefinition (with geometrySpec and stud-unit JointOrigin Matrix4s)
  * from a compact parametric specification.
  */
 export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
-  const meta: Pick<PartDefinition, 'catalogNumber' | 'subcategory' | 'designId'> = {
+  const meta: Pick<PartDefinition, 'catalogNumber' | 'subcategory' | 'designId' | 'elementId'> = {
     ...(spec.catalogNumber !== undefined ? { catalogNumber: spec.catalogNumber } : {}),
     ...(spec.subcategory !== undefined ? { subcategory: spec.subcategory } : {}),
     ...(spec.designId !== undefined ? { designId: spec.designId } : {}),
+    ...(spec.elementId !== undefined ? { elementId: spec.elementId } : {}),
   };
 
   switch (spec.kind) {
@@ -1160,7 +1162,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           geometrySpec: { kind: 'pin_bar_holder', variant },
         };
       }
-      if (variant === 'double_axle_65098') {
+      if (variant === 'double_axle_65098' || variant === 'double_axle_32138') {
         return {
           ...meta,
           id: spec.id,
@@ -1170,17 +1172,35 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
           connectors: [
             createConnectorFromStuds({
-              id: 'pin_a',
-              label: 'ピン A',
+              id: 'pin_a1',
+              label: 'ピン A (-X/-Z)',
               type: 'PIN',
-              posStuds: [-1, 0, 0.5],
+              posStuds: [-0.5, 0, -1],
+              direction: [0, 0, -1],
               lengthStuds: 1,
             }),
             createConnectorFromStuds({
-              id: 'pin_b',
-              label: 'ピン B',
+              id: 'pin_a2',
+              label: 'ピン B (+X/-Z)',
               type: 'PIN',
-              posStuds: [1, 0, 0.5],
+              posStuds: [0.5, 0, -1],
+              direction: [0, 0, -1],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_b1',
+              label: 'ピン C (-X/+Z)',
+              type: 'PIN',
+              posStuds: [-0.5, 0, 1],
+              direction: [0, 0, 1],
+              lengthStuds: 1,
+            }),
+            createConnectorFromStuds({
+              id: 'pin_b2',
+              label: 'ピン D (+X/+Z)',
+              type: 'PIN',
+              posStuds: [0.5, 0, 1],
+              direction: [0, 0, 1],
               lengthStuds: 1,
             }),
             createConnectorFromStuds({

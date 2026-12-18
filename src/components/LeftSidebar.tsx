@@ -75,6 +75,7 @@ export function LeftSidebar() {
       return (
         p.name.toLowerCase().includes(q) ||
         p.id.toLowerCase().includes(q) ||
+        (p.elementId ?? '').toLowerCase().includes(q) ||
         (p.designId ?? '').toLowerCase().includes(q) ||
         (p.subcategory ?? '').toLowerCase().includes(q) ||
         String(p.catalogNumber ?? '').includes(q)
@@ -308,9 +309,9 @@ export function LeftSidebar() {
                     >
                       {item.name}
                     </span>
-                    {item.designId && (
+                    {(item.elementId || item.designId) && (
                       <span className="text-[9px] font-mono text-neutral-500 leading-none mt-0.5">
-                        #{item.designId}
+                        #{item.elementId ?? item.designId}
                       </span>
                     )}
                   </div>

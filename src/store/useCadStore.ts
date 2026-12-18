@@ -197,6 +197,19 @@ interface CadState {
   placeAngleOffset: number;
   placeSlideOffset: number;
   placeFlipped: boolean;
+  placeOrientationQuat: [number, number, number, number];
+  multiGizmoMode: 'translate' | 'rotate' | 'off';
+  clipboard: {
+    parts: {
+      tempKey: string;
+      partTypeId: string;
+      color: string;
+      worldPos: [number, number, number];
+      worldQuat: [number, number, number, number];
+      parentTempKey?: string;
+      parentConnection?: ParentConnection;
+    }[];
+  } | null;
 
   // Minimal UI collapsible panels & modals
   leftPanelOpen: boolean;
@@ -209,6 +222,7 @@ interface CadState {
   toggleRightPanel: () => void;
   toggleMotionBar: () => void;
   setRenderModalOpen: (open: boolean) => void;
+  setMultiGizmoMode: (mode: 'translate' | 'rotate' | 'off') => void;
   attachAxleToMotorOutput: (motorInstanceId: string) => void;
   attachMatchingPartToWheelOrTire: (instanceId: string, targetPartTypeId: string) => void;
   enableDriverAndPlay: (targetInstanceId: string, motorSpec?: { defaultRpm: number; defaultMode?: 'continuous' | 'pingpong' | 'clamp'; defaultMinDeg?: number; defaultMaxDeg?: number }) => void;
@@ -302,7 +316,25 @@ interface CadState {
     quaternionOverride?: [number, number, number, number],
   ) => void;
   duplicateSelectedPart: () => void;
+  copySelectedParts: () => void;
+  pasteCopiedParts: () => void;
+  translateSelectedParts: (
+    delta: [number, number, number],
+    recordHistory?: boolean,
+  ) => void;
+  rotateSelectedParts: (
+    axis: 'X' | 'Y' | 'Z',
+    angleRad: number,
+    recordHistory?: boolean,
+  ) => void;
+  applyDeltaMatrixToSelectedParts: (
+    deltaMatrix: THREE.Matrix4,
+    baseParts: Record<string, PlacedPart>,
+    baseSolvedScene: SolvedScene,
+  ) => void;
+  finalizeSelectedPartsTransform: () => void;
   rotatePlacement: (deltaRad: number) => void;
+  rotatePlacementAxis: (axis: 'X' | 'Y' | 'Z', deltaRad: number) => void;
   slidePlacement: (deltaMm: number) => void;
   cyclePlacementConnector: () => void;
   togglePlacementFlip: () => void;
@@ -1247,6 +1279,9 @@ export const useCadStore = create<CadState>((set, get) => ({
   placeAngleOffset: 0,
   placeSlideOffset: 0,
   placeFlipped: false,
+  placeOrientationQuat: [0, 0, 0, 1],
+  multiGizmoMode: 'translate',
+  clipboard: null,
   leftPanelOpen: true,
   rightPanelOpen: true,
   motionBarOpen: true,
@@ -1256,6 +1291,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
   toggleMotionBar: () => set((s) => ({ motionBarOpen: !s.motionBarOpen })),
   setRenderModalOpen: (open) => set({ renderModalOpen: open }),
+  setMultiGizmoMode: (mode) => set({ multiGizmoMode: mode }),
 
   setToolMode: (mode) => {
     if (mode === 'joint') {
@@ -3023,12 +3059,13 @@ export const useCadStore = create<CadState>((set, get) => ({
       placeAngleOffset: 0,
       placeSlideOffset: 0,
       placeFlipped: false,
+      placeOrientationQuat: [0, 0, 0, 1],
       statusMessage: {
         type: 'info',
         text:
           mode === 'drag'
-            ? `${def?.name ?? partTypeId} をドラッグ中: 3Dビュー内で離すと配置・スナップ（←→で回転、Tabで穴切替）`
-            : `${def?.name ?? partTypeId} を配置中: 左クリックで配置 / 右クリック・Escで終了 / ←→で回転`,
+            ? `${def?.name ?? partTypeId} をドラッグ中: 3Dビュー内で離すと配置・スナップ（矢印キーで回転、Tabで穴切替）`
+            : `${def?.name ?? partTypeId} を配置中: 左クリックで配置 / 右クリック・Escで終了 / 矢印キーで回転`,
       },
     }));
   },
@@ -3041,6 +3078,10 @@ export const useCadStore = create<CadState>((set, get) => ({
     const def = PARTS_CATALOG[part.partTypeId];
     const pc = part.parentConnection;
     const myIdx = pc && def ? Math.max(0, def.connectors.findIndex((c) => c.id === pc.myConnectorId)) : 0;
+    const solvedQuat: [number, number, number, number] =
+      state.computedAssembly.solvedScene[instanceId]?.worldTransform.quaternion ??
+      part.rootTransform?.quaternion ??
+      [0, 0, 0, 1];
 
     set({
       toolMode: 'select',
@@ -3056,12 +3097,13 @@ export const useCadStore = create<CadState>((set, get) => ({
       placeAngleOffset: pc?.angleOffset ?? 0,
       placeSlideOffset: pc?.slideOffset ?? 0,
       placeFlipped: Boolean(pc?.flipped),
+      placeOrientationQuat: [solvedQuat[0], solvedQuat[1], solvedQuat[2], solvedQuat[3]],
       statusMessage: {
         type: 'info',
         text:
           mode === 'drag'
-            ? `${def?.name ?? instanceId} をドラッグ移動中: コネクタに近づけて離すとスナップ（←/→で90°回転、Tabで穴切替）`
-            : `${def?.name ?? instanceId} を移動中: 接続先をクリックしてスナップ（←/→で90°回転、Tabで穴切替、Escでキャンセル）`,
+            ? `${def?.name ?? instanceId} をドラッグ移動中: コネクタに近づけて離すとスナップ（矢印キーで回転、Tabで穴切替）`
+            : `${def?.name ?? instanceId} を移動中: クリックで配置・スナップ（矢印キーで回転、Tabで穴切替、Escでキャンセル）`,
       },
     });
   },
@@ -3602,34 +3644,501 @@ export const useCadStore = create<CadState>((set, get) => ({
     }));
   },
 
-  duplicateSelectedPart: () => {
+  copySelectedParts: () => {
     const state = get();
-    const selectedId = state.selectedInstanceId;
-    if (!selectedId) return;
-    const selected = state.parts[selectedId];
-    if (!selected) return;
+    const ids =
+      state.selectedInstanceIds.length > 0
+        ? state.selectedInstanceIds
+        : state.selectedInstanceId
+          ? [state.selectedInstanceId]
+          : [];
+    const validIds = ids.filter((id) => Boolean(state.parts[id]));
+    if (validIds.length === 0) return;
+
+    const selectedSet = new Set(validIds);
+    const solvedScene = state.computedAssembly.solvedScene;
+    const copied = validIds.map((id) => {
+      const p = state.parts[id];
+      const solved = solvedScene[id];
+      const pos: [number, number, number] = solved
+        ? [...solved.worldTransform.position]
+        : [...(p.rootTransform?.position ?? [0, 0, 0])];
+      const quat: [number, number, number, number] = solved
+        ? [...solved.worldTransform.quaternion]
+        : [...(p.rootTransform?.quaternion ?? [0, 0, 0, 1])];
+      const parentInSet =
+        p.parentConnection && selectedSet.has(p.parentConnection.parentInstanceId);
+      return {
+        tempKey: id,
+        partTypeId: p.partTypeId,
+        color: p.color,
+        worldPos: pos,
+        worldQuat: quat,
+        ...(parentInSet && p.parentConnection
+          ? {
+              parentTempKey: p.parentConnection.parentInstanceId,
+              parentConnection: { ...p.parentConnection },
+            }
+          : {}),
+      };
+    });
 
     set({
-      activePartTypeId: selected.partTypeId,
-      activeColor: selected.color,
-      toolMode: 'place',
-      placeMode: 'click',
-      movingInstanceId: null,
-      moveMode: null,
-      jointDraft: { ...INITIAL_JOINT_DRAFT },
-      placeConnectorIndex: 0,
-      placeAngleOffset: selected.parentConnection?.angleOffset ?? 0,
-      placeSlideOffset: 0,
-      placeFlipped: Boolean(selected.parentConnection?.flipped),
+      clipboard: { parts: copied },
       statusMessage: {
         type: 'info',
-        text: '複製配置モード: 接続先をクリックすると同じパーツを配置できます。',
+        text:
+          copied.length === 1
+            ? `${PARTS_CATALOG[copied[0].partTypeId]?.name ?? copied[0].partTypeId} をコピーしました（Ctrl+V で同じ向きのまま自由配置）`
+            : `${copied.length} 個のパーツをコピーしました（Ctrl+V で貼り付け）`,
       },
     });
   },
 
+  pasteCopiedParts: () => {
+    const state = get();
+    const clip = state.clipboard;
+    if (!clip || clip.parts.length === 0) return;
+
+    state.pushHistorySnapshot();
+
+    if (clip.parts.length === 1) {
+      const item = clip.parts[0];
+      const def = PARTS_CATALOG[item.partTypeId];
+      if (!def) return;
+      const newId = createInstanceId(def.category);
+      const offsetPos: [number, number, number] = [
+        item.worldPos[0] + STUD_PITCH * 2,
+        item.worldPos[1],
+        item.worldPos[2],
+      ];
+      const nextParts: Record<string, PlacedPart> = {
+        ...cloneParts(state.parts),
+        [newId]: {
+          instanceId: newId,
+          partTypeId: item.partTypeId,
+          color: item.color,
+          grounded: false,
+          parentConnection: null,
+          rootTransform: {
+            position: offsetPos,
+            quaternion: [...item.worldQuat],
+          },
+          secondaryConstraints: [],
+        },
+      };
+      const finalParts = ensureAtLeastOneGrounded(nextParts);
+      const computed = computeWithState(finalParts, 0);
+
+      set((prev) => ({
+        parts: finalParts,
+        activePartTypeId: item.partTypeId,
+        activeColor: item.color,
+        toolMode: 'select',
+        movingInstanceId: newId,
+        moveMode: 'click',
+        placeMode: null,
+        groupDrag: null,
+        contextMenu: null,
+        selectedInstanceId: newId,
+        selectedInstanceIds: [newId],
+        jointDraft: { ...INITIAL_JOINT_DRAFT },
+        isPlaying: false,
+        motionTimeSec: 0,
+        placeConnectorIndex: 0,
+        placeAngleOffset: 0,
+        placeSlideOffset: 0,
+        placeFlipped: false,
+        placeOrientationQuat: [...item.worldQuat],
+        isDirty: false,
+        computeVersion: prev.computeVersion + 1,
+        computedAssembly: computed,
+        statusMessage: {
+          type: 'info',
+          text: `${def.name} を同じ向きで貼り付け中: クリックで自由配置（矢印キーで回転、Escでその場に確定）`,
+        },
+      }));
+      return;
+    }
+
+    // Multi-part paste preserving all relative positions, orientations, and internal joints
+    const idMap = new Map<string, string>();
+    const nextParts = cloneParts(state.parts);
+    const createdIds: string[] = [];
+
+    for (const item of clip.parts) {
+      const def = PARTS_CATALOG[item.partTypeId];
+      if (!def) continue;
+      const newId = createInstanceId(def.category);
+      idMap.set(item.tempKey, newId);
+      createdIds.push(newId);
+    }
+
+    for (const item of clip.parts) {
+      const newId = idMap.get(item.tempKey);
+      if (!newId) continue;
+      const mappedParentId = item.parentTempKey ? idMap.get(item.parentTempKey) : undefined;
+      if (mappedParentId && item.parentConnection) {
+        nextParts[newId] = {
+          instanceId: newId,
+          partTypeId: item.partTypeId,
+          color: item.color,
+          grounded: false,
+          parentConnection: {
+            ...item.parentConnection,
+            parentInstanceId: mappedParentId,
+          },
+          secondaryConstraints: [],
+        };
+      } else {
+        nextParts[newId] = {
+          instanceId: newId,
+          partTypeId: item.partTypeId,
+          color: item.color,
+          grounded: false,
+          parentConnection: null,
+          rootTransform: {
+            position: [
+              item.worldPos[0] + STUD_PITCH * 2,
+              item.worldPos[1],
+              item.worldPos[2],
+            ],
+            quaternion: [...item.worldQuat],
+          },
+          secondaryConstraints: [],
+        };
+      }
+    }
+
+    const finalParts = ensureAtLeastOneGrounded(nextParts);
+    const computed = computeWithState(finalParts, 0);
+    set((prev) => ({
+      parts: finalParts,
+      selectedInstanceIds: createdIds,
+      selectedInstanceId: createdIds[createdIds.length - 1] ?? null,
+      toolMode: 'select',
+      movingInstanceId: null,
+      moveMode: null,
+      groupDrag: null,
+      isPlaying: false,
+      motionTimeSec: 0,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+      statusMessage: {
+        type: 'success',
+        text: `${createdIds.length} 個のパーツを同じ向きで貼り付けました。矢印キーやギズモで移動・回転できます。`,
+      },
+    }));
+  },
+
+  duplicateSelectedPart: () => {
+    const state = get();
+    state.copySelectedParts();
+    state.pasteCopiedParts();
+  },
+
+  translateSelectedParts: (delta, recordHistory = true) => {
+    const state = get();
+    const ids =
+      state.selectedInstanceIds.length > 0
+        ? state.selectedInstanceIds
+        : state.selectedInstanceId
+          ? [state.selectedInstanceId]
+          : [];
+    const validIds = ids.filter((id) => Boolean(state.parts[id]));
+    if (validIds.length === 0) return;
+
+    const solvedScene = state.computedAssembly.solvedScene;
+    const movableRootIds = new Set<string>();
+    const movableAllIds = new Set<string>();
+
+    for (const id of validIds) {
+      const grp = getMovableGroupForDrag(id, state.parts, PARTS_CATALOG, solvedScene);
+      if (grp.isGroundedGroup) continue;
+      for (const mid of grp.groupIds) {
+        movableAllIds.add(mid);
+        if (!state.parts[mid]?.parentConnection) {
+          movableRootIds.add(mid);
+        }
+      }
+    }
+
+    if (movableRootIds.size === 0) {
+      set({
+        statusMessage: {
+          type: 'info',
+          text: '空間固定されたパーツを含んでいるため一括移動できません。',
+        },
+      });
+      return;
+    }
+
+    if (recordHistory) state.pushHistorySnapshot();
+    const nextParts = cloneParts(state.parts);
+    for (const rootId of movableRootIds) {
+      const cur = nextParts[rootId];
+      if (!cur || cur.parentConnection) continue;
+      const curPos = cur.rootTransform?.position ?? [0, 0, 0];
+      const curQuat = cur.rootTransform?.quaternion ?? [0, 0, 0, 1];
+      nextParts[rootId] = {
+        ...cur,
+        rootTransform: {
+          position: [
+            curPos[0] + delta[0],
+            curPos[1] + delta[1],
+            curPos[2] + delta[2],
+          ],
+          quaternion: [...curQuat],
+        },
+      };
+    }
+
+    const finalParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, Array.from(movableAllIds));
+    const computed = computeWithState(finalParts, 0);
+    set((prev) => ({
+      parts: finalParts,
+      isPlaying: false,
+      motionTimeSec: 0,
+      dragTarget: null,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+    }));
+  },
+
+  rotateSelectedParts: (axis, angleRad, recordHistory = true) => {
+    const state = get();
+    const ids =
+      state.selectedInstanceIds.length > 0
+        ? state.selectedInstanceIds
+        : state.selectedInstanceId
+          ? [state.selectedInstanceId]
+          : [];
+    const validIds = ids.filter((id) => Boolean(state.parts[id]));
+    if (validIds.length === 0) return;
+
+    const solvedScene = state.computedAssembly.solvedScene;
+    const movableRootIds = new Set<string>();
+    const movableAllIds = new Set<string>();
+
+    for (const id of validIds) {
+      const grp = getMovableGroupForDrag(id, state.parts, PARTS_CATALOG, solvedScene);
+      if (grp.isGroundedGroup) continue;
+      for (const mid of grp.groupIds) {
+        movableAllIds.add(mid);
+        if (!state.parts[mid]?.parentConnection) {
+          movableRootIds.add(mid);
+        }
+      }
+    }
+
+    if (movableRootIds.size === 0) {
+      set({
+        statusMessage: {
+          type: 'info',
+          text: '空間固定されたパーツを含んでいるため一括回転できません。',
+        },
+      });
+      return;
+    }
+
+    // Pivot around centroid of the selected parts
+    const pivot = new THREE.Vector3();
+    let count = 0;
+    for (const id of validIds) {
+      const s = solvedScene[id];
+      if (!s) continue;
+      pivot.x += s.worldTransform.position[0];
+      pivot.y += s.worldTransform.position[1];
+      pivot.z += s.worldTransform.position[2];
+      count++;
+    }
+    if (count > 0) pivot.divideScalar(count);
+
+    const axisVec =
+      axis === 'X'
+        ? new THREE.Vector3(1, 0, 0)
+        : axis === 'Y'
+          ? new THREE.Vector3(0, 1, 0)
+          : new THREE.Vector3(0, 0, 1);
+    const deltaMat = new THREE.Matrix4()
+      .makeTranslation(pivot.x, pivot.y, pivot.z)
+      .multiply(new THREE.Matrix4().makeRotationAxis(axisVec, angleRad))
+      .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+
+    if (recordHistory) state.pushHistorySnapshot();
+    const nextParts = cloneParts(state.parts);
+    const pVec = new THREE.Vector3();
+    const qVec = new THREE.Quaternion();
+    const sVec = new THREE.Vector3();
+
+    for (const rootId of movableRootIds) {
+      const cur = nextParts[rootId];
+      if (!cur || cur.parentConnection) continue;
+      const baseMat =
+        solvedScene[rootId]?.worldMatrix.clone() ??
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(...(cur.rootTransform?.position ?? [0, 0, 0])),
+          new THREE.Quaternion(...(cur.rootTransform?.quaternion ?? [0, 0, 0, 1])).normalize(),
+          new THREE.Vector3(1, 1, 1),
+        );
+      const nextMat = new THREE.Matrix4().multiplyMatrices(deltaMat, baseMat);
+      nextMat.decompose(pVec, qVec, sVec);
+      qVec.normalize();
+      nextParts[rootId] = {
+        ...cur,
+        rootTransform: {
+          position: [pVec.x, pVec.y, pVec.z],
+          quaternion: [qVec.x, qVec.y, qVec.z, qVec.w],
+        },
+      };
+    }
+
+    const finalParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, Array.from(movableAllIds));
+    const computed = computeWithState(finalParts, 0);
+    set((prev) => ({
+      parts: finalParts,
+      isPlaying: false,
+      motionTimeSec: 0,
+      dragTarget: null,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+    }));
+  },
+
+  applyDeltaMatrixToSelectedParts: (deltaMatrix, baseParts, baseSolvedScene) => {
+    const state = get();
+    const ids =
+      state.selectedInstanceIds.length > 0
+        ? state.selectedInstanceIds
+        : state.selectedInstanceId
+          ? [state.selectedInstanceId]
+          : [];
+    const movableRootIds = new Set<string>();
+    for (const id of ids) {
+      const grp = getMovableGroupForDrag(id, baseParts, PARTS_CATALOG, baseSolvedScene);
+      if (grp.isGroundedGroup) continue;
+      for (const mid of grp.groupIds) {
+        if (!baseParts[mid]?.parentConnection) {
+          movableRootIds.add(mid);
+        }
+      }
+    }
+    if (movableRootIds.size === 0) return;
+
+    const nextParts = cloneParts(state.parts);
+    const pVec = new THREE.Vector3();
+    const qVec = new THREE.Quaternion();
+    const sVec = new THREE.Vector3();
+
+    for (const rootId of movableRootIds) {
+      const basePart = baseParts[rootId];
+      if (!basePart || basePart.parentConnection) continue;
+      const baseMat = baseSolvedScene[rootId]?.worldMatrix;
+      if (!baseMat) continue;
+      const nextMat = new THREE.Matrix4().multiplyMatrices(deltaMatrix, baseMat);
+      nextMat.decompose(pVec, qVec, sVec);
+      qVec.normalize();
+      nextParts[rootId] = {
+        ...nextParts[rootId],
+        rootTransform: {
+          position: [pVec.x, pVec.y, pVec.z],
+          quaternion: [qVec.x, qVec.y, qVec.z, qVec.w],
+        },
+      };
+    }
+
+    const computed = computeWithState(nextParts, 0);
+    set((prev) => ({
+      parts: nextParts,
+      isPlaying: false,
+      motionTimeSec: 0,
+      dragTarget: null,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+    }));
+  },
+
+  finalizeSelectedPartsTransform: () => {
+    const state = get();
+    const ids =
+      state.selectedInstanceIds.length > 0
+        ? state.selectedInstanceIds
+        : state.selectedInstanceId
+          ? [state.selectedInstanceId]
+          : [];
+    if (ids.length === 0) return;
+
+    const solvedScene = state.computedAssembly.solvedScene;
+    const allIds = new Set<string>();
+    for (const id of ids) {
+      for (const subId of collectSubtreeIds(state.parts, id)) {
+        allIds.add(subId);
+      }
+      const grp = getMovableGroupForDrag(id, state.parts, PARTS_CATALOG, solvedScene);
+      for (const gId of grp.groupIds) allIds.add(gId);
+    }
+
+    let nextParts = cloneParts(state.parts);
+    let autoJoinedCount = 0;
+    if (state.autoPinJoinEnabled) {
+      const aj = autoJoinNearbyFasteners(nextParts, PARTS_CATALOG, Array.from(allIds));
+      if (aj.joinedCount > 0) {
+        nextParts = ensureAtLeastOneGrounded(aj.parts);
+        autoJoinedCount = aj.joinedCount;
+      }
+    }
+    nextParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, Array.from(allIds));
+    const computed = computeWithState(nextParts, 0);
+    set((prev) => ({
+      parts: nextParts,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+      ...(autoJoinedCount > 0
+        ? {
+            statusMessage: {
+              type: 'success',
+              text: `一括配置でピン自動接合（${autoJoinedCount} 箇所）を接続しました。`,
+            },
+          }
+        : {}),
+    }));
+  },
+
   rotatePlacement: (deltaRad) =>
-    set((s) => ({ placeAngleOffset: s.placeAngleOffset + deltaRad })),
+    set((s) => {
+      const qCur = new THREE.Quaternion(...s.placeOrientationQuat).normalize();
+      const qDelta = new THREE.Quaternion().setFromAxisAngle(
+        new THREE.Vector3(0, 0, 1),
+        deltaRad,
+      );
+      const qNext = qDelta.multiply(qCur).normalize();
+      return {
+        placeAngleOffset: s.placeAngleOffset + deltaRad,
+        placeOrientationQuat: [qNext.x, qNext.y, qNext.z, qNext.w],
+      };
+    }),
+
+  rotatePlacementAxis: (axis, deltaRad) =>
+    set((s) => {
+      const axisVec =
+        axis === 'X'
+          ? new THREE.Vector3(1, 0, 0)
+          : axis === 'Y'
+            ? new THREE.Vector3(0, 1, 0)
+            : new THREE.Vector3(0, 0, 1);
+      const qCur = new THREE.Quaternion(...s.placeOrientationQuat).normalize();
+      const qDelta = new THREE.Quaternion().setFromAxisAngle(axisVec, deltaRad);
+      const qNext = qDelta.multiply(qCur).normalize();
+      return {
+        ...(axis === 'Z' ? { placeAngleOffset: s.placeAngleOffset + deltaRad } : {}),
+        placeOrientationQuat: [qNext.x, qNext.y, qNext.z, qNext.w],
+      };
+    }),
 
   slidePlacement: (deltaMm) =>
     set((s) => ({ placeSlideOffset: s.placeSlideOffset + deltaMm })),

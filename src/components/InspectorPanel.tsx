@@ -125,10 +125,23 @@ export function InspectorPanel() {
   const openJointToolForPart = useCadStore((s) => s.openJointToolForPart);
   const togglePlay = useCadStore((s) => s.togglePlay);
   const resetMotion = useCadStore((s) => s.resetMotion);
+  const multiGizmoMode = useCadStore((s) => s.multiGizmoMode);
+  const setMultiGizmoMode = useCadStore((s) => s.setMultiGizmoMode);
+  const translateSelectedParts = useCadStore((s) => s.translateSelectedParts);
+  const rotateSelectedParts = useCadStore((s) => s.rotateSelectedParts);
+  const copySelectedParts = useCadStore((s) => s.copySelectedParts);
+  const pasteCopiedParts = useCadStore((s) => s.pasteCopiedParts);
+  const clipboard = useCadStore((s) => s.clipboard);
 
   const [activeTab, setActiveTab] = useState<InspectorTab>('basic');
   const [expandedJointKey, setExpandedJointKey] = useState<string | null>(null);
   const [swapTargetId, setSwapTargetId] = useState<string>('');
+
+  const getConnectorLabel = (partId: string, connectorId: string) => {
+    const p = parts[partId];
+    const pDef = p ? PARTS_CATALOG[p.partTypeId] : undefined;
+    return pDef?.connectors.find((c) => c.id === connectorId)?.label ?? connectorId;
+  };
 
   useEffect(() => {
     setExpandedJointKey(null);
@@ -165,6 +178,80 @@ export function InspectorPanel() {
     }
     const batchColors = Array.from(unionColorsMap.values());
 
+    // Pairwise joints & bridges when exactly 2 parts are selected
+    const pairJointInfo =
+      selectedList.length === 2
+        ? (() => {
+            const pA = selectedList[0];
+            const pB = selectedList[1];
+            const idA = pA.instanceId;
+            const idB = pB.instanceId;
+
+            const directTree: {
+              ownerId: string;
+              partnerId: string;
+              pc: ParentConnection;
+            }[] = [];
+            if (pA.parentConnection?.parentInstanceId === idB) {
+              directTree.push({ ownerId: idA, partnerId: idB, pc: pA.parentConnection });
+            }
+            if (pB.parentConnection?.parentInstanceId === idA) {
+              directTree.push({ ownerId: idB, partnerId: idA, pc: pB.parentConnection });
+            }
+
+            const directLoops: {
+              ownerId: string;
+              partnerId: string;
+              constraintIndex: number;
+              sc: SecondaryConstraint;
+            }[] = [];
+            (pA.secondaryConstraints ?? []).forEach((sc, idx) => {
+              if (sc.targetInstanceId === idB) {
+                directLoops.push({ ownerId: idA, partnerId: idB, constraintIndex: idx, sc });
+              }
+            });
+            (pB.secondaryConstraints ?? []).forEach((sc, idx) => {
+              if (sc.targetInstanceId === idA) {
+                directLoops.push({ ownerId: idB, partnerId: idA, constraintIndex: idx, sc });
+              }
+            });
+
+            const meshedGear = findMeshedGearPartners(
+              idA,
+              parts,
+              PARTS_CATALOG,
+              computedAssembly.solvedScene,
+            ).find((mp) => mp.partnerId === idB);
+
+            const neighborsOf = (targetId: string) => {
+              const adj = new Set<string>();
+              const targetPart = parts[targetId];
+              if (targetPart?.parentConnection) {
+                adj.add(targetPart.parentConnection.parentInstanceId);
+              }
+              for (const sc of targetPart?.secondaryConstraints ?? []) {
+                adj.add(sc.targetInstanceId);
+              }
+              for (const other of Object.values(parts)) {
+                if (other.parentConnection?.parentInstanceId === targetId) {
+                  adj.add(other.instanceId);
+                }
+                for (const sc of other.secondaryConstraints ?? []) {
+                  if (sc.targetInstanceId === targetId) adj.add(other.instanceId);
+                }
+              }
+              return adj;
+            };
+            const adjA = neighborsOf(idA);
+            const adjB = neighborsOf(idB);
+            const sharedBridges = Array.from(adjA).filter(
+              (nid) => nid !== idA && nid !== idB && adjB.has(nid) && Boolean(parts[nid]),
+            );
+
+            return { pA, pB, directTree, directLoops, meshedGear, sharedBridges };
+          })()
+        : null;
+
     return (
       <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
         <div className="flex items-start justify-between gap-2 pb-2 border-b border-neutral-200">
@@ -173,17 +260,368 @@ export function InspectorPanel() {
               複数選択 ({selectedList.length} 個)
             </h2>
             <p className="text-[11px] text-neutral-500">
-              一括ドラッグ移動・カラー変更・削除が可能です
+              一括移動・回転・コピー・カラー変更が可能です
             </p>
           </div>
-          <button
-            type="button"
-            onClick={deleteSelectedParts}
-            title="選択パーツをまとめて削除 (Delete)"
-            className="p-1.5 rounded text-red-600 hover:bg-red-50 cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={copySelectedParts}
+              title="選択パーツをコピー (Ctrl+C)"
+              className="p-1.5 rounded text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+            >
+              <Copy className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={deleteSelectedParts}
+              title="選択パーツをまとめて削除 (Delete)"
+              className="p-1.5 rounded text-red-600 hover:bg-red-50 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 2パーツ間のジョイント表示 */}
+        {pairJointInfo && (
+          <div className="p-2.5 rounded-lg bg-red-50/60 border border-red-200 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+                <GitCommitHorizontal className="w-3.5 h-3.5 text-red-600" />
+                2パーツ間のジョイント
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-red-200 text-red-700 font-semibold">
+                {pairJointInfo.directTree.length +
+                  pairJointInfo.directLoops.length +
+                  (pairJointInfo.meshedGear ? 1 : 0)}{' '}
+                件
+              </span>
+            </div>
+
+            {pairJointInfo.directTree.map((item) => {
+              const ownerPart = parts[item.ownerId];
+              const ownerDef = ownerPart ? PARTS_CATALOG[ownerPart.partTypeId] : undefined;
+              const parentPart = parts[item.pc.parentInstanceId];
+              const parentDef = parentPart ? PARTS_CATALOG[parentPart.partTypeId] : undefined;
+              const parentConnDef = parentDef?.connectors.find(
+                (c) => c.id === item.pc.parentConnectorId,
+              );
+              const childConnDef = ownerDef?.connectors.find(
+                (c) => c.id === item.pc.myConnectorId,
+              );
+              const crossLocked = isAxleCrossLocked(
+                parentConnDef?.type,
+                childConnDef?.type,
+                parentConnDef,
+                childConnDef,
+              );
+              const jointType = sanitizeJointTypeForConnectors(
+                item.pc.jointType ?? 'revolute',
+                parentConnDef?.type,
+                childConnDef?.type,
+                parentConnDef,
+                childConnDef,
+              );
+              const angleDeg = Math.round(item.pc.angleOffset * RAD_TO_DEG * 10) / 10;
+
+              return (
+                <div
+                  key={`tree_${item.ownerId}`}
+                  className="p-2 rounded bg-white border border-neutral-200 space-y-1.5 text-[11px]"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-neutral-900 text-white text-[10px] font-semibold">
+                      {JOINT_SHORT_LABEL[jointType]}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => detachJoint(item.ownerId)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer"
+                      title="このジョイントを解除"
+                    >
+                      <Unlink className="w-3 h-3" />
+                      <span>解除</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-neutral-700 leading-snug">
+                    <span className="font-semibold text-neutral-900">
+                      {parentDef?.name ?? item.pc.parentInstanceId}
+                    </span>{' '}
+                    ({getConnectorLabel(item.pc.parentInstanceId, item.pc.parentConnectorId)})
+                    <br />
+                    ↔{' '}
+                    <span className="font-semibold text-neutral-900">
+                      {ownerDef?.name ?? item.ownerId}
+                    </span>{' '}
+                    ({getConnectorLabel(item.ownerId, item.pc.myConnectorId)})
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={jointType}
+                      disabled={crossLocked}
+                      onChange={(e) =>
+                        updateParentConnection(
+                          item.ownerId,
+                          { jointType: e.target.value as JointType },
+                          true,
+                        )
+                      }
+                      className="flex-1 px-1.5 py-1 rounded border border-neutral-300 bg-white text-[11px] text-neutral-900"
+                    >
+                      {JOINT_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateParentConnection(
+                          item.ownerId,
+                          { flipped: !item.pc.flipped },
+                          true,
+                        )
+                      }
+                      title="向きを180°反転"
+                      className="p-1 rounded border border-neutral-300 hover:bg-neutral-100 text-neutral-700 cursor-pointer"
+                    >
+                      <FlipHorizontal2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {(jointType === 'revolute' || jointType === 'cylindrical') && (
+                    <div className="flex items-center justify-between gap-1 pt-0.5">
+                      <span className="text-[10px] font-mono text-neutral-600">
+                        角度: {angleDeg}°
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {[-90, -15, 0, 15, 90].map((deg) => (
+                          <button
+                            key={deg}
+                            type="button"
+                            onClick={() =>
+                              updateParentConnection(
+                                item.ownerId,
+                                {
+                                  angleOffset:
+                                    deg === 0 ? 0 : item.pc.angleOffset + deg * DEG_TO_RAD,
+                                },
+                                true,
+                              )
+                            }
+                            className="px-1.5 py-0.5 rounded bg-neutral-100 hover:bg-red-100 text-[10px] font-mono text-neutral-800 cursor-pointer"
+                          >
+                            {deg === 0 ? '0°' : deg > 0 ? `+${deg}` : `${deg}`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {pairJointInfo.directLoops.map((loop) => (
+              <div
+                key={`loop_${loop.ownerId}_${loop.constraintIndex}`}
+                className="p-2 rounded bg-white border border-neutral-200 space-y-1 text-[11px]"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-600 text-white text-[10px] font-semibold">
+                    ループ合致
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => flipMateSolution(loop.ownerId, loop.constraintIndex)}
+                      className="px-1.5 py-0.5 rounded text-[10px] border border-neutral-300 hover:bg-neutral-100 cursor-pointer"
+                    >
+                      反転
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        removeSecondaryConstraint(loop.ownerId, loop.constraintIndex)
+                      }
+                      className="px-1.5 py-0.5 rounded text-[10px] text-red-600 border border-red-200 hover:bg-red-50 cursor-pointer"
+                    >
+                      解除
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[10px] text-neutral-700">
+                  {getConnectorLabel(loop.ownerId, loop.sc.myConnectorId)} ↔{' '}
+                  {getConnectorLabel(loop.partnerId, loop.sc.targetConnectorId)}
+                </div>
+              </div>
+            ))}
+
+            {pairJointInfo.meshedGear && (
+              <div className="p-2 rounded bg-emerald-50 border border-emerald-200 text-[11px] flex items-center justify-between">
+                <span className="font-semibold text-emerald-950 flex items-center gap-1">
+                  <Zap className="w-3.5 h-3.5 text-emerald-600" />
+                  ギア噛み合い
+                </span>
+                <span className="font-mono text-[10px] text-emerald-800">
+                  比 {Math.abs(pairJointInfo.meshedGear.ratio).toFixed(2)}x (距離{' '}
+                  {pairJointInfo.meshedGear.actualCenterDist.toFixed(1)}mm)
+                </span>
+              </div>
+            )}
+
+            {pairJointInfo.sharedBridges.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold text-neutral-600">
+                  仲介パーツ経由の接続 ({pairJointInfo.sharedBridges.length} 件):
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {pairJointInfo.sharedBridges.map((bid) => {
+                    const bDef = PARTS_CATALOG[parts[bid].partTypeId];
+                    return (
+                      <button
+                        key={bid}
+                        type="button"
+                        onClick={() => selectPart(bid)}
+                        className="px-2 py-0.5 rounded-full bg-white border border-neutral-300 hover:border-red-400 text-[10px] text-neutral-800 cursor-pointer"
+                      >
+                        {bDef?.name ?? bid}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {pairJointInfo.directTree.length === 0 &&
+              pairJointInfo.directLoops.length === 0 &&
+              !pairJointInfo.meshedGear && (
+                <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-600 pt-0.5">
+                  <span>直接のジョイントはありません</span>
+                  <button
+                    type="button"
+                    onClick={() => openJointToolForPart(pairJointInfo.pA.instanceId)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-neutral-900 hover:bg-red-600 text-white text-[10px] font-semibold cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>接続する</span>
+                  </button>
+                </div>
+              )}
+          </div>
+        )}
+
+        {/* まとめて移動・回転・コピー */}
+        <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-2">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+              <Move className="w-3.5 h-3.5 text-red-600" />
+              一括移動・回転
+            </span>
+            <div className="inline-flex rounded border border-neutral-300 bg-white overflow-hidden">
+              {(
+                [
+                  { id: 'translate', label: '移動' },
+                  { id: 'rotate', label: '回転' },
+                  { id: 'off', label: 'OFF' },
+                ] as const
+              ).map((modeOpt) => (
+                <button
+                  key={modeOpt.id}
+                  type="button"
+                  onClick={() => setMultiGizmoMode(modeOpt.id)}
+                  className={`px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                    multiGizmoMode === modeOpt.id
+                      ? 'bg-red-600 text-white'
+                      : 'text-neutral-700 hover:bg-neutral-100'
+                  }`}
+                >
+                  {modeOpt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={copySelectedParts}
+              className="flex items-center justify-center gap-1 py-1.5 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-[11px] font-medium text-neutral-800 cursor-pointer"
+            >
+              <Copy className="w-3 h-3" />
+              <span>コピー (Ctrl+C)</span>
+            </button>
+            <button
+              type="button"
+              onClick={pasteCopiedParts}
+              disabled={!clipboard || clipboard.parts.length === 0}
+              className="flex items-center justify-center gap-1 py-1.5 rounded border border-neutral-300 bg-white hover:bg-red-50 disabled:opacity-40 text-[11px] font-medium text-neutral-800 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              <span>貼付 (Ctrl+V)</span>
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px] text-neutral-600">
+              <span className="font-semibold text-neutral-800 flex items-center gap-1">
+                <RotateCw className="w-3 h-3 text-red-600" />
+                まとめて回転（矢印キー可）
+              </span>
+              <span className="font-mono">←→:Y / ↑↓:X / Q,E:Z</span>
+            </div>
+            {(['X', 'Y', 'Z'] as const).map((axis) => (
+              <div key={axis} className="flex items-center gap-1">
+                <span className="w-5 text-[10px] font-mono font-bold text-neutral-700">
+                  {axis}
+                </span>
+                {[-90, -15, 15, 90].map((deg) => (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() => rotateSelectedParts(axis, deg * DEG_TO_RAD, true)}
+                    className="flex-1 py-1 rounded bg-white hover:bg-red-50 border border-neutral-200 hover:border-red-300 text-[10px] font-mono text-neutral-800 cursor-pointer"
+                  >
+                    {deg > 0 ? `+${deg}°` : `${deg}°`}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-1 pt-1 border-t border-neutral-200">
+            <div className="text-[10px] font-semibold text-neutral-800">
+              まとめて移動 (mm)
+            </div>
+            {(
+              [
+                { axis: 'X', vec: [1, 0, 0] as const },
+                { axis: 'Y', vec: [0, 1, 0] as const },
+                { axis: 'Z', vec: [0, 0, 1] as const },
+              ] as const
+            ).map(({ axis, vec }) => (
+              <div key={axis} className="flex items-center gap-1">
+                <span className="w-5 text-[10px] font-mono font-bold text-neutral-700">
+                  {axis}
+                </span>
+                {[-8, -4, 4, 8].map((mm) => (
+                  <button
+                    key={mm}
+                    type="button"
+                    onClick={() =>
+                      translateSelectedParts(
+                        [vec[0] * mm, vec[1] * mm, vec[2] * mm],
+                        true,
+                      )
+                    }
+                    className="flex-1 py-1 rounded bg-white hover:bg-red-50 border border-neutral-200 hover:border-red-300 text-[10px] font-mono text-neutral-800 cursor-pointer"
+                  >
+                    {mm > 0 ? `+${mm}` : `${mm}`}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
         </div>
 
         <div>
@@ -215,7 +653,7 @@ export function InspectorPanel() {
               選択解除
             </button>
           </div>
-          <div className="space-y-1 overflow-y-auto max-h-72 pr-1">
+          <div className="space-y-1 overflow-y-auto max-h-48 pr-1">
             {selectedList.map((sp) => {
               const spDef = PARTS_CATALOG[sp.partTypeId];
               return (
@@ -468,12 +906,6 @@ export function InspectorPanel() {
   const driverMode: MotionPlayMode = driver.mode ?? 'continuous';
   const activeDrivers = Object.values(parts).filter((p) => p.driver?.enabled);
 
-  const getConnectorLabel = (partId: string, connectorId: string) => {
-    const p = parts[partId];
-    const pDef = p ? PARTS_CATALOG[p.partTypeId] : undefined;
-    return pDef?.connectors.find((c) => c.id === connectorId)?.label ?? connectorId;
-  };
-
   return (
     <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
       {/* Header + Distinct Part Action Toolbar */}
@@ -494,7 +926,8 @@ export function InspectorPanel() {
             </div>
             <p className="text-[11px] font-mono text-neutral-600 mt-0.5">
               {selected.instanceId}
-              {def.designId ? ` · #${def.designId}` : ''}
+              {def.elementId ? ` · パーツ番号: ${def.elementId}` : ''}
+              {def.designId ? ` (ID: ${def.designId})` : ''}
             </p>
           </div>
           {selected.grounded && (

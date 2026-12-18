@@ -580,11 +580,13 @@ export function findCollisionFreeRootPosition(
   candidateColor: string,
   basePosition: [number, number, number],
   angleOffset: number,
+  quaternionOverride?: [number, number, number, number],
 ): { position: [number, number, number]; hasCollision: boolean } {
   const zOffsets = [0, STUD_PITCH, -STUD_PITCH, STUD_PITCH * 2, -STUD_PITCH * 2, STUD_PITCH * 3, -STUD_PITCH * 3];
   const tempId = '__collision_probe_root__';
   const qz = Math.sin(angleOffset / 2);
   const qw = Math.cos(angleOffset / 2);
+  const quat: [number, number, number, number] = quaternionOverride ?? [0, 0, qz, qw];
 
   for (const dz of zOffsets) {
     const pos: [number, number, number] = [basePosition[0], basePosition[1], basePosition[2] + dz];
@@ -596,7 +598,7 @@ export function findCollisionFreeRootPosition(
         color: candidateColor,
         rootTransform: {
           position: pos,
-          quaternion: [0, 0, qz, qw],
+          quaternion: quat,
         },
         parentConnection: null,
         secondaryConstraints: [],

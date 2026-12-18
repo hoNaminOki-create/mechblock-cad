@@ -1217,7 +1217,92 @@ function createConnectorDrivenGeometry(def: PartDefinition, insetMm: number): TH
   return mergeNormalized(parts);
 }
 
+function createCrossBlock6536Geometry(insetMm: number): THREE.BufferGeometry {
+  const rOuter = Math.max(2.3, 3.7 - insetMm);
+  const depth = Math.max(2.2, 7.6 - insetMm * 2);
+
+  // Z-axis round pin barrel at (0, 0, 0)
+  const pinBarrel = buildHollowBarrelGeometry(
+    rOuter,
+    HOLE_RADIUS + insetMm * 0.4,
+    depth,
+    insetMm,
+    false,
+  );
+
+  // Y-axis grooved axle bushing barrel at (STUD_PITCH, 0, 0) (LDraw 6536.dat)
+  const endFlangeDepth = Math.max(0.8, 1.5 - insetMm * 0.2);
+  const flangeTop = buildHollowBarrelGeometry(rOuter, HOLE_RADIUS, endFlangeDepth, insetMm, true);
+  flangeTop.rotateX(-Math.PI / 2);
+  flangeTop.translate(STUD_PITCH, depth / 2 - endFlangeDepth / 2, 0);
+
+  const flangeBot = buildHollowBarrelGeometry(rOuter, HOLE_RADIUS, endFlangeDepth, insetMm, true);
+  flangeBot.rotateX(-Math.PI / 2);
+  flangeBot.translate(STUD_PITCH, -depth / 2 + endFlangeDepth / 2, 0);
+
+  const waistDepth = Math.max(1.2, depth - endFlangeDepth * 2 + 0.2);
+  const waistR = Math.max(2.2, 3.15 - insetMm * 0.8);
+  const axleWaist = buildHollowBarrelGeometry(waistR, HOLE_RADIUS, waistDepth, insetMm, true);
+  axleWaist.rotateX(-Math.PI / 2);
+  axleWaist.translate(STUD_PITCH, 0, 0);
+
+  // Tangent side web joining pin barrel (x <= 3.7) to axle bushing (x >= 4.85) without plugging either bore
+  const web = new THREE.BoxGeometry(3.2, Math.max(2.0, 7.2 - insetMm * 2), Math.max(2.0, 5.8 - insetMm * 2));
+  web.translate(STUD_PITCH / 2, 0, 0);
+
+  return mergeNormalized([pinBarrel, flangeTop, flangeBot, axleWaist, web]);
+}
+
+function createCrossBlock41678Geometry(insetMm: number): THREE.BufferGeometry {
+  const rOuter = Math.max(2.3, 3.7 - insetMm);
+  const depthZ = Math.max(2.2, 7.6 - insetMm * 2);
+
+  // Horizontal 2L cross-axle tube along X at y = 0 (x in [-7.6, +7.6])
+  const axleTube = buildHollowBarrelGeometry(
+    rOuter,
+    HOLE_RADIUS,
+    Math.max(6.0, 15.2 - insetMm * 2),
+    insetMm,
+    true,
+  );
+  axleTube.rotateY(Math.PI / 2);
+
+  // Twin parallel Z-axis pin barrels at (-4, 8, 0) and (+4, 8, 0) (LDraw 41678.dat)
+  const pinBarrelL = buildHollowBarrelGeometry(
+    rOuter,
+    HOLE_RADIUS + insetMm * 0.4,
+    depthZ,
+    insetMm,
+    false,
+  );
+  pinBarrelL.translate(-0.5 * STUD_PITCH, STUD_PITCH, 0);
+
+  const pinBarrelR = buildHollowBarrelGeometry(
+    rOuter,
+    HOLE_RADIUS + insetMm * 0.4,
+    depthZ,
+    insetMm,
+    false,
+  );
+  pinBarrelR.translate(0.5 * STUD_PITCH, STUD_PITCH, 0);
+
+  // Clean vertical side webs bridging y = 0 axle tube to y = 8 twin pin barrels
+  const pillarL = new THREE.BoxGeometry(2.6, 5.0, Math.max(2.0, depthZ - 0.6));
+  pillarL.translate(-0.5 * STUD_PITCH - 2.1, 4.0, 0);
+  const pillarR = new THREE.BoxGeometry(2.6, 5.0, Math.max(2.0, depthZ - 0.6));
+  pillarR.translate(0.5 * STUD_PITCH + 2.1, 4.0, 0);
+
+  return mergeNormalized([axleTube, pinBarrelL, pinBarrelR, pillarL, pillarR]);
+}
+
 function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  const variant = def.geometrySpec?.variant;
+  if (variant === 'perp_1x1') {
+    return createCrossBlock6536Geometry(insetMm);
+  }
+  if (variant === 'double_split_41678') {
+    return createCrossBlock41678Geometry(insetMm);
+  }
   return createConnectorDrivenGeometry(def, insetMm);
 }
 

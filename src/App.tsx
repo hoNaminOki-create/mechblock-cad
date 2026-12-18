@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { STUD_PITCH } from './catalog/partsCatalog';
 import { snapSlideOffsetMm } from './engine/kinematicsSolver';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LeftSidebar } from './components/LeftSidebar';
@@ -35,6 +34,18 @@ export function App() {
         } else {
           state.undo();
         }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && key === 'c') {
+        e.preventDefault();
+        state.copySelectedParts();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && key === 'v') {
+        e.preventDefault();
+        state.pasteCopiedParts();
         return;
       }
 
@@ -129,41 +140,14 @@ export function App() {
         return;
       }
 
-      let rotateDeg = 0;
-      if (e.key === 'ArrowLeft') rotateDeg = e.shiftKey ? 15 : 90;
-      else if (e.key === 'ArrowRight') rotateDeg = e.shiftKey ? -15 : -90;
-      else if (key === 'q') rotateDeg = e.shiftKey ? 1 : 15;
-      else if (key === 'e') rotateDeg = e.shiftKey ? -1 : -15;
-      else if (key === 'r') rotateDeg = 90;
-
-      if (rotateDeg !== 0) {
-        e.preventDefault();
-        const deltaRad = (rotateDeg * Math.PI) / 180;
-        if (isGhostActive) {
-          state.rotatePlacement(deltaRad);
-        } else if (state.selectedInstanceId) {
-          const sel = state.parts[state.selectedInstanceId];
-          if (sel?.parentConnection) {
-            state.updateParentConnection(
-              sel.instanceId,
-              { angleOffset: sel.parentConnection.angleOffset + deltaRad },
-              true,
-            );
-          }
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault();
         const dir = e.key === 'ArrowUp' ? 1 : -1;
-        const stepMm = e.altKey ? 0.5 : e.shiftKey ? 4 : STUD_PITCH;
-        const fine = e.altKey;
-        const notch: 4 | 8 = e.shiftKey ? 4 : 8;
+        const stepMm = 0.5;
         if (isGhostActive) {
           const targetSlide = snapSlideOffsetMm(state.placeSlideOffset + dir * stepMm, {
-            stepMm: notch,
-            fine,
+            stepMm: 4,
+            fine: true,
           });
           state.slidePlacement(targetSlide - state.placeSlideOffset);
         } else if (state.selectedInstanceId) {
@@ -171,7 +155,7 @@ export function App() {
           if (sel?.parentConnection) {
             const targetSlide = snapSlideOffsetMm(
               sel.parentConnection.slideOffset + dir * stepMm,
-              { stepMm: notch, fine },
+              { stepMm: 4, fine: true },
             );
             state.updateParentConnection(
               sel.instanceId,
@@ -180,6 +164,45 @@ export function App() {
             );
           }
         }
+        return;
+      }
+
+      let rotateSpec: { axis: 'X' | 'Y' | 'Z'; deg: number } | null = null;
+      if (e.key === 'ArrowLeft') rotateSpec = { axis: 'Y', deg: e.shiftKey ? 15 : 90 };
+      else if (e.key === 'ArrowRight') rotateSpec = { axis: 'Y', deg: e.shiftKey ? -15 : -90 };
+      else if (e.key === 'ArrowUp') rotateSpec = { axis: 'X', deg: e.shiftKey ? 15 : 90 };
+      else if (e.key === 'ArrowDown') rotateSpec = { axis: 'X', deg: e.shiftKey ? -15 : -90 };
+      else if (key === 'q') rotateSpec = { axis: 'Z', deg: e.shiftKey ? 1 : 15 };
+      else if (key === 'e') rotateSpec = { axis: 'Z', deg: e.shiftKey ? -1 : -15 };
+      else if (key === 'r') rotateSpec = { axis: 'Z', deg: 90 };
+
+      if (rotateSpec) {
+        e.preventDefault();
+        const deltaRad = (rotateSpec.deg * Math.PI) / 180;
+        if (isGhostActive) {
+          state.rotatePlacementAxis(rotateSpec.axis, deltaRad);
+          if (rotateSpec.axis === 'Y') {
+            useCadStore.setState((s) => ({
+              placeAngleOffset: s.placeAngleOffset + deltaRad,
+            }));
+          }
+        } else if (state.selectedInstanceIds.length > 1) {
+          state.rotateSelectedParts(rotateSpec.axis, deltaRad, true);
+        } else if (state.selectedInstanceId) {
+          const sel = state.parts[state.selectedInstanceId];
+          if (!sel?.parentConnection) {
+            state.rotateSelectedParts(rotateSpec.axis, deltaRad, true);
+          } else if (rotateSpec.axis === 'X') {
+            state.rotateSelectedParts('X', deltaRad, true);
+          } else {
+            state.updateParentConnection(
+              sel.instanceId,
+              { angleOffset: sel.parentConnection.angleOffset + deltaRad },
+              true,
+            );
+          }
+        }
+        return;
       }
     };
 

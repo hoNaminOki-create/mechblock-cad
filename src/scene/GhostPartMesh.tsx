@@ -90,6 +90,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
   const placeAngleOffset = useCadStore((s) => s.placeAngleOffset);
   const placeSlideOffset = useCadStore((s) => s.placeSlideOffset);
   const placeFlipped = useCadStore((s) => s.placeFlipped);
+  const placeOrientationQuat = useCadStore((s) => s.placeOrientationQuat);
 
   const isActive = toolMode === 'place' || movingInstanceId !== null;
   const ghostPartTypeId = movingInstanceId
@@ -573,13 +574,17 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
       const gx = Math.round(tmpHit.x / 4) * 4;
       const gy = Math.round(tmpHit.y / 4) * 4;
       const gz = placeSlideOffset;
-      const qz = Math.sin(placeAngleOffset / 2);
-      const qw = Math.cos(placeAngleOffset / 2);
+      const baseQuat: [number, number, number, number] = [
+        placeOrientationQuat[0],
+        placeOrientationQuat[1],
+        placeOrientationQuat[2],
+        placeOrientationQuat[3],
+      ];
 
       // Center-to-center gear meshing snap when placing/moving a gear near an existing gear
       const freeCandidateMat = new THREE.Matrix4().compose(
         new THREE.Vector3(tmpHit.x, tmpHit.y, gz),
-        new THREE.Quaternion(0, 0, qz, qw).normalize(),
+        new THREE.Quaternion(...baseQuat).normalize(),
         new THREE.Vector3(1, 1, 1),
       );
       const gearSnap = getGearConnectorSpec(ghostDef)
@@ -593,7 +598,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         : null;
 
       let finalWorldPos: [number, number, number] = [gx, gy, gz];
-      let finalWorldQuat: [number, number, number, number] = [0, 0, qz, qw];
+      let finalWorldQuat: [number, number, number, number] = baseQuat;
       let hasCollision = false;
       let isGearMeshSnap = false;
 
@@ -611,7 +616,8 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
           }
         }
       } else {
-        const cacheKey = `${gx}_${gy}_${gz}_${placeAngleOffset.toFixed(4)}_${interferenceEnabled}`;
+        const quatKey = baseQuat.map((v) => v.toFixed(4)).join(',');
+        const cacheKey = `${gx}_${gy}_${gz}_${quatKey}_${interferenceEnabled}`;
         let resolvedRoot = rootPosCacheRef.current?.key === cacheKey
           ? rootPosCacheRef.current.result
           : null;
@@ -625,6 +631,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
                 ghostColor,
                 [gx, gy, gz],
                 placeAngleOffset,
+                baseQuat,
               )
             : { position: [gx, gy, gz], hasCollision: false };
           rootPosCacheRef.current = { key: cacheKey, result: resolvedRoot };
@@ -729,7 +736,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         } else {
           store.commitMoveToRootPosition(
             target.worldPos,
-            target.isGearMeshSnap ? target.worldQuat : undefined,
+            target.worldQuat,
           );
         }
       } else if (store.toolMode === 'place') {
@@ -751,7 +758,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             store.activePartTypeId,
             store.activeColor,
             target.worldPos,
-            target.isGearMeshSnap ? target.worldQuat : undefined,
+            target.worldQuat,
           );
         }
       }

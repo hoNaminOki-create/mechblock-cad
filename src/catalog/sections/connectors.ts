@@ -14,7 +14,7 @@ function makeAxleJoiner(
   name: string,
   lengthStuds: number,
   catalogNumber: number,
-  options?: { midPinHole?: boolean; grooved?: boolean; designId?: string },
+  options?: { midPinHole?: boolean; grooved?: boolean; designId?: string; elementId?: string },
 ): PartDefinition {
   const half = ((lengthStuds - 1) * STUD_PITCH) / 2;
   const connectors = [
@@ -31,6 +31,7 @@ function makeAxleJoiner(
     lengthStuds,
     catalogNumber,
     ...(options?.designId ? { designId: options.designId } : {}),
+    ...(options?.elementId ? { elementId: options.elementId } : {}),
     subcategory: SUB_CONN,
     connectors,
     geometrySpec: { kind: 'axle_joiner', grooved: Boolean(options?.grooved) },
@@ -43,6 +44,7 @@ function makeAngleConnector(
   angleDeg: number,
   catalogNumber: number,
   designId?: string,
+  elementId?: string,
 ): PartDefinition {
   const rad = (angleDeg * Math.PI) / 180;
   // Angle Connectors #1-#6 align sleeves on 1-stud (8.0mm) grid
@@ -72,6 +74,7 @@ function makeAngleConnector(
     lengthStuds: 2,
     catalogNumber,
     ...(designId ? { designId } : {}),
+    ...(elementId ? { elementId } : {}),
     subcategory: SUB_CONN,
     connectors,
     geometrySpec: { kind: 'angle_connector', angleDeg },
@@ -80,19 +83,19 @@ function makeAngleConnector(
 
 export const CONNECTORS_PARTS: PartDefinition[] = [
   // #145 - #149 Axle Joiners
-  makeAxleJoiner('conn_axle_2L', 'テクニック 十字軸コネクター 2L（スムーズ）', 2, 145, { designId: '6538c' }),
-  makeAxleJoiner('conn_axle_2L_grooved', 'テクニック 十字軸コネクター 2L（溝あり）', 2, 146, { grooved: true, designId: '6538b' }),
-  makeAxleJoiner('conn_axle_3L', 'テクニック 十字軸コネクター 3L（スムーズ）', 3, 147, { designId: '32068' }),
-  makeAxleJoiner('conn_axle_3L_pin_hole', 'テクニック 十字軸コネクター 3L（中央ピン穴付き）', 3, 148, { midPinHole: true, designId: '32184' }),
-  makeAxleJoiner('conn_axle_2L_pin_hole', 'テクニック 十字軸 / ピンコネクター 2L（垂直ピン穴）', 2, 149, { midPinHole: true, designId: '6536' }),
+  makeAxleJoiner('conn_axle_2L', 'テクニック 十字軸コネクター 2L（スムーズ）', 2, 145, { designId: '59443', elementId: '6261688' }),
+  makeAxleJoiner('conn_axle_2L_grooved', 'テクニック 十字軸コネクター 2L（溝あり）', 2, 146, { grooved: true, designId: '6538b', elementId: '4211624' }),
+  makeAxleJoiner('conn_axle_3L', 'テクニック 十字軸コネクター 3L（スムーズ）', 3, 147, { designId: '6538a', elementId: '4211806' }),
+  makeAxleJoiner('conn_axle_3L_pin_hole', 'テクニック 十字軸コネクター 3L（中央ピン穴付き）', 3, 148, { midPinHole: true, designId: '32068', elementId: '4211819' }),
+  makeAxleJoiner('conn_axle_2L_pin_hole', 'テクニック 十字軸コネクター 2L（中央ピン穴付き）', 2, 149, { midPinHole: true, designId: '32039', elementId: '4211614' }),
 
   // #150 - #155 Angle Connectors #1-#6
-  makeAngleConnector('conn_angle_1', 'テクニック 十字軸/ピン アングルコネクター #1（片側）', 0, 150, '32013'),
-  makeAngleConnector('conn_angle_2', 'テクニック 十字軸/ピン アングルコネクター #2（180度）', 180, 151, '32034'),
-  makeAngleConnector('conn_angle_3', 'テクニック 十字軸/ピン アングルコネクター #3（157.5度）', 157.5, 152, '32016'),
-  makeAngleConnector('conn_angle_4', 'テクニック 十字軸/ピン アングルコネクター #4（135度）', 135, 153, '32192'),
-  makeAngleConnector('conn_angle_5', 'テクニック 十字軸/ピン アングルコネクター #5（112.5度）', 112.5, 154, '32015'),
-  makeAngleConnector('conn_angle_6', 'テクニック 十字軸/ピン アングルコネクター #6（90度）', 90, 155, '32014'),
+  makeAngleConnector('conn_angle_1', 'テクニック 十字軸/ピン アングルコネクター #1（片側）', 0, 150, '32013', '4107085'),
+  makeAngleConnector('conn_angle_2', 'テクニック 十字軸/ピン アングルコネクター #2（180度）', 180, 151, '32034', '4107767'),
+  makeAngleConnector('conn_angle_3', 'テクニック 十字軸/ピン アングルコネクター #3（157.5度）', 157.5, 152, '32016', '4107765'),
+  makeAngleConnector('conn_angle_4', 'テクニック 十字軸/ピン アングルコネクター #4（135度）', 135, 153, '32192', '4107766'),
+  makeAngleConnector('conn_angle_5', 'テクニック 十字軸/ピン アングルコネクター #5（112.5度）', 112.5, 154, '32015', '4107764'),
+  makeAngleConnector('conn_angle_6', 'テクニック 十字軸/ピン アングルコネクター #6（90度）', 90, 155, '32014', '4107763'),
 
   // #159 - #160 Multi-way Hubs
   {
@@ -130,10 +133,12 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   // #161 - #169 Perpendicular Connectors
   {
     id: 'conn_perp_1x1',
-    name: 'ペペンディキュラー（垂直）コネクター 1 x 2（ピン穴×1・十字穴×1）',
+    name: 'ペペンディキュラー（垂直）コネクター 1 x 2（ピン穴×1・十字穴×1・6261372）',
     category: 'connector',
     lengthStuds: 2,
     catalogNumber: 161,
+    designId: '6536',
+    elementId: '6261372',
     subcategory: SUB_CONN,
     connectors: [
       pinHole('pin_hole', 'ピン穴', [0, 0, 0]),
@@ -147,6 +152,8 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 162,
+    designId: '32184',
+    elementId: '4211623',
     subcategory: SUB_CONN,
     connectors: [
       pinHole('hole_left', '左ピン穴', [-STUD_PITCH, 0, 0]),
@@ -161,6 +168,8 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 163,
+    designId: '32291',
+    elementId: '4211867',
     subcategory: SUB_CONN,
     connectors: [
       axleHole('axle_l', '左直交アクスル穴', [-STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
@@ -177,6 +186,7 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     lengthStuds: 3,
     catalogNumber: 164,
     designId: '48989',
+    elementId: '4296059',
     subcategory: SUB_CONN,
     connectors: [
       pinHole('hole_left', '左ピン穴', [-STUD_PITCH, 0, 0]),
@@ -196,6 +206,7 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     lengthStuds: 2,
     catalogNumber: 165,
     designId: '32291',
+    elementId: '4211625',
     subcategory: SUB_CONN,
     connectors: [
       pinHole('hole_a', 'ピン穴 A', [-0.5 * STUD_PITCH, 0, 0]),
@@ -211,6 +222,8 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 166,
+    designId: '32184',
+    elementId: '4512360',
     subcategory: SUB_CONN,
     connectors: [
       pinHole('hole_mid', '中央ピン穴', [0, 0, 0]),
@@ -239,6 +252,8 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 168,
+    designId: '42003',
+    elementId: '4211621',
     subcategory: SUB_CONN,
     connectors: [
       pinHole('hole_0', 'ピン穴 1', [-STUD_PITCH, 0, 0]),
@@ -253,6 +268,8 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 169,
+    designId: '32557',
+    elementId: '4211864',
     subcategory: SUB_CONN,
     connectors: [
       pinHole('hole_0', 'ピン穴 1', [-STUD_PITCH, 0, 0]),
@@ -505,14 +522,15 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     ],
     geometrySpec: { kind: 'multi_hub', variant: 't_bar' },
   },
-  // Brickers Technic Collection Additions (#463 - #468)
+  // Brickers Technic Collection Additions (#463 - #468) + #476 (6259823)
   {
     id: 'conn_pin_15100',
-    name: 'テクニック ピン - エンドピンホール (15100)',
+    name: 'テクニック ピン - エンドピンホール (6055313)',
     category: 'connector',
     lengthStuds: 2,
     catalogNumber: 463,
     designId: '15100',
+    elementId: '6055313',
     availableColors: ['BLK', 'LBG', 'DBG'],
     subcategory: SUB_CONN,
     connectors: [
@@ -523,11 +541,12 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   },
   {
     id: 'conn_hub_22961',
-    name: 'テクニック 十字軸 / ピンコネクター ハブ - 1L軸 (22961)',
+    name: 'テクニック 十字軸 / ピンコネクター ハブ - 1L軸 (6134378)',
     category: 'connector',
     lengthStuds: 2,
     catalogNumber: 464,
     designId: '22961',
+    elementId: '6134378',
     availableColors: ['BLK', 'LBG', 'DBG'],
     subcategory: SUB_CONN,
     connectors: [
@@ -546,11 +565,12 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   },
   {
     id: 'conn_block_39793',
-    name: 'テクニック ピンコネクター ブロック - 1 x 3 x 3 (39793)',
+    name: 'テクニック ピンコネクター ブロック - 1 x 3 x 3 (6253057)',
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 465,
     designId: '39793',
+    elementId: '6253057',
     availableColors: ['BLK', 'LBG', 'DBG', 'RED', 'BLU'],
     subcategory: SUB_CONN,
     connectors: [
@@ -568,11 +588,12 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   },
   {
     id: 'conn_L_55615',
-    name: 'テクニック ピンコネクター L型 3 x 3 - 4ピン (55615)',
+    name: 'テクニック ピンコネクター L型 3 x 3 - 4ピン (4515351)',
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 466,
     designId: '55615',
+    elementId: '4515351',
     availableColors: ['BLK', 'LBG', 'DBG', 'RED'],
     subcategory: SUB_CONN,
     connectors: [
@@ -590,11 +611,12 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   },
   {
     id: 'conn_toggle_double_87408',
-    name: 'テクニック ピンコネクター - トグルジョイント ダブル (87408)',
+    name: 'テクニック ピンコネクター - トグルジョイント ダブル (4566251)',
     category: 'connector',
     lengthStuds: 2,
     catalogNumber: 467,
     designId: '87408',
+    elementId: '4566251',
     availableColors: ['BLK', 'LBG', 'DBG', 'BLU'],
     subcategory: SUB_CONN,
     connectors: [
@@ -606,11 +628,12 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   },
   {
     id: 'conn_pin_3L_2pin_15461',
-    name: 'テクニック ピンコネクター 3L - 2ピン (15461)',
+    name: 'テクニック ピンコネクター 3L - 2ピン (6060842)',
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 468,
     designId: '15461',
+    elementId: '6060842',
     availableColors: ['LBG', 'BLK', 'DBG'],
     subcategory: SUB_CONN,
     connectors: [
@@ -619,5 +642,23 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
       pinMale('pin_r', '右ピン', [STUD_PITCH, 0, 0.5 * STUD_PITCH], [0, 0, 1], [0, 1, 0]),
     ],
     geometrySpec: { kind: 'perp_connector', variant: 'pin_3L_2pin' },
+  },
+  {
+    id: 'conn_perp_double_split_41678',
+    name: 'テクニック クロスブロック 2 x 2 スプリット (6259823)',
+    category: 'connector',
+    lengthStuds: 2,
+    catalogNumber: 476,
+    designId: '41678',
+    elementId: '6259823',
+    availableColors: ['ORG', 'BLK', 'LBG', 'DBG', 'WHT', 'RED'],
+    subcategory: SUB_CONN,
+    connectors: [
+      axleHole('axle_l', '左アクスル穴', [-0.5 * STUD_PITCH, 0, 0], [-1, 0, 0], [0, 0, 1]),
+      axleHole('axle_r', '右アクスル穴', [0.5 * STUD_PITCH, 0, 0], [1, 0, 0], [0, 0, 1]),
+      pinHole('hole_l', '上左ピン穴', [-0.5 * STUD_PITCH, STUD_PITCH, 0]),
+      pinHole('hole_r', '上右ピン穴', [0.5 * STUD_PITCH, STUD_PITCH, 0]),
+    ],
+    geometrySpec: { kind: 'perp_connector', variant: 'double_split_41678' },
   },
 ];
