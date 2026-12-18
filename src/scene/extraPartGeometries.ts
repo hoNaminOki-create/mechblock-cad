@@ -139,28 +139,20 @@ export function createTireGeometry(
   }
 
   const halfW = widthMm / 2;
-  const treadDepth =
-    treadPattern === 'offroad' || treadPattern === 'tractor'
-      ? Math.min(2.6, (outerR - innerR) * 0.25)
-      : treadPattern === 'truck' || treadPattern === 'balloon'
-        ? Math.min(1.8, (outerR - innerR) * 0.2)
-        : treadPattern === 'slick' || treadPattern === 'moto'
-          ? 0.35
-          : Math.min(1.2, (outerR - innerR) * 0.16);
-  const carcassOuterR = Math.max(innerR + 1.5, outerR - treadDepth);
+  const carcassOuterR = Math.max(innerR + 1.5, outerR);
   const midSideR = (innerR + carcassOuterR) * 0.52;
-  const bulge = treadPattern === 'balloon' ? 1.5 : treadPattern === 'moto' ? 0.5 : 0.75;
+  const bulge = treadPattern === 'balloon' ? 1.4 : treadPattern === 'moto' ? 0.5 : 0.65;
 
-  // Profile for LatheGeometry with molded bead seat & sculpted sidewall (Y becomes Z after rotateX(PI/2))
-  const crownOffset = treadPattern === 'moto' ? 2.4 : 0.4;
+  // Smooth contoured tire profile (no protruding tread bumps)
+  const crownOffset = treadPattern === 'moto' ? 1.8 : 0.25;
   const pts: THREE.Vector2[] = [
     new THREE.Vector2(innerR, -halfW * 0.84),
     new THREE.Vector2(innerR + 0.75, -halfW * 0.96),
     new THREE.Vector2(innerR + 1.6, -halfW),
     new THREE.Vector2(midSideR, -halfW - bulge),
-    new THREE.Vector2(carcassOuterR - 0.6, -halfW * 0.82),
+    new THREE.Vector2(carcassOuterR - 0.55, -halfW * 0.82),
     new THREE.Vector2(carcassOuterR + (treadPattern === 'moto' ? crownOffset : 0), 0),
-    new THREE.Vector2(carcassOuterR - 0.6, halfW * 0.82),
+    new THREE.Vector2(carcassOuterR - 0.55, halfW * 0.82),
     new THREE.Vector2(midSideR, halfW + bulge),
     new THREE.Vector2(innerR + 1.6, halfW),
     new THREE.Vector2(innerR + 0.75, halfW * 0.96),
@@ -170,66 +162,9 @@ export function createTireGeometry(
     new THREE.Vector2(innerR, -halfW * 0.84),
   ];
 
-  const carcass = new THREE.LatheGeometry(pts, 32);
+  const carcass = new THREE.LatheGeometry(pts, 36);
   carcass.rotateX(Math.PI / 2);
-
-  if (treadPattern === 'slick' || treadPattern === 'moto') {
-    return carcass;
-  }
-
-  const parts: THREE.BufferGeometry[] = [carcass];
-  const lugCount =
-    treadPattern === 'tractor'
-      ? 14
-      : treadPattern === 'offroad'
-        ? 16
-        : treadPattern === 'mini'
-          ? 12
-          : 20;
-  const lugH = treadDepth + 0.35;
-  const lugR = carcassOuterR + treadDepth * 0.42;
-
-  for (let i = 0; i < lugCount; i++) {
-    const ang = (i * Math.PI * 2) / lugCount;
-    if (treadPattern === 'tractor') {
-      // Chevron V-tread lugs
-      for (const side of [-1, 1]) {
-        const lug = new THREE.BoxGeometry(lugH, 2.2, widthMm * 0.46);
-        lug.rotateX(side * 0.45);
-        lug.rotateZ(ang);
-        lug.translate(
-          Math.cos(ang) * lugR,
-          Math.sin(ang) * lugR,
-          side * widthMm * 0.22,
-        );
-        parts.push(lug);
-      }
-    } else if (treadPattern === 'offroad' || treadPattern === 'balloon') {
-      // Staggered dual-row off-road tread blocks
-      const zOff = (i % 2 === 0 ? 1 : -1) * widthMm * 0.21;
-      const lug = new THREE.BoxGeometry(lugH, 2.6, widthMm * 0.48);
-      lug.rotateZ(ang);
-      lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, zOff);
-      parts.push(lug);
-    } else if (treadPattern === 'truck') {
-      // Twin-ribbed heavy truck blocks
-      for (const side of [-1, 1]) {
-        const lug = new THREE.BoxGeometry(lugH, 1.8, widthMm * 0.34);
-        lug.rotateZ(ang);
-        lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, side * widthMm * 0.24);
-        parts.push(lug);
-      }
-    } else {
-      // Angled on-road tread sipes
-      const lug = new THREE.BoxGeometry(lugH, 1.5, widthMm * 0.78);
-      lug.rotateX(0.18);
-      lug.rotateZ(ang);
-      lug.translate(Math.cos(ang) * lugR, Math.sin(ang) * lugR, 0);
-      parts.push(lug);
-    }
-  }
-
-  return mergeNormalized(parts);
+  return carcass;
 }
 
 export function createRubberDamperGeometry(insetMm: number): THREE.BufferGeometry {

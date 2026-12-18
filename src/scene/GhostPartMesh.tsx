@@ -26,6 +26,7 @@ import {
   useCadStore,
 } from '../store/useCadStore';
 import type { PlacedPart, SolvedScene } from '../types/cad';
+import { dragPlacementBridge } from './dragPlacementBridge';
 import { getPartGeometry } from './partGeometries';
 
 interface GhostPartMeshProps {
@@ -123,6 +124,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
     key: string;
     result: { position: [number, number, number]; hasCollision: boolean };
   } | null>(null);
+  const evaluateAtCursorRef = useRef<() => SnapTarget | null>(() => null);
 
   const excludedIds = useMemo(() => {
     if (!movingInstanceId) return new Set<string>();
@@ -190,8 +192,8 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
     rootPosCacheRef.current = null;
   }, [nonExcludedParts, ghostPartTypeId, interferenceEnabled, placeAngleOffset, placeSlideOffset, placeFlipped]);
 
-  useFrame(() => {
-    if (!isActive) return;
+  const evaluateAtCurrentCursor = (): SnapTarget | null => {
+    if (!isActive) return null;
 
     const hideAllGhosts = () => {
       if (ghostGroupRef.current) ghostGroupRef.current.visible = false;
@@ -208,14 +210,14 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
     };
 
     const ghostDef = PARTS_CATALOG[ghostPartTypeId];
-    if (!ghostDef) return;
+    if (!ghostDef) return null;
 
     const cursor = cursorNdcRef.current;
     if (cursor.hasMoved && !cursor.inside) {
       hideAllGhosts();
       if (snapRingRef.current) snapRingRef.current.visible = false;
       snapTargetRef.current = null;
-      return;
+      return null;
     }
 
     if (cursor.hasMoved) {
@@ -443,6 +445,8 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
                 module: ghostGearSpec.module,
                 pitchRadius: ghostGearSpec.pitchRadius,
                 isBevelLike: ghostGearSpec.isBevelLike,
+                isCrown: ghostGearSpec.isCrown,
+                isKnob: ghostGearSpec.isKnob,
                 isWorm: ghostGearSpec.isWorm,
                 lengthStuds: ghostDef.lengthStuds,
                 position: new THREE.Vector3(...ghostGearConn.worldPosition),
@@ -456,7 +460,14 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
               );
               for (const refNode of existingGearNodes) {
                 const rel = evaluateGearPairMesh(refNode, ghostGearNode);
-                if (!rel || (rel.kind !== 'parallel' && rel.kind !== 'bevel90')) continue;
+                if (
+                  !rel ||
+                  (rel.kind !== 'parallel' &&
+                    rel.kind !== 'bevel90' &&
+                    rel.kind !== 'bevel_angled')
+                ) {
+                  continue;
+                }
                 const delta = computeGearPhaseDeltaRad(refNode, ghostGearNode, rel.kind);
                 if (delta !== null) {
                   isMeshedPreview = true;
@@ -549,7 +560,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
             worldPos: wp,
             worldQuat: wq,
           };
-          return;
+          return snapTargetRef.current;
         }
       }
     }
@@ -654,32 +665,50 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
         worldQuat: finalWorldQuat,
         isGearMeshSnap,
       };
+      return snapTargetRef.current;
     } else {
       hideAllGhosts();
       snapTargetRef.current = null;
+      return null;
     }
+  };
+
+  evaluateAtCursorRef.current = evaluateAtCurrentCursor;
+
+  useFrame(() => {
+    evaluateAtCursorRef.current();
   });
 
   useEffect(() => {
     if (!isActive) {
       snapTargetRef.current = null;
       cursorNdcRef.current.hasMoved = false;
+      dragPlacementBridge.active = false;
+      dragPlacementBridge.partTypeId = null;
       return;
     }
 
     const dom = gl.domElement;
 
-    const updateNdcFromEvent = (e: PointerEvent) => {
+    const updateNdcFromCoords = (clientX: number, clientY: number) => {
       const rect = dom.getBoundingClientRect();
       const inside =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
-      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      const ny = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom;
+      const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       cursorNdcRef.current = { x: nx, y: ny, inside, hasMoved: true };
     };
+
+    const updateNdcFromEvent = (e: PointerEvent) => {
+      updateNdcFromCoords(e.clientX, e.clientY);
+    };
+
+    if (placeMode === 'drag' && dragPlacementBridge.active) {
+      updateNdcFromCoords(dragPlacementBridge.clientX, dragPlacementBridge.clientY);
+    }
 
     window.addEventListener('pointermove', updateNdcFromEvent);
 
@@ -732,8 +761,12 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
       const handleDragDrop = (e: PointerEvent) => {
         if (e.button !== 0) return;
         updateNdcFromEvent(e);
+        dragPlacementBridge.active = false;
+        dragPlacementBridge.partTypeId = null;
         const store = useCadStore.getState();
-        const target = snapTargetRef.current;
+        const target =
+          snapTargetRef.current ??
+          (cursorNdcRef.current.inside ? evaluateAtCursorRef.current() : null);
 
         if (store.movingInstanceId) {
           if (target) commitTarget(target);

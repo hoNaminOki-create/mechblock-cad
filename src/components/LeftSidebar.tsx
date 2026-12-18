@@ -16,6 +16,7 @@ import {
   PARTS_CATALOG,
   PARTS_LIST,
 } from '../catalog/partsCatalog';
+import { dragPlacementBridge } from '../scene/dragPlacementBridge';
 import { useCadStore } from '../store/useCadStore';
 import type { PartCategory } from '../types/cad';
 import { AssemblyGraphView } from './AssemblyGraphView';
@@ -42,6 +43,11 @@ export function LeftSidebar() {
   const [searchQuery, setSearchQuery] = useState('');
   const [paletteColorsOpen, setPaletteColorsOpen] = useState(false);
   const [structureOpen, setStructureOpen] = useState(false);
+  const [dragBadge, setDragBadge] = useState<{
+    name: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const leftPanelOpen = useCadStore((s) => s.leftPanelOpen);
   const parts = useCadStore((s) => s.parts);
@@ -78,32 +84,57 @@ export function LeftSidebar() {
 
   const handleCardPointerDown = (e: React.PointerEvent, partTypeId: string) => {
     if (e.button !== 0) return;
+    e.preventDefault();
     const startX = e.clientX;
     const startY = e.clientY;
+    const partDef = PARTS_CATALOG[partTypeId];
     let startedDrag = false;
 
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      setDragBadge(null);
     };
 
     const onMove = (ev: PointerEvent) => {
-      if (!startedDrag && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
+      dragPlacementBridge.clientX = ev.clientX;
+      dragPlacementBridge.clientY = ev.clientY;
+
+      if (!startedDrag && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 4) {
         startedDrag = true;
-        cleanup();
+        dragPlacementBridge.active = true;
+        dragPlacementBridge.partTypeId = partTypeId;
         startPlacingPart(partTypeId, 'drag');
+      }
+
+      if (startedDrag) {
+        setDragBadge({
+          name: partDef?.name ?? partTypeId,
+          x: ev.clientX,
+          y: ev.clientY,
+        });
       }
     };
 
     const onUp = () => {
       cleanup();
       if (!startedDrag) {
+        dragPlacementBridge.active = false;
+        dragPlacementBridge.partTypeId = null;
         startPlacingPart(partTypeId, 'click');
       }
     };
 
+    const onCancel = () => {
+      cleanup();
+      dragPlacementBridge.active = false;
+      dragPlacementBridge.partTypeId = null;
+    };
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
   };
 
   const allParts = Object.values(parts);
@@ -253,6 +284,8 @@ export function LeftSidebar() {
                     key={item.id}
                     role="button"
                     tabIndex={0}
+                    draggable={false}
+                    onDragStart={(e) => e.preventDefault()}
                     onPointerDown={(e) => handleCardPointerDown(e, item.id)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -268,7 +301,10 @@ export function LeftSidebar() {
                     }`}
                   >
                     <PartThumbnail partTypeId={item.id} color={thumbColor} />
-                    <span className="text-[11px] font-medium text-center leading-tight mt-0.5 truncate w-full">
+                    <span
+                      title={item.name}
+                      className="text-[11px] font-medium text-neutral-900 text-center leading-tight mt-0.5 line-clamp-2 break-words w-full"
+                    >
                       {item.name}
                     </span>
                   </div>
@@ -423,6 +459,19 @@ export function LeftSidebar() {
           </div>
         )}
       </div>
+
+      {dragBadge && (
+        <div
+          className="fixed pointer-events-none z-50 px-2.5 py-1 rounded-md bg-neutral-950/90 text-white border border-red-500 shadow-lg text-[11px] font-semibold flex items-center gap-1.5"
+          style={{
+            left: dragBadge.x + 14,
+            top: dragBadge.y + 14,
+          }}
+        >
+          <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+          <span className="max-w-[180px] truncate">{dragBadge.name}</span>
+        </div>
+      )}
     </aside>
   );
 }

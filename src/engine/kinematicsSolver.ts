@@ -1527,7 +1527,7 @@ export function alignMeshingGearPhases(
         const gRef = gearNodes.find((g) => g.instanceId === fId);
         if (!gRef) continue;
         const rel = evaluateGearPairMesh(gRef, gTarget);
-        if (rel && (rel.kind === 'parallel' || rel.kind === 'bevel90')) {
+        if (rel && (rel.kind === 'parallel' || rel.kind === 'bevel90' || rel.kind === 'bevel_angled')) {
           refNode = gRef;
           refRel = rel;
           break;
@@ -1540,7 +1540,7 @@ export function alignMeshingGearPhases(
       progressed = true;
 
       const deltaGear =
-        refRel.kind === 'parallel' || refRel.kind === 'bevel90'
+        refRel.kind === 'parallel' || refRel.kind === 'bevel90' || refRel.kind === 'bevel_angled'
           ? computeGearPhaseDeltaRad(refNode, gTarget, refRel.kind)
           : null;
 

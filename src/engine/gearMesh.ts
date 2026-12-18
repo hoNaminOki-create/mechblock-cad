@@ -12,6 +12,8 @@ export interface GearConnectorSpec {
   module: number;
   pitchRadius: number;
   isBevelLike: boolean;
+  isCrown: boolean;
+  isKnob: boolean;
   isWorm: boolean;
 }
 
@@ -23,6 +25,8 @@ export interface GearNodeInfo {
   module: number;
   pitchRadius: number;
   isBevelLike: boolean;
+  isCrown?: boolean;
+  isKnob?: boolean;
   isWorm: boolean;
   lengthStuds: number;
   position: THREE.Vector3;
@@ -30,8 +34,10 @@ export interface GearNodeInfo {
   worldMatrix: THREE.Matrix4;
 }
 
+export type GearMeshKind = 'parallel' | 'bevel90' | 'bevel_angled' | 'worm';
+
 export interface GearMeshRelation {
-  kind: 'parallel' | 'bevel90' | 'worm';
+  kind: GearMeshKind;
   ratio: number;
   idealCenterDist: number;
   actualCenterDist: number;
@@ -93,9 +99,18 @@ export function isBevelLikeGearDef(def: PartDefinition): boolean {
   return (
     kind === 'knob_wheel' ||
     kind === 'crown_gear' ||
+    kind === 'differential' ||
     (kind === 'bevel_gear' &&
       (variant === 'bevel' || variant === 'double_bevel' || variant === 'crown'))
   );
+}
+
+export function isCrownGearDef(def: PartDefinition): boolean {
+  return def.geometrySpec?.kind === 'crown_gear' || def.geometrySpec?.variant === 'crown';
+}
+
+export function isKnobWheelDef(def: PartDefinition): boolean {
+  return def.geometrySpec?.kind === 'knob_wheel';
 }
 
 export function isWormGearDef(def: PartDefinition): boolean {
@@ -114,6 +129,8 @@ export function getGearConnectorSpec(def: PartDefinition | undefined): GearConne
     module,
     pitchRadius,
     isBevelLike: isBevelLikeGearDef(def),
+    isCrown: isCrownGearDef(def),
+    isKnob: isKnobWheelDef(def),
     isWorm: isWormGearDef(def),
   };
 }
@@ -155,6 +172,8 @@ export function collectGearNodes(
     const solvedPart = solvedScene[part.instanceId];
     if (!def || !solvedPart) continue;
     const isBevelLike = isBevelLikeGearDef(def);
+    const isCrown = isCrownGearDef(def);
+    const isKnob = isKnobWheelDef(def);
     const isWorm = isWormGearDef(def);
     for (const connDef of def.connectors) {
       if (connDef.type === 'GEAR' && connDef.gearParams) {
@@ -171,6 +190,8 @@ export function collectGearNodes(
           module,
           pitchRadius,
           isBevelLike,
+          isCrown,
+          isKnob,
           isWorm,
           lengthStuds: def.lengthStuds,
           position: new THREE.Vector3(...sc.worldPosition),
@@ -216,18 +237,126 @@ export function computeAxisIntersection(
   };
 }
 
+interface NonParallelContactResult {
+  contactPoint: THREE.Vector3;
+  contactGap: number;
+  idealCenterDist: number;
+  actualCenterDist: number;
+  sign: number;
+}
+
+function canMeshNonParallel(cur: GearNodeInfo, neighbor: GearNodeInfo, absDot: number): boolean {
+  if (cur.isWorm || neighbor.isWorm) return false;
+  if (Math.abs(cur.module - neighbor.module) > 0.05) return false;
+  const curIsKnob = Boolean(cur.isKnob || cur.partTypeId.includes('knob_wheel'));
+  const neiIsKnob = Boolean(neighbor.isKnob || neighbor.partTypeId.includes('knob_wheel'));
+  if (curIsKnob || neiIsKnob) {
+    return curIsKnob && neiIsKnob && absDot <= 0.25;
+  }
+  const curIsCrown = Boolean(cur.isCrown || cur.partTypeId.includes('crown'));
+  const neiIsCrown = Boolean(neighbor.isCrown || neighbor.partTypeId.includes('crown'));
+  if (curIsCrown || neiIsCrown) return true;
+  if (cur.isBevelLike && neighbor.isBevelLike) return true;
+  // A bevel/double-bevel gear can also transmit orthogonally with a spur gear when pitch circles meet
+  if ((cur.isBevelLike || neighbor.isBevelLike) && absDot <= 0.25) return true;
+  return false;
+}
+
+function computeNonParallelGearContact(
+  cur: GearNodeInfo,
+  neighbor: GearNodeInfo,
+): NonParallelContactResult | null {
+  const res = computeAxisIntersection(
+    cur.position,
+    cur.axis,
+    neighbor.position,
+    neighbor.axis,
+  );
+  if (!res) return null;
+  const { intersection, axisDist } = res;
+  if (axisDist > 2.6) return null;
+
+  const actualCenterDist = cur.position.distanceTo(neighbor.position);
+  if (actualCenterDist < Math.max(cur.pitchRadius, neighbor.pitchRadius) * 0.65) {
+    return null;
+  }
+
+  const offset1 = cur.position.clone().sub(intersection);
+  const offset2 = neighbor.position.clone().sub(intersection);
+  const proj1 = offset1.dot(cur.axis);
+  const proj2 = offset2.dot(neighbor.axis);
+
+  const e1Candidates =
+    Math.abs(proj1) < 1.0
+      ? [cur.axis.clone(), cur.axis.clone().negate()]
+      : [cur.axis.clone().multiplyScalar(proj1 >= 0 ? 1 : -1)];
+  const e2Candidates =
+    Math.abs(proj2) < 1.0
+      ? [neighbor.axis.clone(), neighbor.axis.clone().negate()]
+      : [neighbor.axis.clone().multiplyScalar(proj2 >= 0 ? 1 : -1)];
+
+  let bestGap = Infinity;
+  let bestP: THREE.Vector3 | null = null;
+  let bestIdealCenterDist = Math.hypot(cur.pitchRadius, neighbor.pitchRadius);
+
+  for (const e1 of e1Candidates) {
+    for (const e2 of e2Candidates) {
+      const cosT = e1.dot(e2);
+      const n1 = e2.clone().addScaledVector(e1, -cosT);
+      const n2 = e1.clone().addScaledVector(e2, -cosT);
+      if (n1.lengthSq() < 1e-6 || n2.lengthSq() < 1e-6) continue;
+      n1.normalize();
+      n2.normalize();
+
+      const q1 = cur.position.clone().addScaledVector(n1, cur.pitchRadius);
+      const q2 = neighbor.position.clone().addScaledVector(n2, neighbor.pitchRadius);
+      const gap = q1.distanceTo(q2);
+      if (gap < bestGap) {
+        bestGap = gap;
+        bestP = q1.clone().add(q2).multiplyScalar(0.5);
+
+        const sinT = Math.sqrt(Math.max(1e-4, 1 - cosT * cosT));
+        const d1Ideal = (neighbor.pitchRadius + cur.pitchRadius * cosT) / sinT;
+        const d2Ideal = (cur.pitchRadius + neighbor.pitchRadius * cosT) / sinT;
+        bestIdealCenterDist = e1
+          .clone()
+          .multiplyScalar(d1Ideal)
+          .distanceTo(e2.clone().multiplyScalar(d2Ideal));
+      }
+    }
+  }
+
+  if (!bestP || bestGap > 3.2) return null;
+
+  const rCur = bestP.clone().sub(cur.position);
+  const rNei = bestP.clone().sub(neighbor.position);
+  const tCur = new THREE.Vector3().crossVectors(cur.axis, rCur);
+  const tNei = new THREE.Vector3().crossVectors(neighbor.axis, rNei);
+  if (tCur.lengthSq() < 1e-6 || tNei.lengthSq() < 1e-6) return null;
+
+  const sign = tCur.dot(tNei) >= 0 ? 1 : -1;
+  return {
+    contactPoint: bestP,
+    contactGap: bestGap,
+    idealCenterDist: bestIdealCenterDist,
+    actualCenterDist,
+    sign,
+  };
+}
+
 /**
  * Evaluates whether two gear nodes mesh based on their axis alignment and pitch-circle
- * center-to-center distance (`rA + rB` for parallel spur, 90° bevel intersection, or worm skew distance).
+ * center-to-center distance (`rA + rB` for parallel spur, 90°/angled bevel intersection, or worm skew distance).
  */
 export function evaluateGearPairMesh(
   cur: GearNodeInfo,
   neighbor: GearNodeInfo,
 ): GearMeshRelation | null {
   const axisDot = cur.axis.dot(neighbor.axis);
+  const absDot = Math.abs(axisDot);
 
   // 1. Parallel coplanar spur / double-bevel / turntable / differential gears
-  if (Math.abs(axisDot) >= GEAR_AXIS_PARALLEL_DOT) {
+  if (absDot >= GEAR_AXIS_PARALLEL_DOT) {
     if (cur.isWorm || neighbor.isWorm) return null;
     if (Math.abs(cur.module - neighbor.module) > 0.05) return null;
     const diff = neighbor.position.clone().sub(cur.position);
@@ -248,8 +377,8 @@ export function evaluateGearPairMesh(
     };
   }
 
-  // 2. 90-degree orthogonal bevel / double-bevel / crown / knob-wheel or worm -> spur
-  if (Math.abs(axisDot) <= 0.08) {
+  // 2. Non-backdrivable worm gear driving a spur/bevel gear (~90° skew by r_worm + r_spur)
+  if (absDot <= 0.12 && cur.isWorm && !neighbor.isWorm) {
     const res = computeAxisIntersection(
       cur.position,
       cur.axis,
@@ -257,60 +386,42 @@ export function evaluateGearPairMesh(
       neighbor.axis,
     );
     if (!res) return null;
-    const { intersection, closestA, closestB, axisDist } = res;
+    const { closestA, closestB, axisDist } = res;
+    const axialOnSpur = Math.abs(closestB.clone().sub(neighbor.position).dot(neighbor.axis));
+    const axialOnWorm = Math.abs(closestA.clone().sub(cur.position).dot(cur.axis));
+    const wormHalfLen = (cur.lengthStuds * 8.0) / 2 + 1.5;
+    if (axialOnSpur > 5.0 || axialOnWorm > wormHalfLen) return null;
+    const idealCenterDist = cur.pitchRadius + neighbor.pitchRadius;
+    const centerDistError = Math.abs(axisDist - idealCenterDist);
+    if (centerDistError > 1.5) return null;
 
-    if (cur.isBevelLike && neighbor.isBevelLike) {
-      if (Math.abs(cur.module - neighbor.module) > 0.05) return null;
-      if (axisDist > 1.5) return null;
-      const distCur = cur.position.distanceTo(intersection);
-      const distNei = neighbor.position.distanceTo(intersection);
-      if (
-        Math.abs(distCur - neighbor.pitchRadius) > 2.2 ||
-        Math.abs(distNei - cur.pitchRadius) > 2.2
-      ) {
-        return null;
-      }
-      const rVecCur = neighbor.position.clone().sub(intersection);
-      const rVecNei = cur.position.clone().sub(intersection);
-      const tCur = new THREE.Vector3().crossVectors(cur.axis, rVecCur);
-      const tNei = new THREE.Vector3().crossVectors(neighbor.axis, rVecNei);
-      if (tCur.lengthSq() < 1e-6 || tNei.lengthSq() < 1e-6) return null;
-      const sign = tCur.dot(tNei) >= 0 ? 1 : -1;
-      const actualCenterDist = cur.position.distanceTo(neighbor.position);
-      const idealCenterDist = Math.hypot(cur.pitchRadius, neighbor.pitchRadius);
-      return {
-        kind: 'bevel90',
-        ratio: sign * (cur.teeth / neighbor.teeth),
-        idealCenterDist,
-        actualCenterDist,
-        centerDistError: Math.abs(actualCenterDist - idealCenterDist),
-      };
-    }
+    const tSpur = new THREE.Vector3().crossVectors(
+      neighbor.axis,
+      closestA.clone().sub(closestB),
+    );
+    if (tSpur.lengthSq() < 1e-6) return null;
+    const sign = tSpur.dot(cur.axis) >= 0 ? 1 : -1;
+    return {
+      kind: 'worm',
+      ratio: sign * (1 / neighbor.teeth),
+      idealCenterDist,
+      actualCenterDist: axisDist,
+      centerDistError,
+    };
+  }
 
-    // Non-backdrivable worm gear driving a spur gear (axes skew by r_worm + r_spur)
-    if (cur.isWorm && !neighbor.isWorm) {
-      const axialOnSpur = Math.abs(closestB.clone().sub(neighbor.position).dot(neighbor.axis));
-      const axialOnWorm = Math.abs(closestA.clone().sub(cur.position).dot(cur.axis));
-      const wormHalfLen = (cur.lengthStuds * 8.0) / 2 + 1.5;
-      if (axialOnSpur > 5.0 || axialOnWorm > wormHalfLen) return null;
-      const idealCenterDist = cur.pitchRadius + neighbor.pitchRadius;
-      const centerDistError = Math.abs(axisDist - idealCenterDist);
-      if (centerDistError > 1.5) return null;
-
-      const tSpur = new THREE.Vector3().crossVectors(
-        neighbor.axis,
-        closestA.clone().sub(closestB),
-      );
-      if (tSpur.lengthSq() < 1e-6) return null;
-      const sign = tSpur.dot(cur.axis) >= 0 ? 1 : -1;
-      return {
-        kind: 'worm',
-        ratio: sign * (1 / neighbor.teeth),
-        idealCenterDist,
-        actualCenterDist: axisDist,
-        centerDistError,
-      };
-    }
+  // 3. Generalized non-parallel gears (90° orthogonal & arbitrary angled intersecting bevel/crown/diff)
+  if (absDot < 0.985 && canMeshNonParallel(cur, neighbor, absDot)) {
+    const contact = computeNonParallelGearContact(cur, neighbor);
+    if (!contact) return null;
+    const kind: GearMeshKind = absDot <= 0.12 ? 'bevel90' : 'bevel_angled';
+    return {
+      kind,
+      ratio: contact.sign * (cur.teeth / neighbor.teeth),
+      idealCenterDist: contact.idealCenterDist,
+      actualCenterDist: contact.actualCenterDist,
+      centerDistError: contact.contactGap,
+    };
   }
 
   return null;
@@ -323,7 +434,7 @@ export function evaluateGearPairMesh(
 export function computeGearPhaseDeltaRad(
   refNode: GearNodeInfo,
   targetNode: GearNodeInfo,
-  relKind: 'parallel' | 'bevel90',
+  relKind: 'parallel' | 'bevel90' | 'bevel_angled',
 ): number | null {
   const eA = refNode.worldMatrix.elements;
   const xA = new THREE.Vector3(eA[0], eA[1], eA[2]).normalize();
@@ -348,17 +459,12 @@ export function computeGearPhaseDeltaRad(
     return Math.abs(err) > 1e-4 ? (s * err) / targetNode.teeth : 0;
   }
 
-  const res = computeAxisIntersection(
-    refNode.position,
-    refNode.axis,
-    targetNode.position,
-    targetNode.axis,
-  );
-  if (!res) return null;
+  const contact = computeNonParallelGearContact(refNode, targetNode);
+  if (!contact) return null;
 
-  const uA = targetNode.position.clone().sub(refNode.position);
+  const uA = contact.contactPoint.clone().sub(refNode.position);
   uA.addScaledVector(refNode.axis, -uA.dot(refNode.axis));
-  const uB = refNode.position.clone().sub(targetNode.position);
+  const uB = contact.contactPoint.clone().sub(targetNode.position);
   uB.addScaledVector(targetNode.axis, -uB.dot(targetNode.axis));
   if (uA.lengthSq() < 1e-6 || uB.lengthSq() < 1e-6) return null;
   uA.normalize();
@@ -366,13 +472,13 @@ export function computeGearPhaseDeltaRad(
 
   const tA = new THREE.Vector3().crossVectors(refNode.axis, uA);
   const tB = new THREE.Vector3().crossVectors(targetNode.axis, uB);
-  const s90 = tA.dot(tB) >= 0 ? 1 : -1;
+  const sNonPar = tA.dot(tB) >= 0 ? 1 : -1;
   const thetaA = Math.atan2(uA.dot(yA), uA.dot(xA));
   const thetaB = Math.atan2(uB.dot(yB), uB.dot(xB));
   const err = normalizeAngleRad(
-    refNode.teeth * thetaA - s90 * targetNode.teeth * thetaB - Math.PI,
+    refNode.teeth * thetaA - sNonPar * targetNode.teeth * thetaB - Math.PI,
   );
-  return Math.abs(err) > 1e-4 ? -(s90 * err) / targetNode.teeth : 0;
+  return Math.abs(err) > 1e-4 ? -(sNonPar * err) / targetNode.teeth : 0;
 }
 
 /**
@@ -407,7 +513,106 @@ export function findParallelGearMeshSnap(
     if (Math.abs(refNode.module - movingSpec.module) > 0.05) continue;
 
     const axisDot = refNode.axis.dot(candAx);
-    if (Math.abs(axisDot) < 0.95) continue;
+    const absDot = Math.abs(axisDot);
+
+    // Orthogonal 90° bevel / crown / double-bevel snap
+    if (
+      absDot <= 0.25 &&
+      ((movingSpec.isBevelLike &&
+        refNode.isBevelLike &&
+        movingSpec.isKnob === Boolean(refNode.isKnob)) ||
+        ((movingSpec.isCrown || Boolean(refNode.isCrown)) &&
+          !movingSpec.isKnob &&
+          !Boolean(refNode.isKnob)))
+    ) {
+      const targetAx = candAx
+        .clone()
+        .addScaledVector(refNode.axis, -candAx.dot(refNode.axis));
+      if (targetAx.lengthSq() > 1e-4) {
+        targetAx.normalize();
+        const delta = candPos.clone().sub(refNode.position);
+        const signRef = delta.dot(refNode.axis) >= 0 ? 1 : -1;
+        const signCand = delta.dot(targetAx) >= 0 ? 1 : -1;
+        const snappedGearPos = refNode.position
+          .clone()
+          .addScaledVector(refNode.axis, signRef * movingSpec.pitchRadius)
+          .addScaledVector(targetAx, signCand * refNode.pitchRadius);
+        const snapErr = candPos.distanceTo(snappedGearPos);
+        if (snapErr <= captureRadiusMm && snapErr < bestScore) {
+          bestScore = snapErr;
+          const alignQuat = new THREE.Quaternion().setFromUnitVectors(candAx, targetAx);
+          const alignedPartMat = new THREE.Matrix4()
+            .makeRotationFromQuaternion(alignQuat)
+            .multiply(candidateWorldMatrix);
+          const alignedConnWorld = new THREE.Matrix4().multiplyMatrices(alignedPartMat, gearLocalMat);
+          const acPos = new THREE.Vector3().setFromMatrixPosition(alignedConnWorld);
+          const shift = snappedGearPos.clone().sub(acPos);
+          alignedPartMat.elements[12] += shift.x;
+          alignedPartMat.elements[13] += shift.y;
+          alignedPartMat.elements[14] += shift.z;
+          alignedConnWorld.multiplyMatrices(alignedPartMat, gearLocalMat);
+
+          const tempTargetNode: GearNodeInfo = {
+            instanceId: '__snap_preview__',
+            partTypeId: movingDef.id,
+            connectorId: movingSpec.connector.id,
+            teeth: movingSpec.teeth,
+            module: movingSpec.module,
+            pitchRadius: movingSpec.pitchRadius,
+            isBevelLike: movingSpec.isBevelLike,
+            isCrown: movingSpec.isCrown,
+            isKnob: movingSpec.isKnob,
+            isWorm: movingSpec.isWorm,
+            lengthStuds: movingDef.lengthStuds,
+            position: snappedGearPos,
+            axis: targetAx.clone(),
+            worldMatrix: alignedConnWorld,
+          };
+
+          const deltaAngleRad = computeGearPhaseDeltaRad(refNode, tempTargetNode, 'bevel90') ?? 0;
+          let finalPartMat = alignedPartMat;
+          if (Math.abs(deltaAngleRad) > 1e-6) {
+            const rotAboutGearAxis = new THREE.Matrix4()
+              .makeTranslation(snappedGearPos.x, snappedGearPos.y, snappedGearPos.z)
+              .multiply(new THREE.Matrix4().makeRotationAxis(targetAx, deltaAngleRad))
+              .multiply(
+                new THREE.Matrix4().makeTranslation(
+                  -snappedGearPos.x,
+                  -snappedGearPos.y,
+                  -snappedGearPos.z,
+                ),
+              );
+            finalPartMat = new THREE.Matrix4().multiplyMatrices(rotAboutGearAxis, alignedPartMat);
+          }
+
+          const pos = new THREE.Vector3();
+          const quat = new THREE.Quaternion();
+          const scale = new THREE.Vector3();
+          finalPartMat.decompose(pos, quat, scale);
+          quat.normalize();
+
+          const pitchContact = refNode.position
+            .clone()
+            .addScaledVector(refNode.axis, signRef * movingSpec.pitchRadius)
+            .addScaledVector(targetAx, signCand * refNode.pitchRadius);
+
+          bestResult = {
+            refInstanceId: refNode.instanceId,
+            refTeeth: refNode.teeth,
+            movingTeeth: movingSpec.teeth,
+            idealCenterDist: Math.hypot(refNode.pitchRadius, movingSpec.pitchRadius),
+            snappedCenter: [pos.x, pos.y, pos.z],
+            snappedQuaternion: [quat.x, quat.y, quat.z, quat.w],
+            pitchContactPoint: [pitchContact.x, pitchContact.y, pitchContact.z],
+            snappedAxis: [targetAx.x, targetAx.y, targetAx.z],
+            deltaAngleRad,
+          };
+        }
+      }
+      continue;
+    }
+
+    if (absDot < 0.95) continue;
 
     const diff = candPos.clone().sub(refNode.position);
     const axialDist = Math.abs(diff.dot(refNode.axis));

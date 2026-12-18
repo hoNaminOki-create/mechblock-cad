@@ -141,11 +141,15 @@ export function InspectorPanel() {
 
   if (toolMode === 'joint') {
     return (
-      <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
+      <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
         <JointDialog />
       </aside>
     );
   }
+
+  const allPartsList = Object.values(parts);
+  const sceneDrivers = allPartsList.filter((p) => p.driver?.enabled);
+  const sceneMotorsAll = allPartsList.filter((p) => isMotorPart(PARTS_CATALOG[p.partTypeId]));
 
   if (selectedInstanceIds.length > 1) {
     const selectedList = selectedInstanceIds
@@ -162,7 +166,7 @@ export function InspectorPanel() {
     const batchColors = Array.from(unionColorsMap.values());
 
     return (
-      <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
+      <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
         <div className="flex items-start justify-between gap-2 pb-2 border-b border-neutral-200">
           <div>
             <h2 className="text-sm font-bold text-neutral-950">
@@ -225,7 +229,9 @@ export function InspectorPanel() {
                     className="w-2.5 h-2.5 rounded-xs border border-black/30 shrink-0"
                     style={{ backgroundColor: sp.color }}
                   />
-                  <span className="truncate flex-1">{spDef?.name ?? sp.partTypeId}</span>
+                  <span className="line-clamp-2 break-words flex-1 font-medium text-neutral-950" title={spDef?.name ?? sp.partTypeId}>
+                    {spDef?.name ?? sp.partTypeId}
+                  </span>
                   <span className="text-[10px] font-mono text-neutral-500">
                     {sp.instanceId}
                   </span>
@@ -251,7 +257,121 @@ export function InspectorPanel() {
   const def = selected ? PARTS_CATALOG[selected.partTypeId] : undefined;
 
   if (!selected || !def) {
-    return null;
+    return (
+      <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
+        <div className="px-3 py-2.5 bg-neutral-950 text-white border-b border-neutral-800 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-red-600 shrink-0" />
+            <h2 className="text-xs font-bold tracking-wide">詳細・パーツ一覧</h2>
+          </div>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-200 shrink-0">
+            {allPartsList.length} 個
+          </span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          {(sceneDrivers.length > 0 || sceneMotorsAll.length > 0) && (
+            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-neutral-900 flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-red-600" />
+                  駆動コントロール
+                </span>
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                    isPlaying
+                      ? 'bg-neutral-900 text-white hover:bg-neutral-800'
+                      : 'bg-red-600 text-white hover:bg-red-700'
+                  }`}
+                >
+                  {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  <span>{isPlaying ? '一時停止' : '再生'}</span>
+                </button>
+              </div>
+              {sceneDrivers.length > 0 && (
+                <div className="space-y-1">
+                  {sceneDrivers.map((dp) => {
+                    const dpDef = PARTS_CATALOG[dp.partTypeId];
+                    return (
+                      <button
+                        key={dp.instanceId}
+                        type="button"
+                        onClick={() => selectPart(dp.instanceId)}
+                        className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-white hover:bg-red-50 border border-neutral-200 hover:border-red-300 text-left text-[11px] cursor-pointer"
+                      >
+                        <span className="font-medium text-neutral-900 line-clamp-2 break-words flex-1">
+                          {dpDef?.name ?? dp.instanceId}
+                        </span>
+                        <span className="font-mono text-[10px] font-semibold text-red-600 shrink-0">
+                          {dp.driver?.rpm ?? 30} RPM
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-neutral-900">
+              <span>配置済みパーツ ({allPartsList.length})</span>
+              <span className="text-[10px] font-normal text-neutral-500">クリックで選択</span>
+            </div>
+
+            {allPartsList.length === 0 ? (
+              <div className="border border-dashed border-neutral-300 rounded-lg p-4 text-center text-xs text-neutral-600 leading-relaxed bg-neutral-50">
+                パーツがまだ配置されていません。
+                <br />
+                左の一覧からパーツをドラッグして3Dビューへドロップしてください。
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {allPartsList.map((p) => {
+                  const pDef = PARTS_CATALOG[p.partTypeId];
+                  return (
+                    <button
+                      key={p.instanceId}
+                      type="button"
+                      onClick={() => selectPart(p.instanceId)}
+                      title={pDef?.name ?? p.partTypeId}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-white hover:bg-red-50 border border-neutral-200 hover:border-red-400 text-left transition-colors cursor-pointer"
+                    >
+                      <span
+                        className="w-3 h-3 rounded-xs border border-black/30 shrink-0"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-neutral-950 leading-snug break-words">
+                          {pDef?.name ?? p.partTypeId}
+                        </div>
+                        <div className="text-[10px] font-mono text-neutral-500">
+                          {p.instanceId}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {p.grounded && (
+                          <span className="px-1.5 py-0.5 rounded bg-neutral-900 text-white text-[9px] font-semibold">
+                            固定
+                          </span>
+                        )}
+                        {p.driver?.enabled && (
+                          <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-semibold">
+                            駆動
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
+    );
   }
 
   const pc = selected.parentConnection;
@@ -355,15 +475,26 @@ export function InspectorPanel() {
   };
 
   return (
-    <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
+    <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
       {/* Header + Distinct Part Action Toolbar */}
-      <div className="px-2.5 pt-2.5 pb-2 border-b border-neutral-200 space-y-2 shrink-0 bg-neutral-50">
+      <div className="px-3 pt-2.5 pb-2 border-b border-neutral-200 space-y-2 shrink-0 bg-neutral-50">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-neutral-950 leading-snug break-words">
-              {def.name}
-            </h2>
-            <p className="text-[11px] font-mono text-neutral-500">{selected.instanceId}</p>
+          <div className="min-w-0 flex-1 border-l-4 border-red-600 pl-2">
+            <div className="flex items-start gap-1.5">
+              <span
+                className="w-3 h-3 rounded-xs border border-black/30 shrink-0 mt-1"
+                style={{ backgroundColor: selected.color }}
+              />
+              <h2
+                title={def.name}
+                className="text-[15px] font-bold text-neutral-950 leading-snug break-words flex-1 min-w-0"
+              >
+                {def.name}
+              </h2>
+            </div>
+            <p className="text-[11px] font-mono text-neutral-600 mt-0.5">
+              {selected.instanceId}
+            </p>
           </div>
           {selected.grounded && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-900 text-white border border-neutral-900 text-[10px] font-medium shrink-0">
@@ -699,24 +830,40 @@ export function InspectorPanel() {
                     </div>
                     {meshedPartners.length > 0 ? (
                       <div className="space-y-1">
-                        {meshedPartners.map((mp) => (
-                          <div
-                            key={mp.partnerId}
-                            className="px-2 py-1.5 rounded bg-red-50 border border-red-200 text-[11px] space-y-0.5"
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-red-900 truncate font-medium">
-                                {mp.myTeeth}T ↔ {mp.partnerName}
-                              </span>
-                              <span className="font-mono text-[10px] text-red-700 font-semibold shrink-0">
-                                比 {Math.abs(mp.ratio).toFixed(2)}x
-                              </span>
+                        {meshedPartners.map((mp) => {
+                          const kindLabelMap: Record<string, string> = {
+                            parallel: '平行',
+                            bevel90: '直交90°',
+                            bevel_angled: '角度伝達',
+                            worm: 'ウォーム',
+                          };
+                          return (
+                            <div
+                              key={mp.partnerId}
+                              className="px-2 py-1.5 rounded bg-red-50 border border-red-200 text-[11px] space-y-0.5"
+                            >
+                              <div className="flex items-start justify-between gap-1.5">
+                                <span
+                                  className="text-red-950 font-semibold leading-snug break-words flex-1 min-w-0"
+                                  title={mp.partnerName}
+                                >
+                                  {mp.myTeeth}T ↔ {mp.partnerName}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className="px-1 py-0.5 rounded bg-neutral-900 text-white text-[9px] font-medium">
+                                    {kindLabelMap[mp.kind] ?? mp.kind}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-red-700 font-semibold">
+                                    比 {Math.abs(mp.ratio).toFixed(2)}x
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="text-[10px] font-mono text-neutral-700">
+                                中心距離: {mp.actualCenterDist.toFixed(1)}mm (理想 {mp.idealCenterDist.toFixed(1)}mm)
+                              </div>
                             </div>
-                            <div className="text-[10px] font-mono text-neutral-600">
-                              中心距離: {mp.actualCenterDist.toFixed(1)}mm (理想 {mp.idealCenterDist.toFixed(1)}mm)
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-[11px] text-neutral-500 leading-relaxed">
@@ -938,10 +1085,13 @@ export function InspectorPanel() {
                             <ChevronRight className="w-3.5 h-3.5 text-neutral-500 mt-0.5 shrink-0" />
                           )}
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-neutral-900 truncate">
+                            <div
+                              className="text-xs font-semibold text-neutral-950 leading-snug break-words"
+                              title={partnerDef?.name ?? item.partnerId}
+                            >
                               {partnerDef?.name ?? item.partnerId}
                             </div>
-                            <div className="text-[10px] text-neutral-500 truncate mt-0.5">
+                            <div className="text-[10px] text-neutral-600 truncate mt-0.5">
                               {myConnLabel} ⇄ {partnerConnLabel}
                             </div>
                           </div>
@@ -1573,7 +1723,12 @@ export function InspectorPanel() {
                               ? '同軸'
                               : `${node.teeth ?? ''}T`}
                         </span>
-                        <span className="truncate flex-1 text-neutral-900">{node.name}</span>
+                        <span
+                          className="line-clamp-2 break-words flex-1 font-medium text-neutral-950 leading-snug"
+                          title={node.name}
+                        >
+                          {node.name}
+                        </span>
                         <span className="font-mono text-[10px] font-semibold text-neutral-700 shrink-0">
                           {node.ratioFromDriver < 0 ? '逆 ' : ''}
                           {node.rpm} RPM
@@ -1609,7 +1764,8 @@ export function InspectorPanel() {
                           <button
                             type="button"
                             onClick={() => selectPart(dp.instanceId)}
-                            className="truncate flex-1 text-left cursor-pointer hover:underline font-medium"
+                            title={dpDef?.name ?? dp.instanceId}
+                            className="line-clamp-2 break-words flex-1 text-left cursor-pointer hover:underline font-medium text-neutral-950 leading-snug"
                           >
                             {dpDef?.name ?? dp.instanceId}
                           </button>
@@ -1651,7 +1807,8 @@ export function InspectorPanel() {
                           <button
                             type="button"
                             onClick={() => selectPart(mp.instanceId)}
-                            className="truncate flex-1 text-left cursor-pointer hover:underline"
+                            title={mpDef?.name ?? mp.instanceId}
+                            className="line-clamp-2 break-words flex-1 text-left cursor-pointer hover:underline font-medium text-neutral-950 leading-snug"
                           >
                             {mpDef?.name ?? mp.instanceId}
                           </button>

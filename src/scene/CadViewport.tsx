@@ -28,6 +28,7 @@ import { useCadStore } from '../store/useCadStore';
 import type { CameraPreset, PlacedPart } from '../types/cad';
 import { GhostPartMesh } from './GhostPartMesh';
 import { PartMesh } from './PartMesh';
+import { updateLiveViewportCamera } from './viewportCameraRef';
 
 const CAMERA_VIEWS: Record<
   CameraPreset,
@@ -66,13 +67,16 @@ function CameraPresetController({
 
 function MotionRunner({
   onJointAnimTick,
+  controlsRef,
 }: {
   onJointAnimTick: (t: number) => void;
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
 }) {
   const toolMode = useCadStore((s) => s.toolMode);
   const isJointAnimating = useCadStore((s) => s.jointDraft.isPreviewAnimating);
 
   useFrame((state, delta) => {
+    updateLiveViewportCamera(state.camera, controlsRef.current?.target);
     const store = useCadStore.getState();
     if (store.isPlaying) {
       store.advanceMotion(delta);
@@ -383,7 +387,6 @@ export function CadViewport() {
   const leftPanelOpen = useCadStore((s) => s.leftPanelOpen);
   const rightPanelOpen = useCadStore((s) => s.rightPanelOpen);
   const motionBarOpen = useCadStore((s) => s.motionBarOpen);
-  const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
   const toggleLeftPanel = useCadStore((s) => s.toggleLeftPanel);
   const toggleRightPanel = useCadStore((s) => s.toggleRightPanel);
   const toggleMotionBar = useCadStore((s) => s.toggleMotionBar);
@@ -634,7 +637,7 @@ export function CadViewport() {
         </button>
       )}
 
-      {!rightPanelOpen && (selectedInstanceId || selectedInstanceIds.length > 0 || toolMode === 'joint') && (
+      {!rightPanelOpen && (
         <button
           type="button"
           onClick={toggleRightPanel}
@@ -749,7 +752,7 @@ export function CadViewport() {
         />
 
         <CameraPresetController controlsRef={controlsRef} />
-        <MotionRunner onJointAnimTick={setJointAnimTime} />
+        <MotionRunner onJointAnimTick={setJointAnimTime} controlsRef={controlsRef} />
         <MarqueeSelectionController
           partsGroupRef={partsGroupRef}
           onMarqueeChange={setMarqueeRect}

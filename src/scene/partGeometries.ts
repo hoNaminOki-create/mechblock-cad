@@ -1110,25 +1110,50 @@ function taperBevelTeeth(
   geom: THREE.BufferGeometry,
   rootR: number,
   mode: 'single' | 'double',
+  teeth = 12,
 ): THREE.BufferGeometry {
   const pos = geom.attributes.position;
   if (!pos) return geom;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const r = Math.hypot(x, y);
-    if (r <= rootR - 0.1) continue;
-    const drop =
-      mode === 'double'
-        ? Math.max(0, Math.abs(z) - 0.7) * 0.58
-        : Math.max(0, z + 0.8) * 0.68;
-    if (drop > 0) {
-      const newR = Math.max(rootR - 0.25, r - drop);
-      const scale = newR / r;
-      pos.setXY(i, x * scale, y * scale);
+  geom.computeBoundingBox();
+  const zMin = geom.boundingBox?.min.z ?? -2.2;
+  const zMax = geom.boundingBox?.max.z ?? 2.2;
+  const zSpan = Math.max(0.1, zMax - zMin);
+
+  if (mode === 'single') {
+    const bevelDrop = teeth <= 12 ? 2.2 : 3.0;
+    const minPreserveR = HOLE_RADIUS + 0.85;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const r = Math.hypot(x, y);
+      if (r <= minPreserveR) continue;
+      const t = Math.max(0, Math.min(1, (z - zMin) / zSpan));
+      const drop = t * bevelDrop;
+      if (drop > 0) {
+        const newR = Math.max(minPreserveR, r - drop);
+        const scale = newR / r;
+        pos.setXY(i, x * scale, y * scale);
+      }
+    }
+  } else {
+    const centerBandHalf = 0.85;
+    const minPreserveR = Math.max(HOLE_RADIUS + 0.9, rootR - 1.35);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const r = Math.hypot(x, y);
+      if (r <= rootR - 0.35) continue;
+      const drop = Math.max(0, Math.abs(z) - centerBandHalf) * 0.82;
+      if (drop > 0) {
+        const newR = Math.max(minPreserveR, r - drop);
+        const scale = newR / r;
+        pos.setXY(i, x * scale, y * scale);
+      }
     }
   }
+
   pos.needsUpdate = true;
   geom.computeVertexNormals();
   return geom;
@@ -1331,14 +1356,14 @@ function createDoubleBevelGearGeometry(
 ): THREE.BufferGeometry {
   const teeth = def.geometrySpec?.teeth ?? 20;
   const bevelEnabled = insetMm === 0;
-  const bevelThickness = bevelEnabled ? 0.22 : 0;
-  const bevelSize = bevelEnabled ? 0.06 : 0;
+  const bevelThickness = bevelEnabled ? 0.12 : 0;
+  const bevelSize = bevelEnabled ? 0.04 : 0;
   const { shape: rimShape, finalOuterR, finalRootR } = buildInvoluteGearRimShape(
     teeth,
     insetMm,
     bevelSize,
   );
-  const totalThickness = Math.max(2.2, 6.0 - insetMm * 2);
+  const totalThickness = Math.max(2.2, (teeth <= 12 ? 6.2 : 6.4) - insetMm * 2);
   const depth = Math.max(1.4, totalThickness - bevelThickness * 2);
 
   if (insetMm > 0) {
@@ -1348,20 +1373,33 @@ function createDoubleBevelGearGeometry(
   }
 
   const radialCoords = createGearRadialCoords(def);
-  const webOuterR = teeth <= 12 ? 3.8 : Math.max(4.4, finalRootR - 1.1);
+  const webOuterR = teeth <= 12 ? 3.65 : Math.max(4.4, finalRootR - 1.1);
 
   if (teeth <= 12) {
     rimShape.holes.push(createCrossAxlePath(insetMm));
     const full = new THREE.ExtrudeGeometry(rimShape, {
       depth,
-      bevelEnabled: true,
-      bevelThickness,
-      bevelSize,
-      bevelSegments: 1,
+      steps: 6,
+      bevelEnabled: false,
       curveSegments: 18,
     });
     full.translate(0, 0, -depth / 2);
-    return taperBevelTeeth(full, finalRootR, 'double');
+    taperBevelTeeth(full, finalRootR, 'double', teeth);
+
+    // Symmetric dual-sided cross-axle collar boss on 12T double bevel (LEGO 32270)
+    const hubShape = new THREE.Shape();
+    hubShape.absarc(0, 0, 3.65, 0, Math.PI * 2, false);
+    hubShape.holes.push(createCrossAxlePath());
+    const hub = new THREE.ExtrudeGeometry(hubShape, {
+      depth: 6.8,
+      bevelEnabled: true,
+      bevelThickness: 0.15,
+      bevelSize: 0.12,
+      bevelSegments: 1,
+      curveSegments: 20,
+    });
+    hub.translate(0, 0, -3.4);
+    return mergeNormalized([full, hub]);
   }
 
   const rimInnerHole = new THREE.Path();
@@ -1369,14 +1407,12 @@ function createDoubleBevelGearGeometry(
   rimShape.holes.push(rimInnerHole);
   const toothedRim = new THREE.ExtrudeGeometry(rimShape, {
     depth,
-    bevelEnabled: true,
-    bevelThickness,
-    bevelSize,
-    bevelSegments: 1,
+    steps: 6,
+    bevelEnabled: false,
     curveSegments: 18,
   });
   toothedRim.translate(0, 0, -depth / 2);
-  taperBevelTeeth(toothedRim, finalRootR, 'double');
+  taperBevelTeeth(toothedRim, finalRootR, 'double', teeth);
 
   const webShape = new THREE.Shape();
   webShape.absarc(0, 0, webOuterR + 0.15, 0, Math.PI * 2, false);
@@ -1418,49 +1454,59 @@ function createSingleBevelGearGeometry(
   insetMm: number,
 ): THREE.BufferGeometry {
   const teeth = def.geometrySpec?.teeth ?? 12;
-  const bevelEnabled = insetMm === 0;
-  const bevelThickness = bevelEnabled ? 0.18 : 0;
-  const bevelSize = bevelEnabled ? 0.05 : 0;
   const { shape: rimShape, finalOuterR, finalRootR } = buildInvoluteGearRimShape(
     teeth,
     insetMm,
-    bevelSize,
+    0,
   );
-  const totalThickness = Math.max(2.0, 4.0 - insetMm * 2);
-  const depth = Math.max(1.2, totalThickness - bevelThickness * 2);
+  const depth = Math.max(2.0, (teeth <= 12 ? 4.4 : 5.2) - insetMm * 2);
 
   if (insetMm > 0) {
-    const disc = new THREE.CylinderGeometry(finalOuterR, finalOuterR, totalThickness, 18);
-    disc.rotateX(Math.PI / 2);
-    return disc;
+    const topR = Math.max(HOLE_RADIUS + 0.9, finalOuterR - (teeth <= 12 ? 1.8 : 2.5));
+    const cone = new THREE.CylinderGeometry(topR, finalOuterR, depth, 18);
+    cone.rotateX(Math.PI / 2);
+    return cone;
   }
 
   rimShape.holes.push(createCrossAxlePath(insetMm));
   const body = new THREE.ExtrudeGeometry(rimShape, {
     depth,
-    bevelEnabled: true,
-    bevelThickness,
-    bevelSize,
-    bevelSegments: 1,
+    steps: 6,
+    bevelEnabled: false,
     curveSegments: 18,
   });
   body.translate(0, 0, -depth / 2);
-  taperBevelTeeth(body, finalRootR, 'single');
+  taperBevelTeeth(body, finalRootR, 'single', teeth);
 
-  const hubShape = new THREE.Shape();
-  hubShape.absarc(0, 0, 3.8, 0, Math.PI * 2, false);
-  hubShape.holes.push(createCrossAxlePath());
-  const hub = new THREE.ExtrudeGeometry(hubShape, {
-    depth: 5.0,
+  // Rear conical backing collar (-Z) + front chamfer nose (+Z) for unmistakable 45° bevel silhouette
+  const rearCollarShape = new THREE.Shape();
+  rearCollarShape.absarc(0, 0, teeth <= 12 ? 4.0 : 4.5, 0, Math.PI * 2, false);
+  rearCollarShape.holes.push(createCrossAxlePath());
+  const rearDepth = teeth <= 12 ? 2.2 : 2.6;
+  const rearCollar = new THREE.ExtrudeGeometry(rearCollarShape, {
+    depth: rearDepth,
     bevelEnabled: true,
     bevelThickness: 0.16,
-    bevelSize: 0.12,
+    bevelSize: 0.14,
     bevelSegments: 1,
     curveSegments: 20,
   });
-  hub.translate(0, 0, -1.6);
+  rearCollar.translate(0, 0, -depth / 2 - rearDepth + 0.7);
 
-  return mergeNormalized([body, hub]);
+  const noseShape = new THREE.Shape();
+  noseShape.absarc(0, 0, HOLE_RADIUS + 1.05, 0, Math.PI * 2, false);
+  noseShape.holes.push(createCrossAxlePath());
+  const nose = new THREE.ExtrudeGeometry(noseShape, {
+    depth: 1.4,
+    bevelEnabled: true,
+    bevelThickness: 0.12,
+    bevelSize: 0.1,
+    bevelSegments: 1,
+    curveSegments: 18,
+  });
+  nose.translate(0, 0, depth / 2 - 0.8);
+
+  return mergeNormalized([body, rearCollar, nose]);
 }
 
 function createCrownGearGeometry(

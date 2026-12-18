@@ -5,6 +5,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { LeftSidebar } from './components/LeftSidebar';
 import { MotionTimeline } from './components/MotionTimeline';
 import { PartContextMenu } from './components/PartContextMenu';
+import { RenderModal } from './components/RenderModal';
 import { StatusBar } from './components/StatusBar';
 import { Toolbar } from './components/Toolbar';
 import { CadViewport } from './scene/CadViewport';
@@ -197,6 +198,7 @@ export function App() {
       <MotionTimeline />
       <StatusBar />
       <PartContextMenu />
+      <RenderModal />
     </div>
   );
 }

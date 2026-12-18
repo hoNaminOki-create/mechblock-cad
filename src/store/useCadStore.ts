@@ -198,15 +198,17 @@ interface CadState {
   placeSlideOffset: number;
   placeFlipped: boolean;
 
-  // Minimal UI collapsible panels
+  // Minimal UI collapsible panels & modals
   leftPanelOpen: boolean;
   rightPanelOpen: boolean;
   motionBarOpen: boolean;
+  renderModalOpen: boolean;
 
   setToolMode: (mode: ToolMode) => void;
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   toggleMotionBar: () => void;
+  setRenderModalOpen: (open: boolean) => void;
   attachAxleToMotorOutput: (motorInstanceId: string) => void;
   attachMatchingPartToWheelOrTire: (instanceId: string, targetPartTypeId: string) => void;
   enableDriverAndPlay: (targetInstanceId: string, motorSpec?: { defaultRpm: number; defaultMode?: 'continuous' | 'pingpong' | 'clamp'; defaultMinDeg?: number; defaultMaxDeg?: number }) => void;
@@ -1248,10 +1250,12 @@ export const useCadStore = create<CadState>((set, get) => ({
   leftPanelOpen: true,
   rightPanelOpen: true,
   motionBarOpen: true,
+  renderModalOpen: false,
 
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
   toggleMotionBar: () => set((s) => ({ motionBarOpen: !s.motionBarOpen })),
+  setRenderModalOpen: (open) => set({ renderModalOpen: open }),
 
   setToolMode: (mode) => {
     if (mode === 'joint') {

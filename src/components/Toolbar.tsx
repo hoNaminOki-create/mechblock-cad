@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   Box,
+  Camera,
   ChevronDown,
   Crosshair,
   Download,
@@ -47,6 +48,7 @@ export function Toolbar() {
   const rightPanelOpen = useCadStore((s) => s.rightPanelOpen);
 
   const setToolMode = useCadStore((s) => s.setToolMode);
+  const setRenderModalOpen = useCadStore((s) => s.setRenderModalOpen);
   const toggleLeftPanel = useCadStore((s) => s.toggleLeftPanel);
   const toggleRightPanel = useCadStore((s) => s.toggleRightPanel);
   const toggleInterference = useCadStore((s) => s.toggleInterference);
@@ -317,6 +319,18 @@ export function Toolbar() {
             </option>
           ))}
         </select>
+
+        {/* Studio Render Button */}
+        <div className="h-5 w-px bg-neutral-800" />
+        <button
+          type="button"
+          onClick={() => setRenderModalOpen(true)}
+          title="スタジオレンダリング（高画質画像・動画を生成）"
+          className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white border border-red-500 cursor-pointer transition-colors"
+        >
+          <Camera className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">レンダリング</span>
+        </button>
 
         {/* Compact File Popover */}
         <div className="relative z-40">

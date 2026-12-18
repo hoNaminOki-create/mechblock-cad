@@ -8,6 +8,11 @@ import {
   STUD_PITCH,
 } from '../../catalog/partsCatalog';
 import { getPartGeometry } from '../../scene/partGeometries';
+import {
+  collectGearNodes,
+  evaluateGearPairMesh,
+  findMeshedGearPartners,
+} from '../gearMesh';
 import { detectInterferences } from '../../solver/interferenceSolver';
 import {
   areConnectorsCompatible,
@@ -862,5 +867,269 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
 
     const moved = computeAssembly(state.parts, PARTS_CATALOG, { timeSec: 0.5 });
     expect(moved.activeAnglesRad.axle_in).toBeCloseTo((45 * 6 * 0.5 * Math.PI) / 180, 4);
+  });
+
+  it('transmits power across 90-degree bevel_12T, oblique angled bevels, crown+spur, and differential bevel gears', () => {
+    const qRotY90 = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      Math.PI / 2,
+    );
+    const qRotXNeg90 = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(1, 0, 0),
+      -Math.PI / 2,
+    );
+
+    // 1. Two 12T single-bevel gears mounted at 1-stud (8mm) orthogonal spacing
+    const orthoParts: Record<string, PlacedPart> = {
+      mount_in: {
+        instanceId: 'mount_in',
+        partTypeId: 'beam_3L',
+        color: '#6C6E68',
+        grounded: true,
+        parentConnection: null,
+        rootTransform: { position: [8, 0, -8], quaternion: [0, 0, 0, 1] },
+        secondaryConstraints: [],
+      },
+      ax_x: {
+        instanceId: 'ax_x',
+        partTypeId: 'axle_4L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'mount_in',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'axle_2',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+        driver: { enabled: true, rpm: 60, direction: 1 },
+      },
+      g12_x: {
+        instanceId: 'g12_x',
+        partTypeId: 'bevel_12T',
+        color: '#D9BB7B',
+        parentConnection: {
+          parentInstanceId: 'ax_x',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 8,
+        },
+        secondaryConstraints: [],
+      },
+      mount_y: {
+        instanceId: 'mount_y',
+        partTypeId: 'beam_3L',
+        color: '#6C6E68',
+        grounded: true,
+        parentConnection: null,
+        rootTransform: {
+          position: [8, 8, 8],
+          quaternion: [qRotXNeg90.x, qRotXNeg90.y, qRotXNeg90.z, qRotXNeg90.w],
+        },
+        secondaryConstraints: [],
+      },
+      ax_y: {
+        instanceId: 'ax_y',
+        partTypeId: 'axle_4L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'mount_y',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'axle_2',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      g12_y: {
+        instanceId: 'g12_y',
+        partTypeId: 'bevel_12T',
+        color: '#D9BB7B',
+        parentConnection: {
+          parentInstanceId: 'ax_y',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+
+    const orthoRes = computeAssembly(orthoParts, PARTS_CATALOG, { timeSec: 0.25, seedBranches: true });
+    const partners90 = findMeshedGearPartners('g12_x', orthoParts, PARTS_CATALOG, orthoRes.solvedScene);
+    expect(partners90).toHaveLength(1);
+    expect(partners90[0].kind).toBe('bevel90');
+    expect(Math.abs(partners90[0].ratio)).toBeCloseTo(1.0, 4);
+    expect(Math.abs(orthoRes.activeAnglesRad.ax_y ?? 0)).toBeCloseTo(Math.PI / 2, 3);
+
+    // 2. Oblique 60-degree intersecting bevel gears (non-90° non-parallel)
+    const theta60 = Math.PI / 3;
+    const dIdeal = (6 + 6 * Math.cos(theta60)) / Math.sin(theta60);
+    const qXAxis = qRotY90;
+    const q60Axis = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      Math.PI / 2 - theta60,
+    );
+    const obliqueParts: Record<string, PlacedPart> = {
+      frame_base: {
+        instanceId: 'frame_base',
+        partTypeId: 'beam_3L',
+        color: '#6C6E68',
+        grounded: true,
+        parentConnection: null,
+        rootTransform: {
+          position: [dIdeal, 0, 0],
+          quaternion: [qXAxis.x, qXAxis.y, qXAxis.z, qXAxis.w],
+        },
+        secondaryConstraints: [],
+      },
+      ax_1: {
+        instanceId: 'ax_1',
+        partTypeId: 'axle_4L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'frame_base',
+          parentConnectorId: 'hole_1',
+          myConnectorId: 'axle_2',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+        driver: { enabled: true, rpm: 60, direction: 1 },
+      },
+      db_1: {
+        instanceId: 'db_1',
+        partTypeId: 'double_bevel_12T',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'ax_1',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      frame_angled: {
+        instanceId: 'frame_angled',
+        partTypeId: 'beam_3L',
+        color: '#6C6E68',
+        grounded: true,
+        parentConnection: null,
+        rootTransform: {
+          position: [dIdeal * Math.cos(theta60), 0, dIdeal * Math.sin(theta60)],
+          quaternion: [q60Axis.x, q60Axis.y, q60Axis.z, q60Axis.w],
+        },
+        secondaryConstraints: [],
+      },
+      ax_2: {
+        instanceId: 'ax_2',
+        partTypeId: 'axle_4L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'frame_angled',
+          parentConnectorId: 'hole_1',
+          myConnectorId: 'axle_2',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      db_2: {
+        instanceId: 'db_2',
+        partTypeId: 'double_bevel_12T',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'ax_2',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const obRes = computeAssembly(obliqueParts, PARTS_CATALOG, { timeSec: 0.25, seedBranches: true });
+    const obPartners = findMeshedGearPartners('db_1', obliqueParts, PARTS_CATALOG, obRes.solvedScene);
+    expect(obPartners).toHaveLength(1);
+    expect(obPartners[0].kind).toBe('bevel_angled');
+    expect(Math.abs(obPartners[0].ratio)).toBeCloseTo(1.0, 4);
+    expect(Math.abs(obRes.activeAnglesRad.ax_2 ?? 0)).toBeCloseTo(Math.PI / 2, 3);
+
+    // 3. Crown gear + spur gear (90°) and bevel_12T + diff_28T (90°)
+    const crownSpurParts: Record<string, PlacedPart> = {
+      crown: {
+        instanceId: 'crown',
+        partTypeId: 'crown_24T',
+        color: '#A0A5A9',
+        parentConnection: null,
+        rootTransform: { position: [4, 0, 0], quaternion: [qRotY90.x, qRotY90.y, qRotY90.z, qRotY90.w] },
+        secondaryConstraints: [],
+      },
+      spur: {
+        instanceId: 'spur',
+        partTypeId: 'gear_8T',
+        color: '#A0A5A9',
+        parentConnection: null,
+        rootTransform: { position: [0, 12, 0], quaternion: [qRotXNeg90.x, qRotXNeg90.y, qRotXNeg90.z, qRotXNeg90.w] },
+        secondaryConstraints: [],
+      },
+      bev: {
+        instanceId: 'bev',
+        partTypeId: 'bevel_12T',
+        color: '#D9BB7B',
+        parentConnection: null,
+        rootTransform: { position: [100 + 14, 0, 0], quaternion: [qRotY90.x, qRotY90.y, qRotY90.z, qRotY90.w] },
+        secondaryConstraints: [],
+      },
+      diff: {
+        instanceId: 'diff',
+        partTypeId: 'gear_diff_28T',
+        color: '#A0A5A9',
+        parentConnection: null,
+        rootTransform: {
+          position: [100, 6 + 1.2 * STUD_PITCH, 0],
+          quaternion: [qRotXNeg90.x, qRotXNeg90.y, qRotXNeg90.z, qRotXNeg90.w],
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const csSolved = computeAssembly(crownSpurParts, PARTS_CATALOG, { timeSec: 0 }).solvedScene;
+    const nodes = collectGearNodes(crownSpurParts, PARTS_CATALOG, csSolved);
+    const nCrown = nodes.find((n) => n.instanceId === 'crown')!;
+    const nSpur = nodes.find((n) => n.instanceId === 'spur')!;
+    const nBev = nodes.find((n) => n.instanceId === 'bev')!;
+    const nDiff = nodes.find((n) => n.instanceId === 'diff')!;
+
+    const csRel = evaluateGearPairMesh(nCrown, nSpur);
+    expect(csRel?.kind).toBe('bevel90');
+    expect(Math.abs(csRel?.ratio ?? 0)).toBeCloseTo(24 / 8, 4);
+
+    const bdRel = evaluateGearPairMesh(nBev, nDiff);
+    expect(bdRel?.kind).toBe('bevel90');
+    expect(Math.abs(bdRel?.ratio ?? 0)).toBeCloseTo(12 / 28, 4);
+  });
+
+  it('produces smooth tire rubber surfaces without protruding tread lugs', () => {
+    for (const id of ['tire_43_2x22', 'tire_56x26', 'tire_81_6x38', 'tire_94_3x38'] as const) {
+      const def = PARTS_CATALOG[id];
+      const geom = getPartGeometry(id);
+      geom.computeBoundingBox();
+      const box = geom.boundingBox!;
+      const expectedR = (def.geometrySpec?.outerDiameterMm ?? 43.2) / 2;
+      expect(Math.max(Math.abs(box.max.x), Math.abs(box.max.y))).toBeCloseTo(expectedR, 0);
+      // Pure LatheGeometry without merged BoxGeometry lugs keeps vertex count compact (< 1200)
+      expect(geom.attributes.position.count).toBeLessThan(1200);
+    }
   });
 });

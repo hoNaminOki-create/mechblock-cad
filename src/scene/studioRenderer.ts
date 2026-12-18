@@ -1,0 +1,488 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { isRubberPart, PARTS_CATALOG } from '../catalog/partsCatalog';
+import { computeAssembly } from '../engine/kinematicsSolver';
+import type { PlacedPart, SolvedScene } from '../types/cad';
+import { getPartGeometry } from './partGeometries';
+import { liveViewportCamera } from './viewportCameraRef';
+
+export type StudioBackdrop = 'studio_white' | 'studio_gray' | 'studio_dark' | 'transparent';
+export type StudioCameraAngle = 'current' | 'auto_iso' | 'front' | 'top' | 'side';
+export type StudioVideoAnimation = 'motion' | 'turntable' | 'motion_turntable';
+
+export interface StudioImageOptions {
+  width: number;
+  height: number;
+  backdrop: StudioBackdrop;
+  cameraAngle: StudioCameraAngle;
+  showEdges: boolean;
+  shadows: boolean;
+}
+
+export interface StudioVideoOptions {
+  width: number;
+  height: number;
+  backdrop: Exclude<StudioBackdrop, 'transparent'>;
+  cameraAngle: StudioCameraAngle;
+  animationMode: StudioVideoAnimation;
+  durationSec: number;
+  fps: number;
+  showEdges: boolean;
+  shadows: boolean;
+}
+
+export interface StudioImageResult {
+  dataUrl: string;
+  blob: Blob;
+  width: number;
+  height: number;
+}
+
+export interface StudioVideoResult {
+  blob: Blob;
+  mimeType: string;
+  extension: 'mp4' | 'webm';
+  width: number;
+  height: number;
+}
+
+const BACKDROP_CONFIG: Record<
+  StudioBackdrop,
+  { bgHex: string | null; floorHex: string; floorOpacity: number; rimColor: string }
+> = {
+  studio_white: {
+    bgHex: '#f6f7f9',
+    floorHex: '#ffffff',
+    floorOpacity: 0.94,
+    rimColor: '#e2e8f0',
+  },
+  studio_gray: {
+    bgHex: '#e4e7ec',
+    floorHex: '#eef0f4',
+    floorOpacity: 0.9,
+    rimColor: '#f8fafc',
+  },
+  studio_dark: {
+    bgHex: '#121316',
+    floorHex: '#1b1d22',
+    floorOpacity: 0.95,
+    rimColor: '#fca5a5',
+  },
+  transparent: {
+    bgHex: null,
+    floorHex: '#000000',
+    floorOpacity: 0.2,
+    rimColor: '#ffffff',
+  },
+};
+
+interface StudioRig {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  partMeshes: Map<string, THREE.Mesh>;
+  envTarget: THREE.WebGLRenderTarget;
+  pmrem: THREE.PMREMGenerator;
+  disposables: { dispose: () => void }[];
+  assemblyCenter: THREE.Vector3;
+  baseCameraOffset: THREE.Vector3;
+  baseTarget: THREE.Vector3;
+  dispose: () => void;
+}
+
+function buildStudioRig(
+  parts: Record<string, PlacedPart>,
+  initialSolvedScene: SolvedScene,
+  width: number,
+  height: number,
+  backdrop: StudioBackdrop,
+  cameraAngle: StudioCameraAngle,
+  showEdges: boolean,
+  shadows: boolean,
+): StudioRig {
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    preserveDrawingBuffer: true,
+    alpha: true,
+  });
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = backdrop === 'studio_dark' ? 1.15 : 1.06;
+  renderer.shadowMap.enabled = shadows;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  const cfg = BACKDROP_CONFIG[backdrop];
+  if (cfg.bgHex) {
+    scene.background = new THREE.Color(cfg.bgHex);
+  } else {
+    renderer.setClearColor(0x000000, 0);
+  }
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const roomEnv = new RoomEnvironment();
+  const envTarget = pmrem.fromScene(roomEnv, 0.04);
+  roomEnv.dispose();
+  scene.environment = envTarget.texture;
+
+  const disposables: { dispose: () => void }[] = [];
+  const edgeGeoCache = new Map<string, THREE.EdgesGeometry>();
+
+  const assemblyGroup = new THREE.Group();
+  scene.add(assemblyGroup);
+
+  const partMeshes = new Map<string, THREE.Mesh>();
+  const assemblyBox = new THREE.Box3();
+  let hasMeshes = false;
+
+  for (const part of Object.values(parts)) {
+    const def = PARTS_CATALOG[part.partTypeId];
+    const solved = initialSolvedScene[part.instanceId];
+    if (!def || !solved) continue;
+
+    const geom = getPartGeometry(part.partTypeId);
+    const rubber = isRubberPart(def);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(part.color),
+      roughness: rubber ? 0.9 : 0.2,
+      metalness: rubber ? 0.02 : 0.04,
+      clearcoat: rubber ? 0 : 0.72,
+      clearcoatRoughness: rubber ? 0.9 : 0.16,
+      envMapIntensity: rubber ? 0.35 : 0.95,
+    });
+    disposables.push(mat);
+
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(solved.worldMatrix);
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
+
+    if (showEdges) {
+      let edgeGeo = edgeGeoCache.get(part.partTypeId);
+      if (!edgeGeo) {
+        edgeGeo = new THREE.EdgesGeometry(geom, 28);
+        edgeGeoCache.set(part.partTypeId, edgeGeo);
+        disposables.push(edgeGeo);
+      }
+      const edgeMat = new THREE.LineBasicMaterial({
+        color: '#111827',
+        transparent: true,
+        opacity: rubber ? 0.18 : 0.24,
+      });
+      disposables.push(edgeMat);
+      mesh.add(new THREE.LineSegments(edgeGeo, edgeMat));
+    }
+
+    assemblyGroup.add(mesh);
+    partMeshes.set(part.instanceId, mesh);
+
+    geom.computeBoundingBox();
+    if (geom.boundingBox) {
+      const partBox = geom.boundingBox.clone().applyMatrix4(solved.worldMatrix);
+      assemblyBox.union(partBox);
+      hasMeshes = true;
+    }
+  }
+
+  const assemblyCenter = new THREE.Vector3(0, 0, 0);
+  const sphereRadius = hasMeshes
+    ? Math.max(18, assemblyBox.getBoundingSphere(new THREE.Sphere()).radius)
+    : 45;
+  if (hasMeshes) {
+    assemblyBox.getCenter(assemblyCenter);
+  }
+  const floorY = hasMeshes ? assemblyBox.min.y - 0.15 : -24;
+
+  // 3-point Studio Lighting
+  const hemi = new THREE.HemisphereLight('#ffffff', '#cbd5e1', backdrop === 'studio_dark' ? 0.55 : 0.8);
+  scene.add(hemi);
+
+  const keyLight = new THREE.DirectionalLight('#fffdf8', 1.45);
+  const shadowSpan = Math.max(85, sphereRadius * 2.2);
+  keyLight.position.set(
+    assemblyCenter.x + shadowSpan * 0.85,
+    assemblyCenter.y + shadowSpan * 1.45,
+    assemblyCenter.z + shadowSpan * 0.95,
+  );
+  keyLight.target.position.copy(assemblyCenter);
+  keyLight.castShadow = shadows;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.bias = -0.0004;
+  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.camera.left = -shadowSpan;
+  keyLight.shadow.camera.right = shadowSpan;
+  keyLight.shadow.camera.top = shadowSpan;
+  keyLight.shadow.camera.bottom = -shadowSpan;
+  keyLight.shadow.camera.near = 1;
+  keyLight.shadow.camera.far = shadowSpan * 5;
+  scene.add(keyLight);
+  scene.add(keyLight.target);
+
+  const fillLight = new THREE.DirectionalLight('#eef2ff', 0.55);
+  fillLight.position.set(
+    assemblyCenter.x - shadowSpan * 1.1,
+    assemblyCenter.y + shadowSpan * 0.6,
+    assemblyCenter.z + shadowSpan * 0.4,
+  );
+  scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(cfg.rimColor, 0.75);
+  rimLight.position.set(
+    assemblyCenter.x - shadowSpan * 0.5,
+    assemblyCenter.y + shadowSpan * 0.9,
+    assemblyCenter.z - shadowSpan * 1.2,
+  );
+  scene.add(rimLight);
+
+  // Studio floor catching crisp soft shadow
+  const floorGeo = new THREE.PlaneGeometry(shadowSpan * 10, shadowSpan * 10);
+  disposables.push(floorGeo);
+  const floorMat =
+    backdrop === 'transparent'
+      ? new THREE.ShadowMaterial({ opacity: 0.22 })
+      : new THREE.MeshStandardMaterial({
+          color: cfg.floorHex,
+          roughness: 0.92,
+          metalness: 0.02,
+          transparent: true,
+          opacity: cfg.floorOpacity,
+        });
+  disposables.push(floorMat);
+  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.set(assemblyCenter.x, floorY, assemblyCenter.z);
+  floorMesh.receiveShadow = shadows;
+  scene.add(floorMesh);
+
+  // Framing camera
+  const fov = cameraAngle === 'current' ? liveViewportCamera.fov : 35;
+  const camera = new THREE.PerspectiveCamera(fov, width / height, 0.5, 4000);
+  const baseTarget = new THREE.Vector3();
+  const basePos = new THREE.Vector3();
+
+  if (cameraAngle === 'current') {
+    basePos.set(...liveViewportCamera.position);
+    baseTarget.set(...liveViewportCamera.target);
+  } else {
+    baseTarget.copy(assemblyCenter);
+    const halfFovRad = (fov * Math.PI) / 360;
+    const aspect = width / height;
+    const fitSin = Math.sin(halfFovRad) * Math.min(1, aspect);
+    const dist = (sphereRadius / Math.max(0.15, fitSin)) * 1.15;
+
+    const dir =
+      cameraAngle === 'front'
+        ? new THREE.Vector3(0, 0.12, 1)
+        : cameraAngle === 'top'
+          ? new THREE.Vector3(0, 1, 0.08)
+          : cameraAngle === 'side'
+            ? new THREE.Vector3(1, 0.15, 0)
+            : new THREE.Vector3(0.65, 0.52, 1.0);
+    dir.normalize();
+    basePos.copy(baseTarget).addScaledVector(dir, dist);
+  }
+
+  camera.position.copy(basePos);
+  camera.lookAt(baseTarget);
+  camera.updateMatrixWorld();
+
+  const baseCameraOffset = basePos.clone().sub(baseTarget);
+
+  const dispose = () => {
+    for (const d of disposables) {
+      d.dispose();
+    }
+    envTarget.dispose();
+    pmrem.dispose();
+    renderer.dispose();
+  };
+
+  return {
+    renderer,
+    scene,
+    camera,
+    partMeshes,
+    envTarget,
+    pmrem,
+    disposables,
+    assemblyCenter,
+    baseCameraOffset,
+    baseTarget,
+    dispose,
+  };
+}
+
+export async function renderStudioImage(
+  parts: Record<string, PlacedPart>,
+  solvedScene: SolvedScene,
+  options: StudioImageOptions,
+): Promise<StudioImageResult> {
+  const rig = buildStudioRig(
+    parts,
+    solvedScene,
+    options.width,
+    options.height,
+    options.backdrop,
+    options.cameraAngle,
+    options.showEdges,
+    options.shadows,
+  );
+  try {
+    rig.renderer.render(rig.scene, rig.camera);
+    const canvas = rig.renderer.domElement;
+    const dataUrl = canvas.toDataURL('image/png');
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('PNGエンコードに失敗しました'))),
+        'image/png',
+      );
+    });
+    return {
+      dataUrl,
+      blob,
+      width: options.width,
+      height: options.height,
+    };
+  } finally {
+    rig.dispose();
+  }
+}
+
+function pickRecorderMimeType(): { mimeType: string; extension: 'mp4' | 'webm' } {
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('お使いのブラウザは動画録画 (MediaRecorder) に対応していません');
+  }
+  const candidates: { mimeType: string; extension: 'mp4' | 'webm' }[] = [
+    { mimeType: 'video/webm;codecs=vp9', extension: 'webm' },
+    { mimeType: 'video/webm;codecs=vp8', extension: 'webm' },
+    { mimeType: 'video/webm', extension: 'webm' },
+    { mimeType: 'video/mp4;codecs=avc1', extension: 'mp4' },
+    { mimeType: 'video/mp4', extension: 'mp4' },
+  ];
+  for (const c of candidates) {
+    if (MediaRecorder.isTypeSupported(c.mimeType)) {
+      return c;
+    }
+  }
+  return { mimeType: '', extension: 'webm' };
+}
+
+export async function renderStudioVideo(
+  parts: Record<string, PlacedPart>,
+  options: StudioVideoOptions,
+  onProgress?: (progress01: number) => void,
+  abortSignal?: AbortSignal,
+): Promise<StudioVideoResult> {
+  const initialRes = computeAssembly(parts, PARTS_CATALOG, {
+    timeSec: 0,
+    seedBranches: true,
+  });
+  const rig = buildStudioRig(
+    parts,
+    initialRes.solvedScene,
+    options.width,
+    options.height,
+    options.backdrop,
+    options.cameraAngle,
+    options.showEdges,
+    options.shadows,
+  );
+
+  const canvas = rig.renderer.domElement;
+  if (typeof canvas.captureStream !== 'function') {
+    rig.dispose();
+    throw new Error('お使いのブラウザは canvas.captureStream に対応していません');
+  }
+
+  const { mimeType, extension } = pickRecorderMimeType();
+  const stream = canvas.captureStream(options.fps);
+  const recorder = mimeType
+    ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 })
+    : new MediaRecorder(stream, { videoBitsPerSecond: 6_000_000 });
+
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  const stopPromise = new Promise<void>((resolve, reject) => {
+    recorder.onstop = () => resolve();
+    recorder.onerror = () => reject(new Error('動画エンコード中にエラーが発生しました'));
+  });
+
+  const totalFrames = Math.max(1, Math.round(options.durationSec * options.fps));
+  const frameIntervalMs = 1000 / options.fps;
+  const upAxis = new THREE.Vector3(0, 1, 0);
+
+  try {
+    recorder.start(150);
+
+    for (let frame = 0; frame < totalFrames; frame++) {
+      if (abortSignal?.aborted) {
+        throw new Error('レンダリングをキャンセルしました');
+      }
+
+      const progress = frame / totalFrames;
+      const timeSec = (frame / options.fps);
+
+      if (options.animationMode === 'motion' || options.animationMode === 'motion_turntable') {
+        const solved = computeAssembly(parts, PARTS_CATALOG, {
+          timeSec,
+          seedBranches: true,
+        }).solvedScene;
+        for (const [id, mesh] of rig.partMeshes) {
+          const s = solved[id];
+          if (s) {
+            mesh.matrix.copy(s.worldMatrix);
+          }
+        }
+      }
+
+      if (
+        options.animationMode === 'turntable' ||
+        options.animationMode === 'motion_turntable'
+      ) {
+        const orbitAngle = progress * Math.PI * 2;
+        const rotatedOffset = rig.baseCameraOffset.clone().applyAxisAngle(upAxis, orbitAngle);
+        rig.camera.position.copy(rig.baseTarget).add(rotatedOffset);
+        rig.camera.lookAt(rig.baseTarget);
+        rig.camera.updateMatrixWorld();
+      }
+
+      rig.renderer.render(rig.scene, rig.camera);
+      onProgress?.((frame + 1) / totalFrames);
+
+      await new Promise<void>((r) => setTimeout(r, Math.max(4, Math.round(frameIntervalMs * 0.6))));
+    }
+
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+    await stopPromise;
+
+    const finalMime = recorder.mimeType || mimeType || 'video/webm';
+    const blob = new Blob(chunks, { type: finalMime });
+    return {
+      blob,
+      mimeType: finalMime,
+      extension: finalMime.includes('mp4') ? 'mp4' : extension,
+      width: options.width,
+      height: options.height,
+    };
+  } finally {
+    if (recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // ignore cleanup stop errors
+      }
+    }
+    for (const track of stream.getTracks()) {
+      track.stop();
+    }
+    rig.dispose();
+  }
+}
