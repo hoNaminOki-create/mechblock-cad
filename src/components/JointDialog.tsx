@@ -11,7 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
-import { isAxleCrossLocked, solveMultiJoint } from '../engine/kinematicsSolver';
+import {
+  getAllowedJointTypesForConnectors,
+  isAxleCrossLocked,
+  sanitizeJointTypeForConnectors,
+  solveMultiJoint,
+} from '../engine/kinematicsSolver';
 import { getRootInstanceId } from '../solver/sceneGraph';
 import { hasGroundedInComponent, useCadStore } from '../store/useCadStore';
 import type { JointType } from '../types/cad';
@@ -52,7 +57,30 @@ export function JointDialog() {
   );
 
   const comp1HasParent = Boolean(comp1Part?.parentConnection);
+  const allowedJointTypes = getAllowedJointTypesForConnectors(comp1Conn, comp2Conn);
+  const effectiveJointType = sanitizeJointTypeForConnectors(
+    jointDraft.jointType,
+    comp1Conn?.type,
+    comp2Conn?.type,
+    comp1Conn,
+    comp2Conn,
+  );
   const isCrossLocked = isAxleCrossLocked(comp1Conn?.type, comp2Conn?.type, comp1Conn, comp2Conn);
+  const canRotate = effectiveJointType === 'revolute' || effectiveJointType === 'cylindrical';
+  const canSlide = effectiveJointType === 'slider' || effectiveJointType === 'cylindrical';
+  const allowedAllowsSlide =
+    allowedJointTypes.includes('slider') || allowedJointTypes.includes('cylindrical');
+  const constraintReason =
+    comp1Conn && comp2Conn
+      ? (() => {
+          const pair = [comp1Conn.type, comp2Conn.type].sort().join('+');
+          if (pair === 'ANTI_STUD+STUD') return 'スタッド結合は剛性のみ（完全固定）';
+          if (pair === 'TIRE_BORE+WHEEL_RIM') return 'ホイール×タイヤは剛性のみ（完全固定）';
+          if (pair === 'SLIDER_CARRIAGE+SLIDER_RAIL') return 'レール×キャリッジはスライダ/剛性のみ';
+          if (isCrossLocked) return '十字軸と十字穴は回転固定（剛性/スライダのみ）';
+          return undefined;
+        })()
+      : undefined;
   const ready = Boolean(jointDraft.component1 && jointDraft.component2);
   const sameTree = Boolean(
     jointDraft.component1 &&
@@ -73,7 +101,7 @@ export function JointDialog() {
   const multiPreview = useMemo(() => {
     if (!isAddMode || !jointDraft.component1 || !jointDraft.component2) return null;
     return solveMultiJoint(parts, PARTS_CATALOG, jointDraft.component1, jointDraft.component2, {
-      jointType: jointDraft.jointType,
+      jointType: effectiveJointType,
       solutionIndex: jointDraft.solutionIndex,
     });
   }, [
@@ -81,7 +109,7 @@ export function JointDialog() {
     parts,
     jointDraft.component1,
     jointDraft.component2,
-    jointDraft.jointType,
+    effectiveJointType,
     jointDraft.solutionIndex,
   ]);
 
@@ -204,15 +232,14 @@ export function JointDialog() {
         <div className="grid grid-cols-2 gap-1.5">
           {JOINT_TYPES.map((jt) => {
             const Icon = jt.icon;
-            const active = jointDraft.jointType === jt.id;
-            const disabledOpt =
-              isCrossLocked && (jt.id === 'revolute' || jt.id === 'cylindrical');
+            const active = effectiveJointType === jt.id;
+            const disabledOpt = !allowedJointTypes.includes(jt.id);
             return (
               <button
                 key={jt.id}
                 type="button"
                 disabled={disabledOpt}
-                title={disabledOpt ? '十字軸と十字穴は回転固定（剛性/スライダのみ）' : jt.desc}
+                title={disabledOpt ? (constraintReason ?? 'このコネクタ種別では選択できません') : jt.desc}
                 onClick={() => updateJointDraft({ jointType: jt.id })}
                 className={`flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                   active
@@ -226,6 +253,9 @@ export function JointDialog() {
             );
           })}
         </div>
+        {constraintReason && (
+          <p className="mt-1 text-[10px] text-neutral-500">{constraintReason}</p>
+        )}
       </div>
 
       {/* Alignment Controls (only for replace/initial joint; add mode auto-solves closed loop) */}
@@ -283,10 +313,14 @@ export function JointDialog() {
         </div>
       ) : (
         <div className="space-y-2.5 pt-1 border-t border-neutral-200">
-          <div>
+          <div className={canRotate ? '' : 'opacity-45 pointer-events-none'}>
             <div className="flex items-center justify-between text-[11px] text-neutral-700 mb-1">
               <div className="flex items-center gap-1.5">
-                <AngleDial angleDeg={jointDraft.angleOffsetDeg} size={24} accentColor="#dc2626" />
+                <AngleDial
+                  angleDeg={jointDraft.angleOffsetDeg}
+                  size={24}
+                  accentColor={canRotate ? '#dc2626' : '#a3a3a3'}
+                />
                 <span className="font-medium">回転角度</span>
               </div>
               <span className="font-mono font-semibold text-neutral-950">
@@ -298,6 +332,7 @@ export function JointDialog() {
               min={-180}
               max={180}
               step={isCrossLocked ? 90 : 1}
+              disabled={!canRotate}
               value={jointDraft.angleOffsetDeg}
               onChange={(e) =>
                 updateJointDraft({ angleOffsetDeg: Number.parseFloat(e.target.value) })
@@ -309,6 +344,7 @@ export function JointDialog() {
                 <button
                   key={preset}
                   type="button"
+                  disabled={!canRotate}
                   onClick={() => updateJointDraft({ angleOffsetDeg: preset })}
                   className="py-0.5 text-[10px] font-mono rounded bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 cursor-pointer"
                 >
@@ -323,6 +359,7 @@ export function JointDialog() {
             valueMm={jointDraft.slideOffsetMm}
             minMm={-32}
             maxMm={32}
+            disabled={!canSlide && !allowedAllowsSlide}
             accentClass="accent-red-600"
             onChange={(mm) => updateJointDraft({ slideOffsetMm: mm })}
           />
@@ -341,7 +378,7 @@ export function JointDialog() {
 
             <button
               type="button"
-              disabled={!ready || jointDraft.jointType === 'rigid'}
+              disabled={!ready || effectiveJointType === 'rigid'}
               onClick={() =>
                 updateJointDraft({
                   isPreviewAnimating: !jointDraft.isPreviewAnimating,

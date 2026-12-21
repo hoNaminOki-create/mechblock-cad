@@ -10,7 +10,7 @@ import {
 } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
-import { AlertTriangle, PanelLeft, PanelRight, Play } from 'lucide-react';
+import { AlertTriangle, Hand, PanelLeft, PanelRight, Play } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
 import {
   analyzeJointConnection,
@@ -19,12 +19,13 @@ import {
   snapGroupToConnector,
 } from '../engine/groupTransform';
 import { findMeshedGearPartners } from '../engine/gearMesh';
-import { solveMultiJoint } from '../engine/kinematicsSolver';
-import { detectInterferences } from '../solver/interferenceSolver';
 import {
-  rerootSubtreeAt,
-  solveSceneGraph,
-} from '../solver/sceneGraph';
+  computeAssembly,
+  sanitizeJointTypeForConnectors,
+  solveMultiJoint,
+} from '../engine/kinematicsSolver';
+import { detectInterferences } from '../solver/interferenceSolver';
+import { rerootSubtreeAt } from '../solver/sceneGraph';
 import { useCadStore } from '../store/useCadStore';
 import type { CameraPreset, PlacedPart, SolvedScene } from '../types/cad';
 import { GhostPartMesh } from './GhostPartMesh';
@@ -153,14 +154,99 @@ interface MarqueeRect {
   height: number;
 }
 
+function CameraPanController({
+  controlsRef,
+}: {
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+}) {
+  const { camera, gl } = useThree();
+
+  useEffect(() => {
+    const dom = gl.domElement;
+    let isPanning = false;
+    let lastX = 0;
+    let lastY = 0;
+    const rightVec = new THREE.Vector3();
+    const upVec = new THREE.Vector3();
+    const panOffset = new THREE.Vector3();
+
+    const onPointerDown = (e: PointerEvent) => {
+      // Shift + Right-drag OR Alt + Left-drag performs smooth screen-space panning
+      const isShiftRight = e.button === 2 && e.shiftKey;
+      const isAltLeft = e.button === 0 && e.altKey;
+      if (!isShiftRight && !isAltLeft) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      isPanning = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      dom.style.cursor = 'grabbing';
+      if (controlsRef.current) controlsRef.current.enabled = false;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!isPanning || !controlsRef.current) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      const target = controlsRef.current.target;
+      const dist = camera.position.distanceTo(target);
+      const fovRad =
+        camera instanceof THREE.PerspectiveCamera
+          ? (camera.fov * Math.PI) / 180
+          : Math.PI / 4;
+      const h = Math.max(1, dom.clientHeight);
+      const worldPerPixel = (2 * dist * Math.tan(fovRad / 2)) / h;
+
+      camera.updateMatrixWorld();
+      rightVec.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+      upVec.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+
+      panOffset
+        .copy(rightVec)
+        .multiplyScalar(-dx * worldPerPixel)
+        .addScaledVector(upVec, dy * worldPerPixel);
+
+      camera.position.add(panOffset);
+      target.add(panOffset);
+      controlsRef.current.update();
+    };
+
+    const stopPan = () => {
+      if (!isPanning) return;
+      isPanning = false;
+      dom.style.cursor = 'auto';
+      if (controlsRef.current) controlsRef.current.enabled = true;
+    };
+
+    dom.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', stopPan);
+    window.addEventListener('pointercancel', stopPan);
+    return () => {
+      dom.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', stopPan);
+      window.removeEventListener('pointercancel', stopPan);
+    };
+  }, [camera, gl, controlsRef]);
+
+  return null;
+}
+
 function MarqueeSelectionController({
   partsGroupRef,
   onMarqueeChange,
   justFinishedMarqueeRef,
+  panMode,
 }: {
   partsGroupRef: React.RefObject<THREE.Group | null>;
   onMarqueeChange: (rect: MarqueeRect | null) => void;
   justFinishedMarqueeRef: React.MutableRefObject<boolean>;
+  panMode: boolean;
 }) {
   const { camera, gl } = useThree();
 
@@ -172,7 +258,7 @@ function MarqueeSelectionController({
     const corner = new THREE.Vector3();
 
     const handlePointerDown = (downEv: PointerEvent) => {
-      if (downEv.button !== 0) return;
+      if (downEv.button !== 0 || panMode || downEv.altKey || downEv.ctrlKey || downEv.metaKey) return;
       const store = useCadStore.getState();
       if (
         store.toolMode !== 'select' ||
@@ -305,7 +391,7 @@ function MarqueeSelectionController({
     return () => {
       dom.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [camera, gl, partsGroupRef, onMarqueeChange, justFinishedMarqueeRef]);
+  }, [camera, gl, partsGroupRef, onMarqueeChange, justFinishedMarqueeRef, panMode]);
 
   return null;
 }
@@ -464,7 +550,7 @@ function MultiSelectionGizmo({
         <sphereGeometry args={[1.5, 12, 12]} />
         <meshBasicMaterial color="#dc2626" transparent opacity={0.85} depthTest={false} />
       </mesh>
-      <group ref={anchorRef} position={centroid} />
+      <group ref={anchorRef} />
       <TransformControls
         object={anchorRef}
         mode={mode}
@@ -474,7 +560,7 @@ function MultiSelectionGizmo({
         onMouseDown={() => {
           if (!anchorRef.current) return;
           isDraggingRef.current = true;
-          anchorRef.current.updateMatrixWorld();
+          anchorRef.current.updateMatrixWorld(true);
           startMatrixRef.current = anchorRef.current.matrixWorld.clone();
           const st = useCadStore.getState();
           basePartsRef.current = st.parts;
@@ -487,6 +573,10 @@ function MultiSelectionGizmo({
           startMatrixRef.current = null;
           basePartsRef.current = null;
           baseSolvedRef.current = null;
+          if (anchorRef.current) {
+            anchorRef.current.quaternion.identity();
+            anchorRef.current.updateMatrixWorld(true);
+          }
           if (controlsRef.current) controlsRef.current.enabled = true;
           useCadStore.getState().finalizeSelectedPartsTransform();
         }}
@@ -667,6 +757,7 @@ export function CadViewport() {
   const setCameraPreset = useCadStore((s) => s.setCameraPreset);
 
   const [jointAnimTime, setJointAnimTime] = useState(0);
+  const [viewportNavMode, setViewportNavMode] = useState<'select' | 'pan'>('select');
 
   useEffect(() => {
     if (!jointDraft.isPreviewAnimating) {
@@ -728,18 +819,41 @@ export function CadViewport() {
 
         return {
           activeParts: resolvedPreviewParts,
-          solvedScene: solveSceneGraph(resolvedPreviewParts, PARTS_CATALOG),
+          solvedScene: computeAssembly(resolvedPreviewParts, PARTS_CATALOG, {
+            timeSec: 0,
+            seedBranches: false,
+          }).solvedScene,
         };
       }
+
+      const comp1Part = parts[jointDraft.component1.instanceId];
+      const comp2Part = parts[jointDraft.component2.instanceId];
+      const comp1Conn = comp1Part
+        ? PARTS_CATALOG[comp1Part.partTypeId]?.connectors.find(
+            (c) => c.id === jointDraft.component1?.connectorId,
+          )
+        : undefined;
+      const comp2Conn = comp2Part
+        ? PARTS_CATALOG[comp2Part.partTypeId]?.connectors.find(
+            (c) => c.id === jointDraft.component2?.connectorId,
+          )
+        : undefined;
+      const effectiveJointType = sanitizeJointTypeForConnectors(
+        jointDraft.jointType,
+        comp1Conn?.type,
+        comp2Conn?.type,
+        comp1Conn,
+        comp2Conn,
+      );
 
       let animAngleDeg = 0;
       let animSlideMm = 0;
       if (jointDraft.isPreviewAnimating) {
-        if (jointDraft.jointType === 'revolute') {
+        if (effectiveJointType === 'revolute') {
           animAngleDeg = (jointAnimTime * 90) % 360;
-        } else if (jointDraft.jointType === 'slider') {
+        } else if (effectiveJointType === 'slider') {
           animSlideMm = Math.sin(jointAnimTime * 3) * 16;
-        } else if (jointDraft.jointType === 'cylindrical') {
+        } else if (effectiveJointType === 'cylindrical') {
           animAngleDeg = (jointAnimTime * 90) % 360;
           animSlideMm = Math.sin(jointAnimTime * 2.2) * 12;
         }
@@ -810,7 +924,7 @@ export function CadViewport() {
           parentInstanceId: fixedRef.instanceId,
           parentConnectorId: fixedRef.connectorId,
           myConnectorId: movingRef.connectorId,
-          jointType: jointDraft.jointType,
+          jointType: effectiveJointType,
           angleOffset: angleRad,
           slideOffset: slideMm,
           flipped: jointDraft.flipped,
@@ -827,7 +941,10 @@ export function CadViewport() {
       }
       return {
         activeParts: previewParts,
-        solvedScene: solveSceneGraph(previewParts, PARTS_CATALOG),
+        solvedScene: computeAssembly(previewParts, PARTS_CATALOG, {
+          timeSec: 0,
+          seedBranches: false,
+        }).solvedScene,
       };
     }
 
@@ -942,7 +1059,20 @@ export function CadViewport() {
         </button>
       )}
 
-      <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center bg-neutral-900/90 backdrop-blur-sm p-0.5 rounded-md border border-neutral-800 shadow-md">
+      <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-0.5 bg-neutral-900/90 backdrop-blur-sm p-0.5 rounded-md border border-neutral-800 shadow-md">
+        <button
+          type="button"
+          onClick={() => setViewportNavMode((m) => (m === 'pan' ? 'select' : 'pan'))}
+          title="パンモード (左ドラッグで画面移動 / Shift+右ドラッグでも移動可)"
+          className={`p-1 rounded cursor-pointer transition-colors ${
+            viewportNavMode === 'pan'
+              ? 'bg-red-600 text-white'
+              : 'text-neutral-200 hover:bg-neutral-800 hover:text-white'
+          }`}
+        >
+          <Hand className="w-3.5 h-3.5" />
+        </button>
+        <div className="w-px h-3.5 bg-neutral-700 mx-0.5" />
         {(
           [
             { id: 'iso', label: 'Iso' },
@@ -1035,11 +1165,13 @@ export function CadViewport() {
         />
 
         <CameraPresetController controlsRef={controlsRef} />
+        <CameraPanController controlsRef={controlsRef} />
         <MotionRunner onJointAnimTick={setJointAnimTime} controlsRef={controlsRef} />
         <MarqueeSelectionController
           partsGroupRef={partsGroupRef}
           onMarqueeChange={setMarqueeRect}
           justFinishedMarqueeRef={justFinishedMarqueeRef}
+          panMode={viewportNavMode === 'pan'}
         />
 
         <group ref={partsGroupRef}>
@@ -1111,8 +1243,13 @@ export function CadViewport() {
           makeDefault
           enableDamping
           dampingFactor={0.08}
+          enablePan
+          screenSpacePanning
+          panSpeed={1.0}
+          rotateSpeed={0.8}
+          zoomSpeed={1.1}
           mouseButtons={{
-            LEFT: -1 as THREE.MOUSE,
+            LEFT: (viewportNavMode === 'pan' ? THREE.MOUSE.PAN : -1) as THREE.MOUSE,
             MIDDLE: THREE.MOUSE.PAN,
             RIGHT: THREE.MOUSE.ROTATE,
           }}

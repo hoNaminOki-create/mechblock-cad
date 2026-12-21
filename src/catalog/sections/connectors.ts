@@ -97,38 +97,7 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   makeAngleConnector('conn_angle_5', 'テクニック 十字軸/ピン アングルコネクター #5（112.5度）', 112.5, 154, '32015', '4107764'),
   makeAngleConnector('conn_angle_6', 'テクニック 十字軸/ピン アングルコネクター #6（90度）', 90, 155, '32014', '4107763'),
 
-  // #159 - #160 Multi-way Hubs
-  {
-    id: 'conn_3way_t',
-    name: 'アングルコネクター 3ウェイ（T字）',
-    category: 'connector',
-    lengthStuds: 2,
-    catalogNumber: 159,
-    subcategory: SUB_CONN,
-    connectors: [
-      pinHole('hole_center', '中央ピン穴', [0, 0, 0]),
-      axleHole('axle_left', '左アクスル口', [-STUD_PITCH, 0, 0], [-1, 0, 0], [0, 0, 1]),
-      axleHole('axle_right', '右アクスル口', [STUD_PITCH, 0, 0], [1, 0, 0], [0, 0, 1]),
-      axleHole('axle_down', '下アクスル口', [0, -STUD_PITCH, 0], [0, -1, 0], [0, 0, 1]),
-    ],
-    geometrySpec: { kind: 'multi_hub', variant: 't_bar' },
-  },
-  {
-    id: 'conn_4way_hub',
-    name: 'アングルコネクター 4ウェイ（十字）',
-    category: 'connector',
-    lengthStuds: 2,
-    catalogNumber: 160,
-    subcategory: SUB_CONN,
-    connectors: [
-      axleHole('axle_px', '+X アクスル口', [STUD_PITCH, 0, 0], [1, 0, 0], [0, 0, 1]),
-      axleHole('axle_nx', '-X アクスル口', [-STUD_PITCH, 0, 0], [-1, 0, 0], [0, 0, 1]),
-      axleHole('axle_py', '+Y アクスル口', [0, STUD_PITCH, 0], [0, 1, 0], [0, 0, 1]),
-      axleHole('axle_ny', '-Y アクスル口', [0, -STUD_PITCH, 0], [0, -1, 0], [0, 0, 1]),
-      pinHole('center_pin', '中心ピン穴', [0, 0, 0]),
-    ],
-    geometrySpec: { kind: 'multi_hub', variant: '4way' },
-  },
+  // #159 - #160 Multi-way Hubs (removed fictional 3-way T & 4-way cross hubs)
 
   // #161 - #169 Perpendicular Connectors
   {
@@ -233,20 +202,6 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     geometrySpec: { kind: 'perp_connector', variant: 'perp_3L' },
   },
   {
-    id: 'conn_perp_bent_L',
-    name: 'ペペンディキュラーコネクター ベント（L字・十字穴）',
-    category: 'connector',
-    lengthStuds: 3,
-    catalogNumber: 167,
-    subcategory: SUB_CONN,
-    connectors: [
-      pinHole('hole_corner', 'コーナーピン穴', [0, 0, 0]),
-      axleHole('axle_a', 'アクスル口 A', [STUD_PITCH, 0, 0], [1, 0, 0], [0, 0, 1]),
-      axleHole('axle_b', '直交アクスル口 B', [0, STUD_PITCH, 0], [0, 1, 0], [0, 0, 1]),
-    ],
-    geometrySpec: { kind: 'perp_connector', variant: 'cross_block' },
-  },
-  {
     id: 'conn_perp_offset_2pin',
     name: 'ペペンディキュラーコネクター（2ピン穴・1十字穴・オフセット）',
     category: 'connector',
@@ -262,51 +217,24 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     ],
     geometrySpec: { kind: 'perp_connector', variant: 'perp_3L' },
   },
+
+  // #171 - #178 Pin Connectors & Blocks
   {
-    id: 'conn_perp_3pin_1axle',
-    name: 'ペペンディキュラーコネクター（3ピン穴・1十字穴）',
+    id: 'conn_pin_3L_perp',
+    name: 'ピンコネクター（3L・丸穴×3・垂直・32557）',
     category: 'connector',
     lengthStuds: 3,
-    catalogNumber: 169,
+    catalogNumber: 171,
     designId: '32557',
     elementId: '4211864',
     subcategory: SUB_CONN,
     connectors: [
-      pinHole('hole_0', 'ピン穴 1', [-STUD_PITCH, 0, 0]),
-      pinHole('hole_1', '中央ピン穴', [0, 0, 0]),
-      pinHole('hole_2', 'ピン穴 3', [STUD_PITCH, 0, 0]),
-      axleHole('axle_perp', '直交十字穴', [0, STUD_PITCH, 0], [0, 1, 0], [0, 0, 1]),
-    ],
-    geometrySpec: { kind: 'perp_connector', variant: 'perp_3L' },
-  },
-
-  // #170 - #180 Pin Connectors & Blocks
-  {
-    id: 'conn_pin_2L_perp',
-    name: 'ピンコネクター（2L・丸穴×2・垂直）',
-    category: 'connector',
-    lengthStuds: 2,
-    catalogNumber: 170,
-    subcategory: SUB_CONN,
-    connectors: [
-      pinHole('hole_z', 'Z方向ピン穴', [0, 0, 0]),
-      pinHole('hole_y', 'Y方向ピン穴', [STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
-    ],
-    geometrySpec: { kind: 'perp_connector', variant: 'cross_block' },
-  },
-  {
-    id: 'conn_pin_3L_perp',
-    name: 'ピンコネクター（3L・丸穴×3・垂直）',
-    category: 'connector',
-    lengthStuds: 3,
-    catalogNumber: 171,
-    subcategory: SUB_CONN,
-    connectors: [
       pinHole('hole_l', '左ピン穴', [-STUD_PITCH, 0, 0]),
       pinHole('hole_mid', '中央直交ピン穴', [0, 0, 0], [0, 1, 0], [0, 0, 1]),
+      pinHole('hole_mid_top', '中央上直交ピン穴', [0, STUD_PITCH, 0], [0, 1, 0], [0, 0, 1]),
       pinHole('hole_r', '右ピン穴', [STUD_PITCH, 0, 0]),
     ],
-    geometrySpec: { kind: 'perp_connector', variant: 'perp_3L' },
+    geometrySpec: { kind: 'perp_connector', variant: 'pin_3L_32557' },
   },
   {
     id: 'conn_pin_plate_1x2_1hole',
@@ -321,33 +249,6 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
       pinHole('hole_0', '側面丸穴', [0, 0, 0], [0, 1, 0], [0, 0, 1]),
     ],
     geometrySpec: { kind: 'perp_connector', variant: 'perp_3L' },
-  },
-  {
-    id: 'conn_block_1x2x1_3dir',
-    name: 'ピンコネクター ブロック 1 x 2 x 1（3方向ピン穴）',
-    category: 'connector',
-    lengthStuds: 2,
-    catalogNumber: 174,
-    subcategory: SUB_CONN,
-    connectors: [
-      pinHole('hole_z', 'Z方向ピン穴', [0, 0, 0]),
-      pinHole('hole_y', 'Y方向ピン穴', [STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
-      pinHole('hole_x', 'X方向ピン穴', [2 * STUD_PITCH, 0, 0], [1, 0, 0], [0, 1, 0]),
-    ],
-    geometrySpec: { kind: 'perp_connector', variant: 'cross_block' },
-  },
-  {
-    id: 'conn_block_2x2x1_combo',
-    name: 'ピンコネクター ブロック 2 x 2 x 1（十字穴・ピン穴複合）',
-    category: 'connector',
-    lengthStuds: 2,
-    catalogNumber: 175,
-    subcategory: SUB_CONN,
-    connectors: [
-      pinHole('hole_0', 'ピン穴 1', [-0.5 * STUD_PITCH, 0, 0]),
-      axleHole('axle_1', '十字穴', [0.5 * STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
-    ],
-    geometrySpec: { kind: 'perp_connector', variant: 'cross_block' },
   },
   {
     id: 'conn_round_1L',
@@ -507,21 +408,6 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     ],
     geometrySpec: { kind: 'multi_hub', variant: '3way' },
   },
-  {
-    id: 'conn_t_bar',
-    name: 'ピンコネクター（T字・3L）',
-    category: 'connector',
-    lengthStuds: 3,
-    catalogNumber: 194,
-    subcategory: SUB_CONN,
-    connectors: [
-      pinHole('hole_center', '中央ピン穴', [0, 0, 0]),
-      pinHole('hole_left', '左ピン穴', [-STUD_PITCH, 0, 0]),
-      pinHole('hole_right', '右ピン穴', [STUD_PITCH, 0, 0]),
-      pinHole('hole_down', '下ピン穴', [0, -STUD_PITCH, 0]),
-    ],
-    geometrySpec: { kind: 'multi_hub', variant: 't_bar' },
-  },
   // Brickers Technic Collection Additions (#463 - #468) + #476 (6259823)
   {
     id: 'conn_pin_15100',
@@ -654,8 +540,8 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     availableColors: ['ORG', 'BLK', 'LBG', 'DBG', 'WHT', 'RED'],
     subcategory: SUB_CONN,
     connectors: [
-      axleHole('axle_l', '左アクスル穴', [-0.5 * STUD_PITCH, 0, 0], [-1, 0, 0], [0, 0, 1]),
-      axleHole('axle_r', '右アクスル穴', [0.5 * STUD_PITCH, 0, 0], [1, 0, 0], [0, 0, 1]),
+      axleHole('axle_l', '左アクスル穴 (4mm耳)', [-5.8, 0, 0], [-1, 0, 0], [0, 0, 1]),
+      axleHole('axle_r', '右アクスル穴 (4mm耳)', [5.8, 0, 0], [1, 0, 0], [0, 0, 1]),
       pinHole('hole_l', '上左ピン穴', [-0.5 * STUD_PITCH, STUD_PITCH, 0]),
       pinHole('hole_r', '上右ピン穴', [0.5 * STUD_PITCH, STUD_PITCH, 0]),
     ],

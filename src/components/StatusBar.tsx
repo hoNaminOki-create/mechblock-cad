@@ -51,14 +51,14 @@ export function StatusBar() {
         ) : (
           <span className="text-neutral-300">
             {movingInstanceId
-              ? '移動中: ←→↑↓(90°回転), Q/E(Z回転), Alt+↑↓(スライド), Tab(穴), F(反転), Esc(取消)'
+              ? '移動: ←→↑↓・Q/E 回転 | Tab 穴 | F 反転 | Esc 取消'
               : toolMode === 'joint'
-                ? 'ジョイントモード: 動かす側と固定側のコネクタを順にクリック'
+                ? 'ジョイント: 2つのコネクタをクリック'
                 : toolMode === 'place'
-                  ? '配置モード: 左クリック配置 / 右クリック・Esc終了 / ←→↑↓回転 / Q/E(Z回転) / Tab穴切替'
+                  ? '配置: クリック配置 | 右クリック/Esc 終了'
                   : toolMode === 'mate'
-                    ? '2点合致モード: 2つの穴をクリック'
-                    : '左クリック: 選択 / ←→↑↓: 回転 / Ctrl+C/V: コピー&移動 / Ctrl+D: 複製 / 右クリック: Joint / Space: 再生'}
+                    ? '2点合致: 2つの穴をクリック'
+                    : '左クリック: 選択 / 右ドラッグ: 回転 / Shift+右ドラッグ: 移動 / Space: 再生'}
           </span>
         )}
       </div>

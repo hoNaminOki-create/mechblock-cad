@@ -10,6 +10,7 @@ interface SlideOffsetControlProps {
   minMm?: number;
   maxMm?: number;
   accentClass?: string;
+  disabled?: boolean;
   onChange: (mm: number) => void;
   onCommitStart?: () => void;
   onQuickCommit?: (mm: number) => void;
@@ -23,6 +24,7 @@ export function SlideOffsetControl({
   minMm = -40,
   maxMm = 40,
   accentClass = 'accent-red-600',
+  disabled = false,
   onChange,
   onCommitStart,
   onQuickCommit,
@@ -48,7 +50,7 @@ export function SlideOffsetControl({
   const commitQuick = onQuickCommit ?? onChange;
 
   return (
-    <div className="space-y-1.5">
+    <div className={`space-y-1.5 ${disabled ? 'opacity-45 pointer-events-none' : ''}`}>
       <div className="flex items-center justify-between gap-1 text-xs">
         <div className="flex items-center gap-1 min-w-0">
           <span className="text-neutral-700 font-medium truncate">{label}</span>
@@ -61,6 +63,7 @@ export function SlideOffsetControl({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
+            disabled={disabled}
             onClick={() => setNotchStep((prev) => (prev === 4 ? 8 : 4))}
             title="ノッチ吸着刻みを 4mm (0.5L) / 8mm (1L) で切替（Alt押下で0.5mm微調整）"
             className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-neutral-900 hover:bg-neutral-800 text-white border border-neutral-900 cursor-pointer"
@@ -70,6 +73,7 @@ export function SlideOffsetControl({
           <input
             type="number"
             step={0.5}
+            disabled={disabled}
             value={Number(valueMm.toFixed(1))}
             onFocus={() => onCommitStart?.()}
             onChange={(e) => {
@@ -90,6 +94,7 @@ export function SlideOffsetControl({
           min={minMm}
           max={maxMm}
           step={0.5}
+          disabled={disabled}
           value={Math.max(minMm, Math.min(maxMm, valueMm))}
           onPointerDown={() => onCommitStart?.()}
           onChange={(e) => {
@@ -126,6 +131,7 @@ export function SlideOffsetControl({
           <button
             key={delta}
             type="button"
+            disabled={disabled}
             onClick={() => {
               const target =
                 delta === 0

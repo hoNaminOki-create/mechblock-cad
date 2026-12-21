@@ -81,6 +81,7 @@ export interface PartDefinition {
     angleDeg?: number;
     cols?: number;
     rows?: number;
+    frameVariant?: string;
     teeth?: number;
     hasStop?: boolean;
     variant?: string;

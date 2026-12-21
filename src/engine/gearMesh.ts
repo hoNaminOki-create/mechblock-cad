@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ConnectorDef, PartDefinition, PlacedPart, SolvedScene } from '../types/cad';
+import type { ConnectorDef, PartDefinition, PlacedPart, SolvedPart, SolvedScene } from '../types/cad';
 
 export const GEAR_AXIS_PARALLEL_DOT = 0.99;
 export const GEAR_AXIAL_TOLERANCE_MM = 5.0;
@@ -24,6 +24,10 @@ export interface GearNodeInfo {
   teeth: number;
   module: number;
   pitchRadius: number;
+  tipRadius: number;
+  rootRadius: number;
+  toothZMin: number;
+  toothZMax: number;
   isBevelLike: boolean;
   isCrown?: boolean;
   isKnob?: boolean;
@@ -161,6 +165,117 @@ export function computeIdealGearCenterDistance(
   return specA.pitchRadius + specB.pitchRadius;
 }
 
+export interface GearToothBounds {
+  tipRadius: number;
+  rootRadius: number;
+  toothZMin: number;
+  toothZMax: number;
+}
+
+/**
+ * Returns the exact local 3D tooth-annulus dimensions matching `partGeometries.ts`
+ * so meshing can be evaluated geometrically for any gear pair & orientation.
+ */
+export function getGearToothBounds(
+  def: PartDefinition,
+  teeth: number,
+  pitchRadius: number,
+): GearToothBounds {
+  const kind = def.geometrySpec?.kind;
+  const variant = def.geometrySpec?.variant;
+
+  if (kind === 'worm_gear') {
+    const len = Math.max(4.0, (def.geometrySpec?.lengthStuds ?? def.lengthStuds ?? 2) * 8.0 - 0.4);
+    return {
+      tipRadius: 5.25,
+      rootRadius: 3.55,
+      toothZMin: -len / 2,
+      toothZMax: len / 2,
+    };
+  }
+  if (kind === 'knob_wheel') {
+    return {
+      tipRadius: 8.35,
+      rootRadius: 5.2,
+      toothZMin: -3.2,
+      toothZMax: 3.2,
+    };
+  }
+  if (kind === 'crown_gear' || variant === 'crown') {
+    return {
+      tipRadius: pitchRadius + 0.65,
+      rootRadius: Math.max(2.72, pitchRadius - 1.15),
+      toothZMin: -2.2,
+      toothZMax: 2.7,
+    };
+  }
+  if (kind === 'differential') {
+    return {
+      tipRadius: pitchRadius + 0.85,
+      rootRadius: Math.max(2.72, pitchRadius - 1.15),
+      toothZMin: -1.8,
+      toothZMax: 1.8,
+    };
+  }
+  if (kind === 'turntable') {
+    return {
+      tipRadius: pitchRadius + 0.85,
+      rootRadius: Math.max(2.72, pitchRadius - 1.15),
+      toothZMin: -1.9,
+      toothZMax: 1.9,
+    };
+  }
+  if (kind === 'bevel_gear') {
+    const depth = variant === 'double_bevel' ? (teeth <= 12 ? 6.2 : 6.4) : (teeth <= 12 ? 4.4 : 5.2);
+    return {
+      tipRadius: pitchRadius + 0.85,
+      rootRadius: Math.max(2.72, pitchRadius - 1.15),
+      toothZMin: -depth / 2,
+      toothZMax: depth / 2,
+    };
+  }
+  // Spur gears (including 8T, 12T flat, 16T, 20T flat, 24T, 40T, clutch)
+  const depth = teeth <= 8 ? 6.8 : 4.2;
+  return {
+    tipRadius: pitchRadius + 0.85,
+    rootRadius: Math.max(2.72, pitchRadius - 1.15),
+    toothZMin: -depth / 2,
+    toothZMax: depth / 2,
+  };
+}
+
+export function buildGearNodeInfo(
+  instanceId: string,
+  def: PartDefinition,
+  solvedPart: SolvedPart,
+  connectorDef?: ConnectorDef,
+): GearNodeInfo | null {
+  const connDef = connectorDef ?? def.connectors.find((c) => c.type === 'GEAR' && c.gearParams);
+  if (!connDef?.gearParams) return null;
+  const sc = solvedPart.connectors[connDef.id];
+  if (!sc) return null;
+  const module = connDef.gearParams.module ?? 1.0;
+  const pitchRadius = connDef.gearParams.pitchRadius ?? (connDef.gearParams.teeth * module) / 2;
+  const bounds = getGearToothBounds(def, connDef.gearParams.teeth, pitchRadius);
+  return {
+    instanceId,
+    partTypeId: def.id,
+    connectorId: connDef.id,
+    teeth: connDef.gearParams.teeth,
+    module,
+    pitchRadius,
+    ...bounds,
+    isBevelLike: isBevelLikeGearDef(def),
+    isCrown: isCrownGearDef(def),
+    isKnob: isKnobWheelDef(def),
+    isWorm: isWormGearDef(def),
+    lengthStuds: def.lengthStuds,
+    position: new THREE.Vector3(...sc.worldPosition),
+    axis: new THREE.Vector3(...sc.worldAxis).normalize(),
+    worldMatrix: sc.worldMatrix.clone(),
+  };
+}
+
 export function collectGearNodes(
   parts: Record<string, PlacedPart>,
   catalog: Record<string, PartDefinition>,
@@ -171,33 +286,10 @@ export function collectGearNodes(
     const def = catalog[part.partTypeId];
     const solvedPart = solvedScene[part.instanceId];
     if (!def || !solvedPart) continue;
-    const isBevelLike = isBevelLikeGearDef(def);
-    const isCrown = isCrownGearDef(def);
-    const isKnob = isKnobWheelDef(def);
-    const isWorm = isWormGearDef(def);
     for (const connDef of def.connectors) {
       if (connDef.type === 'GEAR' && connDef.gearParams) {
-        const sc = solvedPart.connectors[connDef.id];
-        if (!sc) continue;
-        const module = connDef.gearParams.module ?? 1.0;
-        const pitchRadius =
-          connDef.gearParams.pitchRadius ?? (connDef.gearParams.teeth * module) / 2;
-        gearNodes.push({
-          instanceId: part.instanceId,
-          partTypeId: part.partTypeId,
-          connectorId: connDef.id,
-          teeth: connDef.gearParams.teeth,
-          module,
-          pitchRadius,
-          isBevelLike,
-          isCrown,
-          isKnob,
-          isWorm,
-          lengthStuds: def.lengthStuds,
-          position: new THREE.Vector3(...sc.worldPosition),
-          axis: new THREE.Vector3(...sc.worldAxis).normalize(),
-          worldMatrix: sc.worldMatrix.clone(),
-        });
+        const node = buildGearNodeInfo(part.instanceId, def, solvedPart, connDef);
+        if (node) gearNodes.push(node);
       }
     }
   }
@@ -245,100 +337,360 @@ interface NonParallelContactResult {
   sign: number;
 }
 
-function canMeshNonParallel(cur: GearNodeInfo, neighbor: GearNodeInfo, absDot: number): boolean {
-  if (cur.isWorm || neighbor.isWorm) return false;
-  if (Math.abs(cur.module - neighbor.module) > 0.05) return false;
-  const curIsKnob = Boolean(cur.isKnob || cur.partTypeId.includes('knob_wheel'));
-  const neiIsKnob = Boolean(neighbor.isKnob || neighbor.partTypeId.includes('knob_wheel'));
-  if (curIsKnob || neiIsKnob) {
-    return curIsKnob && neiIsKnob && absDot <= 0.25;
+function projectPointOntoAnnulus(
+  pt: THREE.Vector3,
+  center: THREE.Vector3,
+  axis: THREE.Vector3,
+  rMin: number,
+  rMax: number,
+  zMin: number,
+  zMax: number,
+  fallbackRadial: THREE.Vector3,
+): THREE.Vector3 {
+  const rel = pt.clone().sub(center);
+  const z = Math.max(zMin, Math.min(zMax, rel.dot(axis)));
+  const radial = rel.addScaledVector(axis, -rel.dot(axis));
+  const rLen = radial.length();
+  const rDir = rLen > 1e-6 ? radial.multiplyScalar(1 / rLen) : fallbackRadial.clone();
+  const rClamped = Math.max(rMin, Math.min(rMax, rLen));
+  return center.clone().addScaledVector(axis, z).addScaledVector(rDir, rClamped);
+}
+
+function getOrthoBasis(axis: THREE.Vector3): [THREE.Vector3, THREE.Vector3] {
+  const hint = Math.abs(axis.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+  const u = hint.addScaledVector(axis, -hint.dot(axis)).normalize();
+  const v = new THREE.Vector3().crossVectors(axis, u).normalize();
+  return [u, v];
+}
+
+function closestDistanceBetweenCylinders(
+  nodeA: GearNodeInfo,
+  nodeB: GearNodeInfo,
+  rMinA: number,
+  rMaxA: number,
+  rMinB: number,
+  rMaxB: number,
+): { qA: THREE.Vector3; qB: THREE.Vector3; gap: number } {
+  const [uA, vA] = getOrthoBasis(nodeA.axis);
+  const [uB, vB] = getOrthoBasis(nodeB.axis);
+  const zMidA = (nodeA.toothZMin + nodeA.toothZMax) * 0.5;
+  const zMidB = (nodeB.toothZMin + nodeB.toothZMax) * 0.5;
+  const rSeedA = rMinA > 0 ? (rMinA + rMaxA) * 0.5 : rMaxA;
+  const rSeedB = rMinB > 0 ? (rMinB + rMaxB) * 0.5 : rMaxB;
+
+  const sampleCount = 24;
+  const zPlanesA = rMinA > 0 ? [nodeA.toothZMin, zMidA, nodeA.toothZMax] : [zMidA];
+  const zPlanesB = rMinB > 0 ? [nodeB.toothZMin, zMidB, nodeB.toothZMax] : [zMidB];
+
+  let bestGap = Infinity;
+  let bestA = nodeA.position.clone();
+  let bestB = nodeB.position.clone();
+
+  const refineFrom = (seed: THREE.Vector3) => {
+    let qA = projectPointOntoAnnulus(seed, nodeA.position, nodeA.axis, rMinA, rMaxA, nodeA.toothZMin, nodeA.toothZMax, uA);
+    let qB = projectPointOntoAnnulus(qA, nodeB.position, nodeB.axis, rMinB, rMaxB, nodeB.toothZMin, nodeB.toothZMax, uB);
+    for (let it = 0; it < 6; it++) {
+      qA = projectPointOntoAnnulus(qB, nodeA.position, nodeA.axis, rMinA, rMaxA, nodeA.toothZMin, nodeA.toothZMax, uA);
+      qB = projectPointOntoAnnulus(qA, nodeB.position, nodeB.axis, rMinB, rMaxB, nodeB.toothZMin, nodeB.toothZMax, uB);
+    }
+    const g = qA.distanceTo(qB);
+    if (g < bestGap) {
+      bestGap = g;
+      bestA = qA;
+      bestB = qB;
+    }
+  };
+
+  for (const za of zPlanesA) {
+    for (let i = 0; i < sampleCount; i++) {
+      const ang = (i * Math.PI * 2) / sampleCount;
+      const seed = nodeA.position
+        .clone()
+        .addScaledVector(nodeA.axis, za)
+        .addScaledVector(uA, rSeedA * Math.cos(ang))
+        .addScaledVector(vA, rSeedA * Math.sin(ang));
+      const qB = projectPointOntoAnnulus(seed, nodeB.position, nodeB.axis, rMinB, rMaxB, nodeB.toothZMin, nodeB.toothZMax, uB);
+      const d = seed.distanceTo(qB);
+      if (d < bestGap + 0.8) {
+        refineFrom(seed);
+      }
+    }
   }
-  const curIsCrown = Boolean(cur.isCrown || cur.partTypeId.includes('crown'));
-  const neiIsCrown = Boolean(neighbor.isCrown || neighbor.partTypeId.includes('crown'));
-  if (curIsCrown || neiIsCrown) return true;
-  if (cur.isBevelLike && neighbor.isBevelLike) return true;
-  // A bevel/double-bevel gear can also transmit orthogonally with a spur gear when pitch circles meet
-  if ((cur.isBevelLike || neighbor.isBevelLike) && absDot <= 0.25) return true;
-  return false;
+  for (const zb of zPlanesB) {
+    for (let i = 0; i < sampleCount; i++) {
+      const ang = (i * Math.PI * 2) / sampleCount;
+      const seed = nodeB.position
+        .clone()
+        .addScaledVector(nodeB.axis, zb)
+        .addScaledVector(uB, rSeedB * Math.cos(ang))
+        .addScaledVector(vB, rSeedB * Math.sin(ang));
+      const qA = projectPointOntoAnnulus(seed, nodeA.position, nodeA.axis, rMinA, rMaxA, nodeA.toothZMin, nodeA.toothZMax, uA);
+      const d = seed.distanceTo(qA);
+      if (d < bestGap + 0.8) {
+        refineFrom(seed);
+      }
+    }
+  }
+
+  return { qA: bestA, qB: bestB, gap: bestGap };
+}
+
+function findBestNonParallelToothContact(
+  cur: GearNodeInfo,
+  neighbor: GearNodeInfo,
+): { contactPoint: THREE.Vector3; gap: number; velAlign: number } | null {
+  const [uA, vA] = getOrthoBasis(cur.axis);
+  const [uB, vB] = getOrthoBasis(neighbor.axis);
+  const zMidA = (cur.toothZMin + cur.toothZMax) * 0.5;
+  const zMidB = (neighbor.toothZMin + neighbor.toothZMax) * 0.5;
+  const rSeedA = (cur.rootRadius + cur.tipRadius) * 0.5;
+  const rSeedB = (neighbor.rootRadius + neighbor.tipRadius) * 0.5;
+
+  const sampleCount = 24;
+  const zPlanesA = [cur.toothZMin, zMidA, cur.toothZMax];
+  const zPlanesB = [neighbor.toothZMin, zMidB, neighbor.toothZMax];
+
+  const seeds: THREE.Vector3[] = [];
+  for (const za of zPlanesA) {
+    for (let i = 0; i < sampleCount; i++) {
+      const ang = (i * Math.PI * 2) / sampleCount;
+      seeds.push(
+        cur.position
+          .clone()
+          .addScaledVector(cur.axis, za)
+          .addScaledVector(uA, rSeedA * Math.cos(ang))
+          .addScaledVector(vA, rSeedA * Math.sin(ang)),
+      );
+    }
+  }
+  for (const zb of zPlanesB) {
+    for (let i = 0; i < sampleCount; i++) {
+      const ang = (i * Math.PI * 2) / sampleCount;
+      seeds.push(
+        neighbor.position
+          .clone()
+          .addScaledVector(neighbor.axis, zb)
+          .addScaledVector(uB, rSeedB * Math.cos(ang))
+          .addScaledVector(vB, rSeedB * Math.sin(ang)),
+      );
+    }
+  }
+
+  // Analytical mid-plane seeds for nearly intersecting axes + midpoint seed
+  seeds.push(cur.position.clone().add(neighbor.position).multiplyScalar(0.5));
+  const inter = computeAxisIntersection(cur.position, cur.axis, neighbor.position, neighbor.axis);
+  if (inter && inter.axisDist < 4.0) {
+    const proj1 = cur.position.clone().sub(inter.intersection).dot(cur.axis);
+    const proj2 = neighbor.position.clone().sub(inter.intersection).dot(neighbor.axis);
+    const e1 = cur.axis.clone().multiplyScalar(proj1 >= 0 ? 1 : -1);
+    const e2 = neighbor.axis.clone().multiplyScalar(proj2 >= 0 ? 1 : -1);
+    const cosT = e1.dot(e2);
+    const sinT = Math.sqrt(Math.max(1e-4, 1 - cosT * cosT));
+    const d1Pitch = (neighbor.pitchRadius + cur.pitchRadius * cosT) / sinT;
+    const d2Pitch = (cur.pitchRadius + neighbor.pitchRadius * cosT) / sinT;
+    seeds.push(
+      inter.intersection
+        .clone()
+        .addScaledVector(e1, d1Pitch)
+        .addScaledVector(e2, d2Pitch),
+    );
+  }
+
+  let bestScore = Infinity;
+  let bestAbsAlign = -1;
+  let bestResult: { contactPoint: THREE.Vector3; gap: number; velAlign: number } | null = null;
+
+  const evaluatePair = (qA: THREE.Vector3, qB: THREE.Vector3) => {
+    const gap = qA.distanceTo(qB);
+    if (gap > 0.9) return;
+
+    const contactPoint = qA.clone().add(qB).multiplyScalar(0.5);
+    const rCurVec = contactPoint.clone().sub(cur.position);
+    const rCurRad = rCurVec.clone().addScaledVector(cur.axis, -rCurVec.dot(cur.axis)).length();
+    const rNeiVec = contactPoint.clone().sub(neighbor.position);
+    const rNeiRad = rNeiVec
+      .clone()
+      .addScaledVector(neighbor.axis, -rNeiVec.dot(neighbor.axis))
+      .length();
+    if (rCurRad < cur.rootRadius - 0.8 || rNeiRad < neighbor.rootRadius - 0.8) return;
+
+    const vCur = new THREE.Vector3().crossVectors(cur.axis, rCurVec);
+    const vNei = new THREE.Vector3().crossVectors(neighbor.axis, rNeiVec);
+    const vCurLen = vCur.length();
+    const vNeiLen = vNei.length();
+    if (vCurLen <= 1.0 || vNeiLen <= 1.0) return;
+
+    const velAlign = vCur.dot(vNei) / (vCurLen * vNeiLen);
+    const absAlign = Math.abs(velAlign);
+    if (absAlign < 0.78) return;
+
+    const score =
+      gap * 10 +
+      (1 - absAlign) * 5 +
+      0.15 * (Math.abs(rCurRad - cur.pitchRadius) + Math.abs(rNeiRad - neighbor.pitchRadius));
+    if (score < bestScore - 1e-6 || (Math.abs(score - bestScore) <= 1e-6 && absAlign > bestAbsAlign)) {
+      bestScore = score;
+      bestAbsAlign = absAlign;
+      bestResult = { contactPoint, gap, velAlign };
+    }
+  };
+
+  for (const seed of seeds) {
+    // Run A -> B alternating projection
+    let qA = projectPointOntoAnnulus(
+      seed,
+      cur.position,
+      cur.axis,
+      cur.rootRadius,
+      cur.tipRadius,
+      cur.toothZMin,
+      cur.toothZMax,
+      uA,
+    );
+    let qB = projectPointOntoAnnulus(
+      qA,
+      neighbor.position,
+      neighbor.axis,
+      neighbor.rootRadius,
+      neighbor.tipRadius,
+      neighbor.toothZMin,
+      neighbor.toothZMax,
+      uB,
+    );
+    for (let it = 0; it < 6; it++) {
+      qA = projectPointOntoAnnulus(
+        qB,
+        cur.position,
+        cur.axis,
+        cur.rootRadius,
+        cur.tipRadius,
+        cur.toothZMin,
+        cur.toothZMax,
+        uA,
+      );
+      qB = projectPointOntoAnnulus(
+        qA,
+        neighbor.position,
+        neighbor.axis,
+        neighbor.rootRadius,
+        neighbor.tipRadius,
+        neighbor.toothZMin,
+        neighbor.toothZMax,
+        uB,
+      );
+    }
+    evaluatePair(qA, qB);
+
+    // Run B -> A alternating projection for exact symmetry
+    let rB = projectPointOntoAnnulus(
+      seed,
+      neighbor.position,
+      neighbor.axis,
+      neighbor.rootRadius,
+      neighbor.tipRadius,
+      neighbor.toothZMin,
+      neighbor.toothZMax,
+      uB,
+    );
+    let rA = projectPointOntoAnnulus(
+      rB,
+      cur.position,
+      cur.axis,
+      cur.rootRadius,
+      cur.tipRadius,
+      cur.toothZMin,
+      cur.toothZMax,
+      uA,
+    );
+    for (let it = 0; it < 6; it++) {
+      rB = projectPointOntoAnnulus(
+        rA,
+        neighbor.position,
+        neighbor.axis,
+        neighbor.rootRadius,
+        neighbor.tipRadius,
+        neighbor.toothZMin,
+        neighbor.toothZMax,
+        uB,
+      );
+      rA = projectPointOntoAnnulus(
+        rB,
+        cur.position,
+        cur.axis,
+        cur.rootRadius,
+        cur.tipRadius,
+        cur.toothZMin,
+        cur.toothZMax,
+        uA,
+      );
+    }
+    evaluatePair(rA, rB);
+  }
+
+  return bestResult;
 }
 
 function computeNonParallelGearContact(
   cur: GearNodeInfo,
   neighbor: GearNodeInfo,
 ): NonParallelContactResult | null {
-  const res = computeAxisIntersection(
-    cur.position,
-    cur.axis,
-    neighbor.position,
-    neighbor.axis,
-  );
-  if (!res) return null;
-  const { intersection, axisDist } = res;
-  if (axisDist > 2.6) return null;
+  if (cur.isWorm || neighbor.isWorm) return null;
+  if (Math.abs(cur.module - neighbor.module) > 0.05) return null;
 
   const actualCenterDist = cur.position.distanceTo(neighbor.position);
-  if (actualCenterDist < Math.max(cur.pitchRadius, neighbor.pitchRadius) * 0.65) {
+  if (actualCenterDist < Math.max(cur.rootRadius, neighbor.rootRadius) + 0.5) {
     return null;
   }
 
-  const offset1 = cur.position.clone().sub(intersection);
-  const offset2 = neighbor.position.clone().sub(intersection);
-  const proj1 = offset1.dot(cur.axis);
-  const proj2 = offset2.dot(neighbor.axis);
-
-  const e1Candidates =
-    Math.abs(proj1) < 1.0
-      ? [cur.axis.clone(), cur.axis.clone().negate()]
-      : [cur.axis.clone().multiplyScalar(proj1 >= 0 ? 1 : -1)];
-  const e2Candidates =
-    Math.abs(proj2) < 1.0
-      ? [neighbor.axis.clone(), neighbor.axis.clone().negate()]
-      : [neighbor.axis.clone().multiplyScalar(proj2 >= 0 ? 1 : -1)];
-
-  let bestGap = Infinity;
-  let bestP: THREE.Vector3 | null = null;
-  let bestIdealCenterDist = Math.hypot(cur.pitchRadius, neighbor.pitchRadius);
-
-  for (const e1 of e1Candidates) {
-    for (const e2 of e2Candidates) {
-      const cosT = e1.dot(e2);
-      const n1 = e2.clone().addScaledVector(e1, -cosT);
-      const n2 = e1.clone().addScaledVector(e2, -cosT);
-      if (n1.lengthSq() < 1e-6 || n2.lengthSq() < 1e-6) continue;
-      n1.normalize();
-      n2.normalize();
-
-      const q1 = cur.position.clone().addScaledVector(n1, cur.pitchRadius);
-      const q2 = neighbor.position.clone().addScaledVector(n2, neighbor.pitchRadius);
-      const gap = q1.distanceTo(q2);
-      if (gap < bestGap) {
-        bestGap = gap;
-        bestP = q1.clone().add(q2).multiplyScalar(0.5);
-
-        const sinT = Math.sqrt(Math.max(1e-4, 1 - cosT * cosT));
-        const d1Ideal = (neighbor.pitchRadius + cur.pitchRadius * cosT) / sinT;
-        const d2Ideal = (cur.pitchRadius + neighbor.pitchRadius * cosT) / sinT;
-        bestIdealCenterDist = e1
-          .clone()
-          .multiplyScalar(d1Ideal)
-          .distanceTo(e2.clone().multiplyScalar(d2Ideal));
-      }
-    }
+  // Root-core non-collision guard: reject gears whose solid central hubs intersect.
+  // Use the central hub band so chamfered/tapered bevel corners don't false-reject oblique meshes.
+  const coreA = Math.max(1.5, cur.rootRadius - 0.35);
+  const coreB = Math.max(1.5, neighbor.rootRadius - 0.35);
+  const zMidCur = (cur.toothZMin + cur.toothZMax) * 0.5;
+  const zHalfCur = (cur.toothZMax - cur.toothZMin) * 0.28;
+  const zMidNei = (neighbor.toothZMin + neighbor.toothZMax) * 0.5;
+  const zHalfNei = (neighbor.toothZMax - neighbor.toothZMin) * 0.28;
+  const coreNodeA: GearNodeInfo = {
+    ...cur,
+    toothZMin: zMidCur - zHalfCur,
+    toothZMax: zMidCur + zHalfCur,
+  };
+  const coreNodeB: GearNodeInfo = {
+    ...neighbor,
+    toothZMin: zMidNei - zHalfNei,
+    toothZMax: zMidNei + zHalfNei,
+  };
+  const coreRes = closestDistanceBetweenCylinders(coreNodeA, coreNodeB, 0, coreA, 0, coreB);
+  if (coreRes.gap < 0.05) {
+    return null;
   }
 
-  if (!bestP || bestGap > 3.2) return null;
+  // Symmetric general 3D tooth-annulus contact search
+  const best = findBestNonParallelToothContact(cur, neighbor);
+  if (!best) return null;
 
-  const rCur = bestP.clone().sub(cur.position);
-  const rNei = bestP.clone().sub(neighbor.position);
-  const tCur = new THREE.Vector3().crossVectors(cur.axis, rCur);
-  const tNei = new THREE.Vector3().crossVectors(neighbor.axis, rNei);
-  if (tCur.lengthSq() < 1e-6 || tNei.lengthSq() < 1e-6) return null;
+  const { contactPoint, gap: contactGap, velAlign } = best;
+  const sign = velAlign >= 0 ? 1 : -1;
 
-  const sign = tCur.dot(tNei) >= 0 ? 1 : -1;
+  // Estimate ideal center distance from axis intersection if axes nearly intersect
+  const inter = computeAxisIntersection(cur.position, cur.axis, neighbor.position, neighbor.axis);
+  let idealCenterDist = Math.hypot(cur.pitchRadius, neighbor.pitchRadius);
+  if (inter && inter.axisDist < 2.6) {
+    const proj1 = cur.position.clone().sub(inter.intersection).dot(cur.axis);
+    const proj2 = neighbor.position.clone().sub(inter.intersection).dot(neighbor.axis);
+    const e1 = cur.axis.clone().multiplyScalar(proj1 >= 0 ? 1 : -1);
+    const e2 = neighbor.axis.clone().multiplyScalar(proj2 >= 0 ? 1 : -1);
+    const cosT = e1.dot(e2);
+    const sinT = Math.sqrt(Math.max(1e-4, 1 - cosT * cosT));
+    const d1 = (neighbor.pitchRadius + cur.pitchRadius * cosT) / sinT;
+    const d2 = (cur.pitchRadius + neighbor.pitchRadius * cosT) / sinT;
+    idealCenterDist = e1.multiplyScalar(d1).distanceTo(e2.multiplyScalar(d2));
+  }
+
   return {
-    contactPoint: bestP,
-    contactGap: bestGap,
-    idealCenterDist: bestIdealCenterDist,
+    contactPoint,
+    contactGap,
+    idealCenterDist,
     actualCenterDist,
     sign,
   };
@@ -361,7 +713,13 @@ export function evaluateGearPairMesh(
     if (Math.abs(cur.module - neighbor.module) > 0.05) return null;
     const diff = neighbor.position.clone().sub(cur.position);
     const axialOffset = Math.abs(diff.dot(cur.axis));
-    if (axialOffset > GEAR_AXIAL_TOLERANCE_MM) return null;
+    const maxAxialSpan =
+      Math.max(
+        cur.toothZMax - cur.toothZMin,
+        neighbor.toothZMax - neighbor.toothZMin,
+        GEAR_AXIAL_TOLERANCE_MM,
+      ) * 0.5 + 2.5;
+    if (axialOffset > Math.max(GEAR_AXIAL_TOLERANCE_MM, maxAxialSpan)) return null;
     const perp = diff.addScaledVector(cur.axis, -diff.dot(cur.axis));
     const actualCenterDist = perp.length();
     const idealCenterDist = cur.pitchRadius + neighbor.pitchRadius;
@@ -389,8 +747,10 @@ export function evaluateGearPairMesh(
     const { closestA, closestB, axisDist } = res;
     const axialOnSpur = Math.abs(closestB.clone().sub(neighbor.position).dot(neighbor.axis));
     const axialOnWorm = Math.abs(closestA.clone().sub(cur.position).dot(cur.axis));
-    const wormHalfLen = (cur.lengthStuds * 8.0) / 2 + 1.5;
-    if (axialOnSpur > 5.0 || axialOnWorm > wormHalfLen) return null;
+    const wormHalfLen = (cur.toothZMax - cur.toothZMin) * 0.5 + 1.5;
+    if (axialOnSpur > Math.max(5.0, (neighbor.toothZMax - neighbor.toothZMin) * 0.5 + 2.0) || axialOnWorm > wormHalfLen) {
+      return null;
+    }
     const idealCenterDist = cur.pitchRadius + neighbor.pitchRadius;
     const centerDistError = Math.abs(axisDist - idealCenterDist);
     if (centerDistError > 1.5) return null;
@@ -399,8 +759,11 @@ export function evaluateGearPairMesh(
       neighbor.axis,
       closestA.clone().sub(closestB),
     );
-    if (tSpur.lengthSq() < 1e-6) return null;
-    const sign = tSpur.dot(cur.axis) >= 0 ? 1 : -1;
+    const tSpurLen = tSpur.length();
+    if (tSpurLen < 1e-6) return null;
+    const threadAlign = tSpur.dot(cur.axis) / tSpurLen;
+    if (Math.abs(threadAlign) < 0.8) return null;
+    const sign = threadAlign >= 0 ? 1 : -1;
     return {
       kind: 'worm',
       ratio: sign * (1 / neighbor.teeth),
@@ -410,11 +773,11 @@ export function evaluateGearPairMesh(
     };
   }
 
-  // 3. Generalized non-parallel gears (90° orthogonal & arbitrary angled intersecting bevel/crown/diff)
-  if (absDot < 0.985 && canMeshNonParallel(cur, neighbor, absDot)) {
+  // 3. Generalized 3D non-parallel gear meshing (any matching-module pair with engaging teeth & aligned tangential velocities)
+  if (absDot < GEAR_AXIS_PARALLEL_DOT && !cur.isWorm && !neighbor.isWorm) {
     const contact = computeNonParallelGearContact(cur, neighbor);
     if (!contact) return null;
-    const kind: GearMeshKind = absDot <= 0.12 ? 'bevel90' : 'bevel_angled';
+    const kind: GearMeshKind = absDot <= 0.15 ? 'bevel90' : 'bevel_angled';
     return {
       kind,
       ratio: contact.sign * (cur.teeth / neighbor.teeth),
@@ -515,16 +878,12 @@ export function findParallelGearMeshSnap(
     const axisDot = refNode.axis.dot(candAx);
     const absDot = Math.abs(axisDot);
 
-    // Orthogonal 90° bevel / crown / double-bevel snap
+    // Orthogonal 90° snap for any matching-module gear pair (bevel, crown, double-bevel, 12T flat, knob wheel)
     if (
       absDot <= 0.25 &&
-      ((movingSpec.isBevelLike &&
-        refNode.isBevelLike &&
-        movingSpec.isKnob === Boolean(refNode.isKnob)) ||
-        ((movingSpec.isCrown || Boolean(refNode.isCrown)) &&
-          !movingSpec.isKnob &&
-          !Boolean(refNode.isKnob)))
+      movingSpec.isKnob === Boolean(refNode.isKnob)
     ) {
+      const movingBounds = getGearToothBounds(movingDef, movingSpec.teeth, movingSpec.pitchRadius);
       const targetAx = candAx
         .clone()
         .addScaledVector(refNode.axis, -candAx.dot(refNode.axis));
@@ -559,6 +918,7 @@ export function findParallelGearMeshSnap(
             teeth: movingSpec.teeth,
             module: movingSpec.module,
             pitchRadius: movingSpec.pitchRadius,
+            ...movingBounds,
             isBevelLike: movingSpec.isBevelLike,
             isCrown: movingSpec.isCrown,
             isKnob: movingSpec.isKnob,
@@ -673,6 +1033,7 @@ export function findParallelGearMeshSnap(
     alignedPartMat.elements[14] += shift.z;
     alignedConnWorld.multiplyMatrices(alignedPartMat, gearLocalMat);
 
+    const movingBounds = getGearToothBounds(movingDef, movingSpec.teeth, movingSpec.pitchRadius);
     const tempTargetNode: GearNodeInfo = {
       instanceId: '__snap_preview__',
       partTypeId: movingDef.id,
@@ -680,6 +1041,7 @@ export function findParallelGearMeshSnap(
       teeth: movingSpec.teeth,
       module: movingSpec.module,
       pitchRadius: movingSpec.pitchRadius,
+      ...movingBounds,
       isBevelLike: movingSpec.isBevelLike,
       isWorm: movingSpec.isWorm,
       lengthStuds: movingDef.lengthStuds,

@@ -68,11 +68,7 @@ function createBeamGeometry(def: PartDefinition, insetMm: number): THREE.BufferG
 
   const punchBeamHole = (targetShape: THREE.Shape, idx: number, hx: number) => {
     if (isAxleAt(idx) && insetMm === 0) {
-      const cross = createCrossAxlePath();
-      const offsetPath = new THREE.Path(
-        cross.getPoints().map((pt) => new THREE.Vector2(pt.x + hx, pt.y)),
-      );
-      targetShape.holes.push(offsetPath);
+      targetShape.holes.push(createCrossAxlePath(0, hx, 0));
     } else {
       const hole = new THREE.Path();
       hole.absarc(hx, 0, holeR, 0, Math.PI * 2, true);
@@ -288,80 +284,177 @@ function createTriangleBeamGeometry(def: PartDefinition, insetMm: number): THREE
 
 // ---------- Frames & Holed Bricks ----------
 
+function buildFrameRailBar(
+  lengthStuds: number,
+  insetMm: number,
+  orientation: 'horizontalZ' | 'verticalX' | 'verticalZ',
+  roundedEnds = true,
+): THREE.BufferGeometry {
+  const halfSpan = ((lengthStuds - 1) * STUD_PITCH) / 2;
+  const r = Math.max(1.2, BEAM_THICKNESS / 2 - insetMm);
+  const depth = Math.max(2.0, BEAM_THICKNESS - insetMm * 2);
+  const bevel = insetMm > 0 ? 0 : 0.18;
+  const extrudeDepth = Math.max(1.4, depth - bevel * 2);
+
+  let shape: THREE.Shape;
+  if (roundedEnds) {
+    shape = createStadiumShape(halfSpan, r);
+  } else {
+    const w = lengthStuds * STUD_PITCH - 0.4 - insetMm * 2;
+    shape = createRoundedRectShape(w, r * 2, 0.8);
+  }
+
+  if (insetMm === 0) {
+    for (let i = 0; i < lengthStuds; i++) {
+      const hx = (i - (lengthStuds - 1) / 2) * STUD_PITCH;
+      const hole = new THREE.Path();
+      hole.absarc(hx, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+      shape.holes.push(hole);
+    }
+  }
+
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth: extrudeDepth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: bevel,
+    bevelSize: 0.12,
+    bevelSegments: 1,
+    curveSegments: insetMm > 0 ? 6 : 12,
+  });
+  g.translate(0, 0, -extrudeDepth / 2);
+
+  if (orientation === 'verticalX') {
+    g.rotateZ(Math.PI / 2);
+    g.rotateY(Math.PI / 2);
+  } else if (orientation === 'verticalZ') {
+    g.rotateZ(Math.PI / 2);
+  }
+  return g;
+}
+
 function createOpenFrameGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
   const cols = def.geometrySpec?.cols ?? 7;
   const rows = def.geometrySpec?.rows ?? 5;
+  const variant = def.geometrySpec?.frameVariant;
+  const halfY = ((rows - 1) / 2) * STUD_PITCH;
+
+  if (variant === '5x7_64179') {
+    // Authentic LEGO 64179: 7L Z-holed top/bottom rails + 3L X-holed short side rails joining cleanly inside corners
+    const parts: THREE.BufferGeometry[] = [];
+    const topRail = buildFrameRailBar(cols, insetMm, 'horizontalZ', true);
+    topRail.translate(0, halfY, 0);
+    const botRail = topRail.clone();
+    botRail.translate(0, -2 * halfY, 0);
+    parts.push(topRail, botRail);
+
+    const shortX = ((cols - 1) / 2) * STUD_PITCH;
+    const leftRail = buildFrameRailBar(rows - 2, insetMm, 'verticalX', false);
+    leftRail.translate(-shortX, 0, 0);
+    const rightRail = leftRail.clone();
+    rightRail.translate(2 * shortX, 0, 0);
+    parts.push(leftRail, rightRail);
+
+    return mergeNormalized(parts);
+  }
+
+  if (variant === '5x11_64178') {
+    // Authentic LEGO 64178 H-frame: two 11L Z-holed long rails + two X-holed crossbars at x = +-3 studs
+    const parts: THREE.BufferGeometry[] = [];
+    const topRail = buildFrameRailBar(cols, insetMm, 'horizontalZ', true);
+    topRail.translate(0, halfY, 0);
+    const botRail = topRail.clone();
+    botRail.translate(0, -2 * halfY, 0);
+    parts.push(topRail, botRail);
+
+    const barL = buildFrameRailBar(rows - 2, insetMm, 'verticalX', false);
+    barL.translate(-3 * STUD_PITCH, 0, 0);
+    const barR = barL.clone();
+    barR.translate(6 * STUD_PITCH, 0, 0);
+    parts.push(barL, barR);
+
+    return mergeNormalized(parts);
+  }
+
+  // Standard rectangular open frame with exact (cols-2)*8+0.2 clear opening (7.6mm walls)
   const outerW = cols * STUD_PITCH - 0.4 - insetMm * 2;
   const outerH = rows * STUD_PITCH - 0.4 - insetMm * 2;
-  const innerW = Math.max(8, (cols - 2) * STUD_PITCH - 0.4 + insetMm * 2);
-  const innerH = Math.max(8, (rows - 2) * STUD_PITCH - 0.4 + insetMm * 2);
+  const innerW = Math.max(8, (cols - 2) * STUD_PITCH + 0.2 + insetMm * 2);
+  const innerH = Math.max(8, (rows - 2) * STUD_PITCH + 0.2 + insetMm * 2);
 
   const shape = createRoundedRectShape(outerW, outerH, 3.6);
   shape.holes.push(createRoundedRectPath(innerW, innerH, 2.2));
   const holeCoords = insetMm > 0 ? [] : punchPinHoles(shape, def, insetMm);
 
-  const bevel = insetMm > 0 ? 0 : 0.22;
+  const bevel = insetMm > 0 ? 0 : 0.2;
   const totalZ = Math.max(2.0, BEAM_THICKNESS - insetMm * 2);
   const depth = totalZ - bevel * 2;
   const body = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: insetMm === 0,
     bevelThickness: bevel,
-    bevelSize: 0.15,
+    bevelSize: 0.14,
     bevelSegments: 1,
     curveSegments: insetMm > 0 ? 8 : 12,
   });
   body.translate(0, 0, -depth / 2);
 
-  if (insetMm > 0) return body;
-  return mergeNormalized([
-    body,
-    ...holeCoords.map(([hx, hy]) => createHoleBoss(hx, hy, BEAM_THICKNESS + 0.06)),
-  ]);
+  const parts: THREE.BufferGeometry[] = [body];
+  if (variant === '3x19_67491') {
+    for (const cx of [-3 * STUD_PITCH, 3 * STUD_PITCH]) {
+      const bar = buildFrameRailBar(1, insetMm, 'verticalZ', false);
+      bar.translate(cx, 0, 0);
+      parts.push(bar);
+    }
+  } else if (variant === '7x15_79766') {
+    for (const cx of [-3 * STUD_PITCH, 0, 3 * STUD_PITCH]) {
+      const bar = buildFrameRailBar(rows - 2, insetMm, 'verticalZ', false);
+      bar.translate(cx, 0, 0);
+      parts.push(bar);
+    }
+  }
+
+  if (insetMm > 0) return parts.length === 1 ? body : mergeNormalized(parts);
+  for (const [hx, hy] of holeCoords) {
+    parts.push(createHoleBoss(hx, hy, BEAM_THICKNESS + 0.06));
+  }
+  return mergeNormalized(parts);
 }
 
 function createHFrameGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
   const rows = def.geometrySpec?.rows ?? 5;
-  const w = 3 * STUD_PITCH - 0.4 - insetMm * 2;
-  const h = rows * STUD_PITCH - 0.4 - insetMm * 2;
-  const hw = w / 2;
-  const hh = h / 2;
-  const nx = STUD_PITCH / 2 - 0.3 + insetMm;
-  const ny = STUD_PITCH / 2 + insetMm;
-  const hShape = new THREE.Shape();
-  hShape.moveTo(-hw, -hh);
-  hShape.lineTo(-nx, -hh);
-  hShape.lineTo(-nx, -ny);
-  hShape.lineTo(nx, -ny);
-  hShape.lineTo(nx, -hh);
-  hShape.lineTo(hw, -hh);
-  hShape.lineTo(hw, hh);
-  hShape.lineTo(nx, hh);
-  hShape.lineTo(nx, ny);
-  hShape.lineTo(-nx, ny);
-  hShape.lineTo(-nx, hh);
-  hShape.lineTo(-hw, hh);
-  hShape.closePath();
+  const parts: THREE.BufferGeometry[] = [];
 
-  const holeCoords = insetMm > 0 ? [] : punchPinHoles(hShape, def, insetMm);
-  const bevel = insetMm > 0 ? 0 : 0.2;
-  const totalZ = Math.max(2.0, BEAM_THICKNESS - insetMm * 2);
-  const depth = totalZ - bevel * 2;
-  const body = new THREE.ExtrudeGeometry(hShape, {
-    depth,
-    bevelEnabled: insetMm === 0,
-    bevelThickness: bevel,
-    bevelSize: 0.14,
-    bevelSegments: 1,
-    curveSegments: insetMm > 0 ? 6 : 12,
-  });
-  body.translate(0, 0, -depth / 2);
+  // Two parallel rounded liftarm side legs at x = +-STUD_PITCH
+  const legL = buildFrameRailBar(rows, insetMm, 'verticalZ', true);
+  legL.translate(-STUD_PITCH, 0, 0);
+  const legR = legL.clone();
+  legR.translate(2 * STUD_PITCH, 0, 0);
+  parts.push(legL, legR);
 
-  if (insetMm > 0) return body;
-  return mergeNormalized([
-    body,
-    ...holeCoords.map(([hx, hy]) => createHoleBoss(hx, hy, BEAM_THICKNESS + 0.06)),
-  ]);
+  // Authentic LEGO 14720 central perpendicular hollow barrel (Y-axis pin hole)
+  const rOuter = Math.max(2.3, 3.75 - insetMm);
+  const barDepth = Math.max(2.2, 7.6 - insetMm * 2);
+  const centerBarrel = buildHollowBarrelGeometry(
+    rOuter,
+    HOLE_RADIUS + insetMm * 0.4,
+    barDepth,
+    insetMm,
+    false,
+  );
+  centerBarrel.rotateX(-Math.PI / 2);
+  parts.push(centerBarrel);
+
+  // Side webs bridging the side legs (x = +-4.2) cleanly into the central barrel without blocking Y bore
+  const webH = Math.max(2.0, 7.2 - insetMm * 2);
+  const webD = Math.max(2.0, 6.2 - insetMm * 2);
+  const webL = new THREE.BoxGeometry(2.6, webH, webD);
+  webL.translate(-4.3, 0, 0);
+  const webR = webL.clone();
+  webR.translate(8.6, 0, 0);
+  parts.push(webL, webR);
+
+  void def;
+  return mergeNormalized(parts);
 }
 
 function createHoledBrickGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -452,10 +545,7 @@ function createHoledPlateGeometry(def: PartDefinition, insetMm: number): THREE.B
     if (c.type !== 'PIN_HOLE' && c.type !== 'AXLE_HOLE') continue;
     const [hx, , hz] = c.localPosition;
     if (c.type === 'AXLE_HOLE') {
-      const cross = createCrossAxlePath();
-      shape.holes.push(
-        new THREE.Path(cross.getPoints().map((pt) => new THREE.Vector2(pt.x + hx, pt.y + hz))),
-      );
+      shape.holes.push(createCrossAxlePath(0, hx, hz));
     } else {
       const hole = new THREE.Path();
       hole.absarc(hx, hz, HOLE_RADIUS, 0, Math.PI * 2, true);
@@ -499,25 +589,78 @@ function createOpenBrickGeometry(def: PartDefinition, insetMm: number): THREE.Bu
   const w = n * STUD_PITCH - 0.2 - insetMm * 2;
   const h = 9.6 - insetMm * 2;
   const d = widthStuds * STUD_PITCH - 0.2 - insetMm * 2;
+  const wallT = Math.max(2.0, STUD_PITCH - 0.2 - insetMm * 2);
 
   if (insetMm > 0) {
-    return new THREE.BoxGeometry(w, h, d);
+    const shape = createRoundedRectShape(w, d, 0.45);
+    shape.holes.push(createRoundedRectPath(Math.max(4, w - 2 * wallT), Math.max(4, d - 2 * wallT), 0.3));
+    const body = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 8 });
+    body.rotateX(-Math.PI / 2);
+    body.translate(0, -h / 2, 0);
+    return body;
   }
 
-  const shape = createRoundedRectShape(w, d, 0.5);
-  shape.holes.push(createRoundedRectPath(w - 2 * STUD_PITCH, d - 2 * STUD_PITCH, 0.3));
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth: h - 0.3,
+  const parts: THREE.BufferGeometry[] = [];
+  const longHoleCount = Math.max(1, n - 1);
+  const longOffset = (longHoleCount - 1) / 2;
+
+  // Front & back long walls (along X, thickness along Z = wallT) with punched Z-axis pin holes
+  const longWallShape = createRoundedRectShape(w, h, 0.4);
+  for (let i = 0; i < longHoleCount; i++) {
+    const hole = new THREE.Path();
+    hole.absarc((i - longOffset) * STUD_PITCH, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+    longWallShape.holes.push(hole);
+  }
+  const longWallDepth = wallT - 0.28;
+  const longWallTemplate = new THREE.ExtrudeGeometry(longWallShape, {
+    depth: longWallDepth,
     bevelEnabled: true,
-    bevelThickness: 0.15,
-    bevelSize: 0.12,
+    bevelThickness: 0.14,
+    bevelSize: 0.1,
     bevelSegments: 1,
     curveSegments: 10,
   });
-  body.rotateX(-Math.PI / 2);
-  body.translate(0, -(h - 0.3) / 2, 0);
+  longWallTemplate.translate(0, 0, -longWallDepth / 2);
+  const wallZOffset = d / 2 - wallT / 2;
+  const frontWall = longWallTemplate.clone();
+  frontWall.translate(0, 0, wallZOffset);
+  const backWall = longWallTemplate.clone();
+  backWall.translate(0, 0, -wallZOffset);
+  longWallTemplate.dispose();
+  parts.push(frontWall, backWall);
 
-  const parts: THREE.BufferGeometry[] = [body];
+  // Left & right short inner walls (along Z between front & back walls) with punched X-axis pin holes
+  const shortSpan = Math.max(4, d - 2 * wallT + 0.2);
+  const shortHoleCount = Math.max(1, widthStuds - 1);
+  const shortOffset = (shortHoleCount - 1) / 2;
+  const shortWallShape = createRoundedRectShape(shortSpan, h, 0.25);
+  for (let j = 0; j < shortHoleCount; j++) {
+    const hz = (j - shortOffset) * STUD_PITCH;
+    if (Math.abs(hz) < shortSpan / 2 - 2.0) {
+      const hole = new THREE.Path();
+      hole.absarc(hz, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+      shortWallShape.holes.push(hole);
+    }
+  }
+  const shortWallDepth = wallT - 0.28;
+  const shortWallTemplate = new THREE.ExtrudeGeometry(shortWallShape, {
+    depth: shortWallDepth,
+    bevelEnabled: true,
+    bevelThickness: 0.14,
+    bevelSize: 0.1,
+    bevelSegments: 1,
+    curveSegments: 10,
+  });
+  shortWallTemplate.translate(0, 0, -shortWallDepth / 2);
+  shortWallTemplate.rotateY(Math.PI / 2);
+  const wallXOffset = w / 2 - wallT / 2;
+  const leftWall = shortWallTemplate.clone();
+  leftWall.translate(-wallXOffset, 0, 0);
+  const rightWall = shortWallTemplate.clone();
+  rightWall.translate(wallXOffset, 0, 0);
+  shortWallTemplate.dispose();
+  parts.push(leftWall, rightWall);
+
   for (const c of def.connectors) {
     if (c.type !== 'STUD') continue;
     const stud = new THREE.CylinderGeometry(2.4, 2.4, 1.7, 14);
@@ -1218,10 +1361,10 @@ function createConnectorDrivenGeometry(def: PartDefinition, insetMm: number): TH
 }
 
 function createCrossBlock6536Geometry(insetMm: number): THREE.BufferGeometry {
-  const rOuter = Math.max(2.3, 3.7 - insetMm);
+  const rOuter = Math.max(2.3, 3.75 - insetMm);
   const depth = Math.max(2.2, 7.6 - insetMm * 2);
 
-  // Z-axis round pin barrel at (0, 0, 0)
+  // Authentic LEGO 6536: flush smooth Z-axis round pin barrel at (0, 0, 0)
   const pinBarrel = buildHollowBarrelGeometry(
     rOuter,
     HOLE_RADIUS + insetMm * 0.4,
@@ -1230,69 +1373,117 @@ function createCrossBlock6536Geometry(insetMm: number): THREE.BufferGeometry {
     false,
   );
 
-  // Y-axis grooved axle bushing barrel at (STUD_PITCH, 0, 0) (LDraw 6536.dat)
-  const endFlangeDepth = Math.max(0.8, 1.5 - insetMm * 0.2);
-  const flangeTop = buildHollowBarrelGeometry(rOuter, HOLE_RADIUS, endFlangeDepth, insetMm, true);
-  flangeTop.rotateX(-Math.PI / 2);
-  flangeTop.translate(STUD_PITCH, depth / 2 - endFlangeDepth / 2, 0);
-
-  const flangeBot = buildHollowBarrelGeometry(rOuter, HOLE_RADIUS, endFlangeDepth, insetMm, true);
-  flangeBot.rotateX(-Math.PI / 2);
-  flangeBot.translate(STUD_PITCH, -depth / 2 + endFlangeDepth / 2, 0);
-
-  const waistDepth = Math.max(1.2, depth - endFlangeDepth * 2 + 0.2);
-  const waistR = Math.max(2.2, 3.15 - insetMm * 0.8);
-  const axleWaist = buildHollowBarrelGeometry(waistR, HOLE_RADIUS, waistDepth, insetMm, true);
-  axleWaist.rotateX(-Math.PI / 2);
-  axleWaist.translate(STUD_PITCH, 0, 0);
-
-  // Tangent side web joining pin barrel (x <= 3.7) to axle bushing (x >= 4.85) without plugging either bore
-  const web = new THREE.BoxGeometry(3.2, Math.max(2.0, 7.2 - insetMm * 2), Math.max(2.0, 5.8 - insetMm * 2));
-  web.translate(STUD_PITCH / 2, 0, 0);
-
-  return mergeNormalized([pinBarrel, flangeTop, flangeBot, axleWaist, web]);
-}
-
-function createCrossBlock41678Geometry(insetMm: number): THREE.BufferGeometry {
-  const rOuter = Math.max(2.3, 3.7 - insetMm);
-  const depthZ = Math.max(2.2, 7.6 - insetMm * 2);
-
-  // Horizontal 2L cross-axle tube along X at y = 0 (x in [-7.6, +7.6])
-  const axleTube = buildHollowBarrelGeometry(
+  // Authentic LEGO 6536: flush smooth Y-axis cross-axle barrel at (STUD_PITCH, 0, 0) (no grooved waist)
+  const axleBarrel = buildHollowBarrelGeometry(
     rOuter,
     HOLE_RADIUS,
-    Math.max(6.0, 15.2 - insetMm * 2),
+    depth,
     insetMm,
     true,
   );
-  axleTube.rotateY(Math.PI / 2);
+  axleBarrel.rotateX(-Math.PI / 2);
+  axleBarrel.translate(STUD_PITCH, 0, 0);
 
-  // Twin parallel Z-axis pin barrels at (-4, 8, 0) and (+4, 8, 0) (LDraw 41678.dat)
-  const pinBarrelL = buildHollowBarrelGeometry(
+  // Molded flush bridge webs connecting (x ~ 3.4) to (x ~ 4.6) without obstructing either bore
+  const webH = Math.max(2.0, depth - 0.2);
+  const webL = new THREE.BoxGeometry(2.8, webH, 1.6);
+  webL.translate(STUD_PITCH / 2, 0, rOuter - 0.9);
+  const webR = webL.clone();
+  webR.translate(0, 0, -(rOuter - 0.9) * 2);
+
+  const webTop = new THREE.BoxGeometry(2.8, 1.5, Math.max(2.0, depth - 0.6));
+  webTop.translate(STUD_PITCH / 2, webH / 2 - 0.75, 0);
+  const webBot = webTop.clone();
+  webBot.translate(0, -(webH - 1.5), 0);
+
+  return mergeNormalized([pinBarrel, axleBarrel, webL, webR, webTop, webBot]);
+}
+
+function createCrossBlock41678Geometry(insetMm: number): THREE.BufferGeometry {
+  const rOuter = Math.max(2.3, 3.75 - insetMm);
+  const depthZ = Math.max(2.2, 7.6 - insetMm * 2);
+  const earThickness = Math.max(1.8, 4.0 - insetMm * 2);
+
+  // Top twin parallel Z-axis pin-hole beam at y = STUD_PITCH (x in [-7.75, +7.75])
+  const topShape = createStadiumShape(0.5 * STUD_PITCH, rOuter);
+  if (insetMm === 0) {
+    const holeL = new THREE.Path();
+    holeL.absarc(-0.5 * STUD_PITCH, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+    const holeR = new THREE.Path();
+    holeR.absarc(0.5 * STUD_PITCH, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+    topShape.holes.push(holeL, holeR);
+  }
+  const topBevel = insetMm > 0 ? 0 : 0.16;
+  const topDepth = Math.max(1.4, depthZ - topBevel * 2);
+  const topBeam = new THREE.ExtrudeGeometry(topShape, {
+    depth: topDepth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: topBevel,
+    bevelSize: 0.12,
+    bevelSegments: 1,
+    curveSegments: insetMm > 0 ? 10 : 18,
+  });
+  topBeam.translate(0, STUD_PITCH, -topDepth / 2);
+
+  // Bottom axle section SPLIT into LEFT (x in [-7.8, -3.8]) and RIGHT (x in [+3.8, +7.8]) 4.0mm-thick ears
+  // with an open 7.6mm central gap (x in [-3.8, +3.8])
+  const earCenterX = 5.8;
+  const earBarrelL = buildHollowBarrelGeometry(
     rOuter,
-    HOLE_RADIUS + insetMm * 0.4,
-    depthZ,
+    HOLE_RADIUS,
+    earThickness,
     insetMm,
-    false,
+    true,
   );
-  pinBarrelL.translate(-0.5 * STUD_PITCH, STUD_PITCH, 0);
+  earBarrelL.rotateY(Math.PI / 2);
+  earBarrelL.translate(-earCenterX, 0, 0);
 
-  const pinBarrelR = buildHollowBarrelGeometry(
+  const earBarrelR = buildHollowBarrelGeometry(
     rOuter,
-    HOLE_RADIUS + insetMm * 0.4,
-    depthZ,
+    HOLE_RADIUS,
+    earThickness,
     insetMm,
-    false,
+    true,
   );
-  pinBarrelR.translate(0.5 * STUD_PITCH, STUD_PITCH, 0);
+  earBarrelR.rotateY(Math.PI / 2);
+  earBarrelR.translate(earCenterX, 0, 0);
 
-  // Clean vertical side webs bridging y = 0 axle tube to y = 8 twin pin barrels
-  const pillarL = new THREE.BoxGeometry(2.6, 5.0, Math.max(2.0, depthZ - 0.6));
-  pillarL.translate(-0.5 * STUD_PITCH - 2.1, 4.0, 0);
-  const pillarR = new THREE.BoxGeometry(2.6, 5.0, Math.max(2.0, depthZ - 0.6));
-  pillarR.translate(0.5 * STUD_PITCH + 2.1, 4.0, 0);
+  // Side cheek plates bridging each 4.0mm split axle ear cleanly upward into the top pin beam
+  const cheekH = 5.2;
+  const cheekD = Math.max(2.0, depthZ - 0.5);
+  const cheekL = new THREE.BoxGeometry(earThickness, cheekH, cheekD);
+  cheekL.translate(-earCenterX, 4.1, 0);
+  const cheekR = cheekL.clone();
+  cheekR.translate(earCenterX * 2, 0, 0);
 
-  return mergeNormalized([axleTube, pinBarrelL, pinBarrelR, pillarL, pillarR]);
+  return mergeNormalized([topBeam, earBarrelL, earBarrelR, cheekL, cheekR]);
+}
+
+function createCrossBlock32557Geometry(insetMm: number): THREE.BufferGeometry {
+  const rOuter = Math.max(2.3, 3.75 - insetMm);
+  const depth = Math.max(2.2, 7.6 - insetMm * 2);
+
+  // Left & right Z-axis round pin barrels at (-8, 0, 0) and (+8, 0, 0)
+  const barrelL = buildHollowBarrelGeometry(rOuter, HOLE_RADIUS + insetMm * 0.4, depth, insetMm, false);
+  barrelL.translate(-STUD_PITCH, 0, 0);
+  const barrelR = buildHollowBarrelGeometry(rOuter, HOLE_RADIUS + insetMm * 0.4, depth, insetMm, false);
+  barrelR.translate(STUD_PITCH, 0, 0);
+
+  // Central continuous 2L (15.6mm) perpendicular Y-axis pin barrel spanning y in [-3.8, +11.8]
+  const vDepth = Math.max(4.0, 15.6 - insetMm * 2);
+  const centerBarrel = buildHollowBarrelGeometry(rOuter, HOLE_RADIUS + insetMm * 0.4, vDepth, insetMm, false);
+  centerBarrel.rotateX(-Math.PI / 2);
+  centerBarrel.translate(0, 4.0, 0);
+
+  // Clean tangent side webs connecting left/right Z barrels to central Y barrel without plugging bores
+  const webH = Math.max(2.0, depth - 0.4);
+  const webD = Math.max(2.0, depth - 1.4);
+  const webL = new THREE.BoxGeometry(2.6, webH, webD);
+  webL.translate(-4.0, 0, 0);
+  const webR = webL.clone();
+  webR.translate(8.0, 0, 0);
+
+  return mergeNormalized([barrelL, barrelR, centerBarrel, webL, webR]);
 }
 
 function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -1302,6 +1493,9 @@ function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THRE
   }
   if (variant === 'double_split_41678') {
     return createCrossBlock41678Geometry(insetMm);
+  }
+  if (variant === 'pin_3L_32557') {
+    return createCrossBlock32557Geometry(insetMm);
   }
   return createConnectorDrivenGeometry(def, insetMm);
 }
@@ -2897,25 +3091,92 @@ function createPfMotorGeometry(def: PartDefinition, insetMm: number): THREE.Buff
   const isServo = variant === 'servo';
   const w = variant === 'l' || isServo ? 54 : 46;
   const h = variant === 'xl' ? 38 : 23.2;
-  const box = new THREE.BoxGeometry(w - insetMm * 2, h - insetMm * 2, h - insetMm * 2);
-  if (insetMm > 0) return box;
+  const d = variant === 'xl' ? 38 : 23.2;
 
-  const parts: THREE.BufferGeometry[] = [box];
-  if (variant === 'xl') {
-    const drum = new THREE.CylinderGeometry(h * 0.48, h * 0.48, w * 0.72, 20);
-    drum.rotateZ(Math.PI / 2);
-    drum.translate(-4, 0, 0);
-    parts.push(drum);
+  if (insetMm > 0) {
+    return new THREE.BoxGeometry(w - insetMm * 2 - 4, h - insetMm * 2, d - insetMm * 2);
   }
-  const bezel = new THREE.CylinderGeometry(7.8, 7.8, 4.5, 18);
-  bezel.rotateZ(Math.PI / 2);
-  bezel.translate(w / 2 + 1.2, 0, 0);
-  parts.push(bezel);
 
-  if (isServo) {
-    const rearBezel = bezel.clone();
-    rearBezel.translate(-(w + 2.4), 0, 0);
-    parts.push(rearBezel);
+  const parts: THREE.BufferGeometry[] = [];
+  const makeRoundedBody = (bw: number, bh: number, bd: number, corner: number, cx: number) => {
+    const s = createRoundedRectShape(bh, bd, corner);
+    const g = new THREE.ExtrudeGeometry(s, {
+      depth: bw - 0.4,
+      bevelEnabled: true,
+      bevelThickness: 0.2,
+      bevelSize: 0.16,
+      bevelSegments: 1,
+      curveSegments: 10,
+    });
+    g.translate(0, 0, -(bw - 0.4) / 2);
+    g.rotateY(Math.PI / 2);
+    g.translate(cx, 0, 0);
+    return g;
+  };
+
+  if (variant === 'm') {
+    // Authentic PF M-Motor: cylindrical motor barrel + 3x3 chamfered front gearbox face + punched axle collar
+    const rearBarrel = new THREE.CylinderGeometry(11.4, 11.4, 30, 22);
+    rearBarrel.rotateZ(Math.PI / 2);
+    rearBarrel.translate(-8, 0, 0);
+    const frontFace = makeRoundedBody(16, 23.2, 23.2, 2.2, 15);
+    const cableStub = new THREE.BoxGeometry(6, 7.5, 9);
+    cableStub.translate(-22, 8.5, 0);
+    parts.push(rearBarrel, frontFace, cableStub);
+
+    const outCollar = buildHollowBarrelGeometry(6.8, HOLE_RADIUS, 4.6, 0, true);
+    outCollar.rotateY(Math.PI / 2);
+    outCollar.translate(w / 2 + 1.1, 0, 0);
+    parts.push(outCollar);
+  } else if (variant === 'xl') {
+    // Authentic PF XL-Motor: large 5x5 drum + octagonal front gearbox face + mounting corner flanges
+    const drum = new THREE.CylinderGeometry(18.6, 18.6, 36, 24);
+    drum.rotateZ(Math.PI / 2);
+    drum.translate(-6, 0, 0);
+    const frontPlate = makeRoundedBody(12, 37.6, 37.6, 6.0, 17);
+    const cableStub = new THREE.BoxGeometry(7, 8, 10);
+    cableStub.translate(-22, 14, 0);
+    parts.push(drum, frontPlate, cableStub);
+
+    const outCollar = buildHollowBarrelGeometry(8.2, HOLE_RADIUS, 5.2, 0, true);
+    outCollar.rotateY(Math.PI / 2);
+    outCollar.translate(w / 2 + 1.4, 0, 0);
+    parts.push(outCollar);
+  } else if (variant === 'servo') {
+    // Authentic PF Servo: stepped 3x5x7 body + center mounting ears + dual punched front/rear outputs
+    const centerBlock = makeRoundedBody(32, 31.6, 23.2, 2.2, 0);
+    const frontNose = makeRoundedBody(11, 22.8, 22.8, 2.6, 21);
+    const rearNose = makeRoundedBody(11, 22.8, 22.8, 2.6, -21);
+    const cableStub = new THREE.BoxGeometry(7, 7, 10);
+    cableStub.translate(-12, 16.5, 0);
+    parts.push(centerBlock, frontNose, rearNose, cableStub);
+
+    const outFront = buildHollowBarrelGeometry(7.2, HOLE_RADIUS, 5.0, 0, true);
+    outFront.rotateY(Math.PI / 2);
+    outFront.translate(w / 2 + 1.2, 0, 0);
+    const outRear = outFront.clone();
+    outRear.translate(-(w + 2.4), 0, 0);
+    parts.push(outFront, outRear);
+  } else {
+    // Authentic PF L-Motor: compact 3x3x7L shell with stepped cooling ribs + front/side mounting flanges
+    const mainBody = makeRoundedBody(42, 23.2, 23.2, 2.6, -4);
+    const frontHead = makeRoundedBody(12, 23.4, 23.4, 1.6, 21);
+    const ribA = new THREE.BoxGeometry(26, 24.4, 18.0);
+    ribA.translate(-6, 0, 0);
+    const cableStub = new THREE.BoxGeometry(6, 7, 9.5);
+    cableStub.translate(-24, 8, 0);
+    parts.push(mainBody, frontHead, ribA, cableStub);
+
+    const outCollar = buildHollowBarrelGeometry(7.4, HOLE_RADIUS, 4.8, 0, true);
+    outCollar.rotateY(Math.PI / 2);
+    outCollar.translate(w / 2 + 1.2, 0, 0);
+    parts.push(outCollar);
+  }
+
+  for (const c of def.connectors) {
+    if (c.type === 'PIN_HOLE') {
+      parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], d + 0.3, HOLE_RADIUS, 3.35));
+    }
   }
   return mergeNormalized(parts);
 }

@@ -496,6 +496,34 @@ export function isAxleCrossLocked(
   );
 }
 
+export function getAllowedJointTypesForConnectors(
+  connA?: ConnectorDef,
+  connB?: ConnectorDef,
+): JointType[] {
+  const typeA = connA?.type;
+  const typeB = connB?.type;
+  if (!typeA || !typeB) {
+    return ['rigid', 'revolute', 'slider', 'cylindrical'];
+  }
+  const pair = [typeA, typeB].sort().join('+');
+  if (pair === 'ANTI_STUD+STUD' || pair === 'TIRE_BORE+WHEEL_RIM') {
+    return ['rigid'];
+  }
+  if (pair === 'SLIDER_CARRIAGE+SLIDER_RAIL') {
+    return ['slider', 'rigid'];
+  }
+  if (pair === 'AXLE+AXLE_HOLE') {
+    if (connA?.motorOutput || connB?.motorOutput) {
+      return ['revolute', 'cylindrical', 'rigid'];
+    }
+    return ['rigid', 'slider'];
+  }
+  if (pair === 'PIN+PIN_HOLE' || pair === 'AXLE+PIN_HOLE') {
+    return ['revolute', 'rigid', 'cylindrical', 'slider'];
+  }
+  return ['rigid', 'revolute', 'slider', 'cylindrical'];
+}
+
 export function sanitizeJointTypeForConnectors(
   jointType: JointType,
   typeA?: ConnectorType,
@@ -503,11 +531,15 @@ export function sanitizeJointTypeForConnectors(
   connA?: ConnectorDef,
   connB?: ConnectorDef,
 ): JointType {
-  if (isAxleCrossLocked(typeA, typeB, connA, connB)) {
-    if (jointType === 'revolute') return 'rigid';
-    if (jointType === 'cylindrical') return 'slider';
-  }
-  return jointType;
+  const resolvedA: ConnectorDef | undefined =
+    connA ?? (typeA ? { id: '', type: typeA, localPosition: [0, 0, 0], localDirection: [0, 0, 1] } : undefined);
+  const resolvedB: ConnectorDef | undefined =
+    connB ?? (typeB ? { id: '', type: typeB, localPosition: [0, 0, 0], localDirection: [0, 0, 1] } : undefined);
+  const allowed = getAllowedJointTypesForConnectors(resolvedA, resolvedB);
+  if (allowed.includes(jointType)) return jointType;
+  if (jointType === 'cylindrical' && allowed.includes('slider')) return 'slider';
+  if (jointType === 'cylindrical' && allowed.includes('revolute')) return 'revolute';
+  return allowed[0];
 }
 
 function getEffectiveJointType(

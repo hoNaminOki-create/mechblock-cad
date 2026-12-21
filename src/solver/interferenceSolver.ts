@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { STUD_PITCH } from '../catalog/partsCatalog';
 import {
+  buildGearNodeInfo,
   evaluateGearPairMesh,
-  getGearConnectorSpec,
-  type GearNodeInfo,
 } from '../engine/gearMesh';
 import {
   applyDeltaToExtraRoots,
@@ -100,25 +99,8 @@ function toGearNodeInfo(
   instanceId: string,
   def: PartDefinition,
   solved: SolvedPart,
-): GearNodeInfo | null {
-  const spec = getGearConnectorSpec(def);
-  if (!spec) return null;
-  const sc = solved.connectors[spec.connector.id];
-  if (!sc) return null;
-  return {
-    instanceId,
-    partTypeId: def.id,
-    connectorId: spec.connector.id,
-    teeth: spec.teeth,
-    module: spec.module,
-    pitchRadius: spec.pitchRadius,
-    isBevelLike: spec.isBevelLike,
-    isWorm: spec.isWorm,
-    lengthStuds: def.lengthStuds,
-    position: new THREE.Vector3(...sc.worldPosition),
-    axis: new THREE.Vector3(...sc.worldAxis).normalize(),
-    worldMatrix: sc.worldMatrix,
-  };
+) {
+  return buildGearNodeInfo(instanceId, def, solved);
 }
 
 function areMeshingGears(
@@ -571,7 +553,8 @@ export function findCollisionFreeConnectorOffset(
 }
 
 /**
- * Finds the nearest non-colliding Z-layer for placing a free root part.
+ * Finds the nearest non-colliding layer for placing a free root part along `preferredNormal`
+ * (defaults to +Z toward camera first so parts don't retreat deep behind existing parts).
  */
 export function findCollisionFreeRootPosition(
   parts: Record<string, PlacedPart>,
@@ -581,15 +564,24 @@ export function findCollisionFreeRootPosition(
   basePosition: [number, number, number],
   angleOffset: number,
   quaternionOverride?: [number, number, number, number],
+  preferredNormal: [number, number, number] = [0, 0, 1],
 ): { position: [number, number, number]; hasCollision: boolean } {
-  const zOffsets = [0, STUD_PITCH, -STUD_PITCH, STUD_PITCH * 2, -STUD_PITCH * 2, STUD_PITCH * 3, -STUD_PITCH * 3];
+  const nLen = Math.hypot(preferredNormal[0], preferredNormal[1], preferredNormal[2]) || 1;
+  const nx = preferredNormal[0] / nLen;
+  const ny = preferredNormal[1] / nLen;
+  const nz = preferredNormal[2] / nLen;
+  const offsets = [0, STUD_PITCH, -STUD_PITCH, STUD_PITCH * 2, -STUD_PITCH * 2, STUD_PITCH * 3, -STUD_PITCH * 3];
   const tempId = '__collision_probe_root__';
   const qz = Math.sin(angleOffset / 2);
   const qw = Math.cos(angleOffset / 2);
   const quat: [number, number, number, number] = quaternionOverride ?? [0, 0, qz, qw];
 
-  for (const dz of zOffsets) {
-    const pos: [number, number, number] = [basePosition[0], basePosition[1], basePosition[2] + dz];
+  for (const d of offsets) {
+    const pos: [number, number, number] = [
+      basePosition[0] + nx * d,
+      basePosition[1] + ny * d,
+      basePosition[2] + nz * d,
+    ];
     const testParts: Record<string, PlacedPart> = {
       ...parts,
       [tempId]: {

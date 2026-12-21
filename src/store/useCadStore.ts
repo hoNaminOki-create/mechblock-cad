@@ -106,6 +106,95 @@ export interface GroupDragState {
   isBlockedByCollision?: boolean;
 }
 
+function transformSelectedPartsByMatrix(
+  baseParts: Record<string, PlacedPart>,
+  baseSolvedScene: SolvedScene,
+  selectedIds: string[],
+  deltaMatrix: THREE.Matrix4,
+): { nextParts: Record<string, PlacedPart>; movedAllIds: Set<string>; movedAny: boolean } {
+  const validIds = selectedIds.filter((id) => Boolean(baseParts[id]));
+  if (validIds.length === 0) {
+    return { nextParts: baseParts, movedAllIds: new Set<string>(), movedAny: false };
+  }
+
+  const selectedSet = new Set(validIds);
+  const nextParts = cloneParts(baseParts);
+  const boundaryRootIds = new Set<string>();
+  const movedAllIds = new Set<string>(validIds);
+
+  // Include descendants of selected parts only if they are already inside the tree of a selected root
+  const childrenMap = new Map<string, string[]>();
+  for (const p of Object.values(nextParts)) {
+    const pid = p.parentConnection?.parentInstanceId;
+    if (!pid || !nextParts[pid]) continue;
+    let list = childrenMap.get(pid);
+    if (!list) {
+      list = [];
+      childrenMap.set(pid, list);
+    }
+    list.push(p.instanceId);
+  }
+
+  // Find every top-level root inside selectedSet (either root or whose parent is NOT selected)
+  for (const id of validIds) {
+    const part = nextParts[id];
+    if (!part) continue;
+    if (!part.parentConnection || !selectedSet.has(part.parentConnection.parentInstanceId)) {
+      boundaryRootIds.add(id);
+    }
+  }
+
+  // Expand movedAllIds to full subtrees of boundaryRootIds (preserving internal joints rigidly)
+  const queue = Array.from(boundaryRootIds);
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    movedAllIds.add(cur);
+    for (const cid of childrenMap.get(cur) ?? []) {
+      if (!movedAllIds.has(cid)) queue.push(cid);
+    }
+  }
+
+  // If moving a partial subset detached from an unselected parent, bake its world matrix & prune cross-boundary constraints
+  for (const id of boundaryRootIds) {
+    const part = nextParts[id];
+    if (!part || !part.parentConnection) continue;
+    const baseMat = baseSolvedScene[id]?.worldMatrix;
+    if (baseMat) {
+      part.rootTransform = matrixToRootTransform(baseMat);
+    }
+    part.parentConnection = null;
+  }
+  pruneCrossBoundarySecondaryConstraints(nextParts, movedAllIds);
+
+  const pVec = new THREE.Vector3();
+  const qVec = new THREE.Quaternion();
+  const sVec = new THREE.Vector3();
+
+  for (const rootId of boundaryRootIds) {
+    const cur = nextParts[rootId];
+    if (!cur || cur.parentConnection) continue;
+    const baseMat =
+      baseSolvedScene[rootId]?.worldMatrix.clone() ??
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(...(cur.rootTransform?.position ?? [0, 0, 0])),
+        new THREE.Quaternion(...(cur.rootTransform?.quaternion ?? [0, 0, 0, 1])).normalize(),
+        new THREE.Vector3(1, 1, 1),
+      );
+    const nextMat = new THREE.Matrix4().multiplyMatrices(deltaMatrix, baseMat);
+    nextMat.decompose(pVec, qVec, sVec);
+    qVec.normalize();
+    nextParts[rootId] = {
+      ...cur,
+      rootTransform: {
+        position: [pVec.x, pVec.y, pVec.z],
+        quaternion: [qVec.x, qVec.y, qVec.z, qVec.w],
+      },
+    };
+  }
+
+  return { nextParts, movedAllIds, movedAny: boundaryRootIds.size > 0 };
+}
+
 export const PRESET_LABELS: { id: PresetId; label: string; description: string }[] = [
   {
     id: 'crank_rocker',
@@ -3849,52 +3938,18 @@ export const useCadStore = create<CadState>((set, get) => ({
     const validIds = ids.filter((id) => Boolean(state.parts[id]));
     if (validIds.length === 0) return;
 
+    const deltaMat = new THREE.Matrix4().makeTranslation(delta[0], delta[1], delta[2]);
     const solvedScene = state.computedAssembly.solvedScene;
-    const movableRootIds = new Set<string>();
-    const movableAllIds = new Set<string>();
-
-    for (const id of validIds) {
-      const grp = getMovableGroupForDrag(id, state.parts, PARTS_CATALOG, solvedScene);
-      if (grp.isGroundedGroup) continue;
-      for (const mid of grp.groupIds) {
-        movableAllIds.add(mid);
-        if (!state.parts[mid]?.parentConnection) {
-          movableRootIds.add(mid);
-        }
-      }
-    }
-
-    if (movableRootIds.size === 0) {
-      set({
-        statusMessage: {
-          type: 'info',
-          text: '空間固定されたパーツを含んでいるため一括移動できません。',
-        },
-      });
-      return;
-    }
+    const { nextParts, movedAllIds, movedAny } = transformSelectedPartsByMatrix(
+      state.parts,
+      solvedScene,
+      validIds,
+      deltaMat,
+    );
+    if (!movedAny) return;
 
     if (recordHistory) state.pushHistorySnapshot();
-    const nextParts = cloneParts(state.parts);
-    for (const rootId of movableRootIds) {
-      const cur = nextParts[rootId];
-      if (!cur || cur.parentConnection) continue;
-      const curPos = cur.rootTransform?.position ?? [0, 0, 0];
-      const curQuat = cur.rootTransform?.quaternion ?? [0, 0, 0, 1];
-      nextParts[rootId] = {
-        ...cur,
-        rootTransform: {
-          position: [
-            curPos[0] + delta[0],
-            curPos[1] + delta[1],
-            curPos[2] + delta[2],
-          ],
-          quaternion: [...curQuat],
-        },
-      };
-    }
-
-    const finalParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, Array.from(movableAllIds));
+    const finalParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, Array.from(movedAllIds));
     const computed = computeWithState(finalParts, 0);
     set((prev) => ({
       parts: finalParts,
@@ -3919,29 +3974,6 @@ export const useCadStore = create<CadState>((set, get) => ({
     if (validIds.length === 0) return;
 
     const solvedScene = state.computedAssembly.solvedScene;
-    const movableRootIds = new Set<string>();
-    const movableAllIds = new Set<string>();
-
-    for (const id of validIds) {
-      const grp = getMovableGroupForDrag(id, state.parts, PARTS_CATALOG, solvedScene);
-      if (grp.isGroundedGroup) continue;
-      for (const mid of grp.groupIds) {
-        movableAllIds.add(mid);
-        if (!state.parts[mid]?.parentConnection) {
-          movableRootIds.add(mid);
-        }
-      }
-    }
-
-    if (movableRootIds.size === 0) {
-      set({
-        statusMessage: {
-          type: 'info',
-          text: '空間固定されたパーツを含んでいるため一括回転できません。',
-        },
-      });
-      return;
-    }
 
     // Pivot around centroid of the selected parts
     const pivot = new THREE.Vector3();
@@ -3967,35 +3999,16 @@ export const useCadStore = create<CadState>((set, get) => ({
       .multiply(new THREE.Matrix4().makeRotationAxis(axisVec, angleRad))
       .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z));
 
+    const { nextParts, movedAllIds, movedAny } = transformSelectedPartsByMatrix(
+      state.parts,
+      solvedScene,
+      validIds,
+      deltaMat,
+    );
+    if (!movedAny) return;
+
     if (recordHistory) state.pushHistorySnapshot();
-    const nextParts = cloneParts(state.parts);
-    const pVec = new THREE.Vector3();
-    const qVec = new THREE.Quaternion();
-    const sVec = new THREE.Vector3();
-
-    for (const rootId of movableRootIds) {
-      const cur = nextParts[rootId];
-      if (!cur || cur.parentConnection) continue;
-      const baseMat =
-        solvedScene[rootId]?.worldMatrix.clone() ??
-        new THREE.Matrix4().compose(
-          new THREE.Vector3(...(cur.rootTransform?.position ?? [0, 0, 0])),
-          new THREE.Quaternion(...(cur.rootTransform?.quaternion ?? [0, 0, 0, 1])).normalize(),
-          new THREE.Vector3(1, 1, 1),
-        );
-      const nextMat = new THREE.Matrix4().multiplyMatrices(deltaMat, baseMat);
-      nextMat.decompose(pVec, qVec, sVec);
-      qVec.normalize();
-      nextParts[rootId] = {
-        ...cur,
-        rootTransform: {
-          position: [pVec.x, pVec.y, pVec.z],
-          quaternion: [qVec.x, qVec.y, qVec.z, qVec.w],
-        },
-      };
-    }
-
-    const finalParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, Array.from(movableAllIds));
+    const finalParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, Array.from(movedAllIds));
     const computed = computeWithState(finalParts, 0);
     set((prev) => ({
       parts: finalParts,
@@ -4016,39 +4029,13 @@ export const useCadStore = create<CadState>((set, get) => ({
         : state.selectedInstanceId
           ? [state.selectedInstanceId]
           : [];
-    const movableRootIds = new Set<string>();
-    for (const id of ids) {
-      const grp = getMovableGroupForDrag(id, baseParts, PARTS_CATALOG, baseSolvedScene);
-      if (grp.isGroundedGroup) continue;
-      for (const mid of grp.groupIds) {
-        if (!baseParts[mid]?.parentConnection) {
-          movableRootIds.add(mid);
-        }
-      }
-    }
-    if (movableRootIds.size === 0) return;
-
-    const nextParts = cloneParts(state.parts);
-    const pVec = new THREE.Vector3();
-    const qVec = new THREE.Quaternion();
-    const sVec = new THREE.Vector3();
-
-    for (const rootId of movableRootIds) {
-      const basePart = baseParts[rootId];
-      if (!basePart || basePart.parentConnection) continue;
-      const baseMat = baseSolvedScene[rootId]?.worldMatrix;
-      if (!baseMat) continue;
-      const nextMat = new THREE.Matrix4().multiplyMatrices(deltaMatrix, baseMat);
-      nextMat.decompose(pVec, qVec, sVec);
-      qVec.normalize();
-      nextParts[rootId] = {
-        ...nextParts[rootId],
-        rootTransform: {
-          position: [pVec.x, pVec.y, pVec.z],
-          quaternion: [qVec.x, qVec.y, qVec.z, qVec.w],
-        },
-      };
-    }
+    const { nextParts, movedAny } = transformSelectedPartsByMatrix(
+      baseParts,
+      baseSolvedScene,
+      ids,
+      deltaMatrix,
+    );
+    if (!movedAny) return;
 
     const computed = computeWithState(nextParts, 0);
     set((prev) => ({

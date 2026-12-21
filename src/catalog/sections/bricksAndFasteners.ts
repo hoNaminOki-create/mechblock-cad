@@ -80,14 +80,12 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
   { kind: 'pin', id: 'pin_towball_smooth', name: 'ボール付きピン（摩擦なし）', lengthStuds: 2, variant: 'towball', friction: false, catalogNumber: 131, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_bar_3L', name: 'バー付きピン（3Lバー）', lengthStuds: 3, variant: 'bar_3L', catalogNumber: 132, designId: '61184', elementId: '4542031', subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_double_1x2_plate', name: 'ダブルピン（1x2 プレート状ベース）', lengthStuds: 2, variant: 'double_plate', catalogNumber: 134, subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_double_3L_hole', name: 'ダブルピン（3L ピン穴付き）', lengthStuds: 3, variant: 'double_3L_hole', catalogNumber: 135, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_rubber_axle', name: 'ラバーピン（アクスル付き）', lengthStuds: 2, variant: 'rubber_axle', catalogNumber: 137, subcategory: SUB_PIN },
 
-  // 8. ブッシュ・スペーサー #139 - #144
+  // 8. ブッシュ・スペーサー #139 - #143
   { kind: 'bush', id: 'bush_1L', name: 'ブッシュ 1L', lengthStuds: 1, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE', catalogNumber: 139, designId: '3713', elementId: '4211622', subcategory: SUB_BUSH },
   { kind: 'bush', id: 'bush_half', name: 'ハーフブッシュ 0.5L', lengthStuds: 0.5, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE', catalogNumber: 140, designId: '4265c', elementId: '4239601', subcategory: SUB_BUSH },
   { kind: 'bush', id: 'bush_half_toothed', name: '歯付きハーフブッシュ', lengthStuds: 0.5, outerDiameterStuds: 0.95, holeType: 'AXLE_HOLE', toothed: true, catalogNumber: 141, subcategory: SUB_BUSH },
-  { kind: 'bush', id: 'bush_axle_conn_pin_hole', name: 'アクスルコネクター・ブッシュ（ピン穴付き）', lengthStuds: 2, outerDiameterStuds: 0.95, holeType: 'AXLE_HOLE', pinHole: true, catalogNumber: 142, subcategory: SUB_BUSH },
   { kind: 'bush', id: 'bush_rubber', name: 'ラバーブッシュ（ダンパー用）', lengthStuds: 1, outerDiameterStuds: 1.0, holeType: 'AXLE_HOLE', rubber: true, catalogNumber: 143, subcategory: SUB_BUSH },
 ];
 

@@ -84,22 +84,35 @@ export function mergeNormalized(parts: THREE.BufferGeometry[]): THREE.BufferGeom
   return merged;
 }
 
-export function createCrossAxlePath(insetMm = 0): THREE.Path {
+export function createCrossAxlePath(insetMm = 0, offsetX = 0, offsetY = 0): THREE.Path {
   const arm = Math.max(0.45, 0.92 - insetMm * 0.35);
   const outer = Math.max(1.3, 2.38 - insetMm * 0.4);
+  const tip = Math.max(0.35, arm * 0.72);
+  const apex = outer + 0.04;
+  // Wind clockwise with unique extreme apex vertices so Three.js Earcut never bridges holes across open concavities (e.g. LEGO 32140 L-beam)
+  const pts: [number, number][] = [
+    [-tip, outer],
+    [0, apex],
+    [tip, outer],
+    [arm, arm],
+    [outer, tip],
+    [apex, 0],
+    [outer, -tip],
+    [arm, -arm],
+    [tip, -outer],
+    [0, -apex],
+    [-tip, -outer],
+    [-arm, -arm],
+    [-outer, -tip],
+    [-apex, 0],
+    [-outer, tip],
+    [-arm, arm],
+  ];
   const path = new THREE.Path();
-  path.moveTo(-arm, outer);
-  path.lineTo(-arm, arm);
-  path.lineTo(-outer, arm);
-  path.lineTo(-outer, -arm);
-  path.lineTo(-arm, -arm);
-  path.lineTo(-arm, -outer);
-  path.lineTo(arm, -outer);
-  path.lineTo(arm, -arm);
-  path.lineTo(outer, -arm);
-  path.lineTo(outer, arm);
-  path.lineTo(arm, arm);
-  path.lineTo(arm, outer);
+  path.moveTo(pts[0][0] + offsetX, pts[0][1] + offsetY);
+  for (let i = 1; i < pts.length; i++) {
+    path.lineTo(pts[i][0] + offsetX, pts[i][1] + offsetY);
+  }
   path.closePath();
   return path;
 }
@@ -207,11 +220,7 @@ export function punchPinHoles(
       const path = new THREE.Path();
       if (c.type === 'AXLE_HOLE' && insetMm === 0) {
         if (Math.abs(c.localDirection[2]) > 0.9) {
-          const cross = createCrossAxlePath();
-          const offsetPath = new THREE.Path(
-            cross.getPoints().map((pt) => new THREE.Vector2(pt.x + hx, pt.y + hy)),
-          );
-          shape.holes.push(offsetPath);
+          shape.holes.push(createCrossAxlePath(0, hx, hy));
           continue;
         }
       }

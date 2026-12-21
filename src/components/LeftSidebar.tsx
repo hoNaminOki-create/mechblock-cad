@@ -16,14 +16,14 @@ import {
   PARTS_CATALOG,
   PARTS_LIST,
 } from '../catalog/partsCatalog';
+import { sanitizeJointTypeForConnectors } from '../engine/kinematicsSolver';
 import { dragPlacementBridge } from '../scene/dragPlacementBridge';
 import { useCadStore } from '../store/useCadStore';
 import type { PartCategory } from '../types/cad';
 import { AssemblyGraphView } from './AssemblyGraphView';
 import { PartThumbnail } from './PartThumbnail';
 
-const CATEGORY_TABS: { id: 'all' | PartCategory; label: string }[] = [
-  { id: 'all', label: 'すべて' },
+const CATEGORY_SECTIONS: { id: PartCategory; label: string }[] = [
   { id: 'beam', label: 'ビーム' },
   { id: 'frame', label: 'フレーム' },
   { id: 'brick', label: 'ブロック' },
@@ -39,7 +39,9 @@ const CATEGORY_TABS: { id: 'all' | PartCategory; label: string }[] = [
 
 export function LeftSidebar() {
   const [browserTab, setBrowserTab] = useState<'components' | 'joints'>('components');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | PartCategory>('all');
+  const [openCategories, setOpenCategories] = useState<Set<PartCategory>>(
+    () => new Set<PartCategory>(['beam']),
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [paletteColorsOpen, setPaletteColorsOpen] = useState(false);
   const [structureOpen, setStructureOpen] = useState(false);
@@ -68,21 +70,30 @@ export function LeftSidebar() {
   const activePartDef = PARTS_CATALOG[activePartTypeId];
   const availableColors = getAvailableColorsForPart(activePartDef);
 
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const isSearching = trimmedQuery.length > 0;
+  const isNumericSearch = isSearching && /\d/.test(trimmedQuery);
+
   const filteredParts = PARTS_LIST.filter((p) => {
-    if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q) ||
-        (p.elementId ?? '').toLowerCase().includes(q) ||
-        (p.designId ?? '').toLowerCase().includes(q) ||
-        (p.subcategory ?? '').toLowerCase().includes(q) ||
-        String(p.catalogNumber ?? '').includes(q)
-      );
-    }
-    return true;
+    if (!isSearching) return true;
+    return (
+      p.name.toLowerCase().includes(trimmedQuery) ||
+      p.id.toLowerCase().includes(trimmedQuery) ||
+      (p.elementId ?? '').toLowerCase().includes(trimmedQuery) ||
+      (p.designId ?? '').toLowerCase().includes(trimmedQuery) ||
+      (p.subcategory ?? '').toLowerCase().includes(trimmedQuery) ||
+      String(p.catalogNumber ?? '').includes(trimmedQuery)
+    );
   });
+
+  const toggleCategory = (cat: PartCategory) => {
+    setOpenCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+  };
 
   const handleCardPointerDown = (e: React.PointerEvent, partTypeId: string) => {
     if (e.button !== 0) return;
@@ -155,13 +166,26 @@ export function LeftSidebar() {
     const def = PARTS_CATALOG[p.partTypeId];
     if (p.parentConnection) {
       const parentDef = PARTS_CATALOG[parts[p.parentConnection.parentInstanceId]?.partTypeId ?? ''];
+      const parentConnDef = parentDef?.connectors.find(
+        (c) => c.id === p.parentConnection!.parentConnectorId,
+      );
+      const childConnDef = def?.connectors.find(
+        (c) => c.id === p.parentConnection!.myConnectorId,
+      );
+      const effectiveType = sanitizeJointTypeForConnectors(
+        p.parentConnection.jointType ?? 'revolute',
+        parentConnDef?.type,
+        childConnDef?.type,
+        parentConnDef,
+        childConnDef,
+      );
       jointItems.push({
         key: `p_${p.instanceId}`,
         kind: 'primary',
         instanceId: p.instanceId,
         label: `${def?.name ?? p.partTypeId} → ${parentDef?.name ?? p.parentConnection.parentInstanceId}`,
         sublabel: `${p.parentConnection.myConnectorId} ⇄ ${p.parentConnection.parentConnectorId}`,
-        badge: (p.parentConnection.jointType ?? 'revolute').toUpperCase(),
+        badge: effectiveType.toUpperCase(),
       });
     }
     p.secondaryConstraints.forEach((sc, idx) => {
@@ -189,7 +213,6 @@ export function LeftSidebar() {
             <PackagePlus className="w-3.5 h-3.5 text-red-600" />
             パーツ ({filteredParts.length})
           </h2>
-          <span className="text-[10px] text-neutral-500">クリック/ドラッグ</span>
         </div>
 
         {/* Search Input */}
@@ -247,77 +270,91 @@ export function LeftSidebar() {
           )}
         </div>
 
-        {/* Category Filter Chips */}
-        <div className="flex flex-wrap gap-1 mb-2 shrink-0">
-          {CATEGORY_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setCategoryFilter(tab.id)}
-              className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors border ${
-                categoryFilter === tab.id
-                  ? 'bg-red-600 text-white border-red-600'
-                  : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 hover:text-neutral-950 border-neutral-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* 2-Column Visual Part Cards Grid */}
-        <div className="flex-1 overflow-y-auto pr-1">
+        {/* Studio-style Collapsible Category Accordion */}
+        <div className="flex-1 overflow-y-auto pr-0.5 space-y-1">
           {filteredParts.length === 0 ? (
             <p className="text-xs text-neutral-500 text-center py-6">
               一致するパーツがありません
             </p>
           ) : (
-            <div className="grid grid-cols-2 gap-1.5">
-              {filteredParts.map((item) => {
-                const active = toolMode === 'place' && activePartTypeId === item.id;
-                const itemColors = getAvailableColorsForPart(item);
-                const thumbColor = itemColors.some(
-                  (c) => c.hex.toUpperCase() === activeColor.toUpperCase(),
-                )
-                  ? activeColor
-                  : getDefaultColorHexForPart(item);
-                return (
-                  <div
-                    key={item.id}
-                    role="button"
-                    tabIndex={0}
-                    draggable={false}
-                    onDragStart={(e) => e.preventDefault()}
-                    onPointerDown={(e) => handleCardPointerDown(e, item.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        startPlacingPart(item.id, 'click');
-                      }
-                    }}
-                    title="ドラッグして3Dへドロップ、またはクリックで連続配置"
-                    className={`rounded-lg p-1.5 flex flex-col items-center border transition-colors cursor-grab active:cursor-grabbing ${
-                      active
-                        ? 'bg-red-50 border-red-600 text-red-950 shadow-xs'
-                        : 'bg-white border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-neutral-800'
-                    }`}
+            CATEGORY_SECTIONS.map((sec) => {
+              const items = filteredParts.filter((p) => p.category === sec.id);
+              if (isSearching && items.length === 0) return null;
+              const isOpen = isSearching || openCategories.has(sec.id);
+              return (
+                <div key={sec.id} className="border border-neutral-200 rounded-md overflow-hidden bg-white">
+                  <button
+                    type="button"
+                    onClick={() => toggleCategory(sec.id)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 text-[11px] font-semibold text-neutral-800 bg-neutral-50 hover:bg-neutral-100 cursor-pointer"
                   >
-                    <PartThumbnail partTypeId={item.id} color={thumbColor} />
-                    <span
-                      title={item.name}
-                      className="text-[11px] font-medium text-neutral-900 text-center leading-tight mt-0.5 line-clamp-2 break-words w-full"
-                    >
-                      {item.name}
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      {isOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+                      )}
+                      <span className="truncate">{sec.label}</span>
                     </span>
-                    {(item.elementId || item.designId) && (
-                      <span className="text-[9px] font-mono text-neutral-500 leading-none mt-0.5">
-                        #{item.elementId ?? item.designId}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                    <span className="text-[10px] font-mono text-neutral-500 shrink-0">
+                      {items.length}
+                    </span>
+                  </button>
+                  {isOpen && items.length > 0 && (
+                    <div className="grid grid-cols-2 gap-1.5 p-1.5 border-t border-neutral-200">
+                      {items.map((item) => {
+                        const active = toolMode === 'place' && activePartTypeId === item.id;
+                        const itemColors = getAvailableColorsForPart(item);
+                        const thumbColor = itemColors.some(
+                          (c) => c.hex.toUpperCase() === activeColor.toUpperCase(),
+                        )
+                          ? activeColor
+                          : getDefaultColorHexForPart(item);
+                        const partNumber = item.elementId ?? item.designId;
+                        const tooltip = partNumber
+                          ? `${item.name} #${partNumber}`
+                          : item.name;
+                        return (
+                          <div
+                            key={item.id}
+                            role="button"
+                            tabIndex={0}
+                            draggable={false}
+                            onDragStart={(e) => e.preventDefault()}
+                            onPointerDown={(e) => handleCardPointerDown(e, item.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                startPlacingPart(item.id, 'click');
+                              }
+                            }}
+                            title={tooltip}
+                            className={`rounded-md p-1 flex flex-col items-center border transition-colors cursor-grab active:cursor-grabbing ${
+                              active
+                                ? 'bg-red-50 border-red-600 text-red-950 shadow-xs'
+                                : 'bg-white border-neutral-200 hover:border-neutral-900 hover:bg-neutral-50 text-neutral-800'
+                            }`}
+                          >
+                            <PartThumbnail partTypeId={item.id} color={thumbColor} />
+                            <span
+                              title={tooltip}
+                              className="text-[10px] font-medium text-neutral-900 text-center leading-tight mt-0.5 truncate w-full px-0.5"
+                            >
+                              {item.name}
+                            </span>
+                            {isNumericSearch && partNumber && (
+                              <span className="text-[9px] font-mono text-neutral-500 leading-none mt-0.5">
+                                #{partNumber}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
@@ -328,55 +365,55 @@ export function LeftSidebar() {
           structureOpen ? 'h-48 p-2' : 'px-2 py-1.5'
         }`}
       >
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setStructureOpen((v) => !v)}
-            className="p-1 rounded hover:bg-neutral-200 text-neutral-600 hover:text-neutral-900 cursor-pointer"
-            title={structureOpen ? '構造ツリーを折りたたむ' : '構造ツリー・ジョイント一覧を開く'}
-          >
+        <button
+          type="button"
+          onClick={() => setStructureOpen((v) => !v)}
+          className="w-full flex items-center justify-between px-1.5 py-1 rounded hover:bg-neutral-200/70 text-[11px] font-semibold text-neutral-800 cursor-pointer shrink-0"
+          title={structureOpen ? 'アセンブリ構造を折りたたむ' : 'アセンブリ構造を開く'}
+        >
+          <span className="flex items-center gap-1.5">
             {structureOpen ? (
-              <ChevronDown className="w-3.5 h-3.5" />
+              <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
             )}
-          </button>
-          <div className="flex-1 grid grid-cols-2 gap-1 bg-neutral-200/80 p-0.5 rounded-md border border-neutral-300">
-            <button
-              type="button"
-              onClick={() => {
-                setBrowserTab('components');
-                setStructureOpen(true);
-              }}
-              className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
-                structureOpen && browserTab === 'components'
-                  ? 'bg-neutral-900 text-white'
-                  : 'text-neutral-700 hover:text-neutral-950'
-              }`}
-            >
-              <Network className="w-3 h-3 text-red-500" />
-              <span>グラフ ({allParts.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setBrowserTab('joints');
-                setStructureOpen(true);
-              }}
-              className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
-                structureOpen && browserTab === 'joints'
-                  ? 'bg-neutral-900 text-white'
-                  : 'text-neutral-700 hover:text-neutral-950'
-              }`}
-            >
-              <GitCommitHorizontal className="w-3 h-3 text-red-500" />
-              <span>ジョイント ({jointItems.length})</span>
-            </button>
-          </div>
-        </div>
+            <Network className="w-3 h-3 text-red-500" />
+            <span>アセンブリ構造</span>
+          </span>
+          <span className="text-[10px] font-mono text-neutral-500">
+            {allParts.length} / {jointItems.length}
+          </span>
+        </button>
 
         {structureOpen && (
-          <div className="flex-1 min-h-0 mt-1.5">
+          <div className="flex-1 flex flex-col min-h-0 mt-1.5 gap-1.5">
+            <div className="grid grid-cols-2 gap-1 bg-neutral-200/80 p-0.5 rounded-md border border-neutral-300 shrink-0">
+              <button
+                type="button"
+                onClick={() => setBrowserTab('components')}
+                className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                  browserTab === 'components'
+                    ? 'bg-neutral-900 text-white'
+                    : 'text-neutral-700 hover:text-neutral-950'
+                }`}
+              >
+                <Network className="w-3 h-3 text-red-500" />
+                <span>グラフ ({allParts.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBrowserTab('joints')}
+                className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                  browserTab === 'joints'
+                    ? 'bg-neutral-900 text-white'
+                    : 'text-neutral-700 hover:text-neutral-950'
+                }`}
+              >
+                <GitCommitHorizontal className="w-3 h-3 text-red-500" />
+                <span>ジョイント ({jointItems.length})</span>
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
           {browserTab === 'components' ? (
             <AssemblyGraphView />
           ) : (
@@ -463,6 +500,7 @@ export function LeftSidebar() {
               )}
             </div>
           )}
+            </div>
           </div>
         )}
       </div>

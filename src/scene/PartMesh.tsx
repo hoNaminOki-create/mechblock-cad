@@ -269,6 +269,8 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     if (toolMode !== 'select' || movingInstanceId) return;
 
     if (e.button === 0) {
+      // Allow Alt+Left drag to pass through for camera panning
+      if (e.altKey || e.nativeEvent.altKey) return;
       e.stopPropagation();
       closeContextMenu();
       if (e.shiftKey) {
@@ -333,6 +335,13 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
         );
         raycaster.setFromCamera(ndc, camera);
         if (raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
+          const camDist = Math.max(40, camera.position.distanceTo(hitWorld));
+          const maxDragDist = Math.max(200, camDist * 1.5);
+          const dragDelta = hitPoint.clone().sub(hitWorld);
+          if (dragDelta.length() > maxDragDist) {
+            dragDelta.setLength(maxDragDist);
+            hitPoint.copy(hitWorld).add(dragDelta);
+          }
           if (dragKind === 'group') {
             updateGroupDrag(
               [
@@ -363,14 +372,14 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     }
 
     if (e.button === 2) {
-      e.stopPropagation();
+      // Do NOT stopPropagation so right-drag orbit / Shift+right-drag pan work over parts
       const startX = e.clientX;
       const startY = e.clientY;
 
       const onUp = (ev: PointerEvent) => {
         if (ev.button !== 2) return;
         window.removeEventListener('pointerup', onUp);
-        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5 && !ev.shiftKey) {
           openContextMenu(ev.clientX, ev.clientY, part.instanceId);
         }
       };

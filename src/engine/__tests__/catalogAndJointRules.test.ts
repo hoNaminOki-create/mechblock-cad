@@ -29,6 +29,7 @@ import type { PartCategory, PlacedPart } from '../../types/cad';
 import {
   computeAssembly,
   computeDriveTrainSummary,
+  getAllowedJointTypesForConnectors,
   isAxleCrossLocked,
   normalizeAngle,
   resolveCoaxialDriveTarget,
@@ -79,6 +80,20 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
       'pin_3L_bush_smooth',
       'pin_1_5L',
       'tire_107x44R_tractor',
+      'frame_3x11',
+      'frame_3x7_H',
+      'beam_2x4_compound',
+      'beam_5L_thin_pins',
+      'conn_3way_t',
+      'conn_4way_hub',
+      'conn_perp_bent_L',
+      'conn_perp_3pin_1axle',
+      'conn_pin_2L_perp',
+      'conn_block_1x2x1_3dir',
+      'conn_block_2x2x1_combo',
+      'conn_t_bar',
+      'pin_double_3L_hole',
+      'bush_axle_conn_pin_hole',
     ];
     for (const badId of removedFictionalOrDuplicateIds) {
       expect(PARTS_CATALOG[badId], `${badId} should be removed`).toBeUndefined();
@@ -1286,5 +1301,320 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     expect(p1After.z).toBeCloseTo(40, 3);
     expect(p2After.x).toBeCloseTo(48, 3);
     expect(p2After.z).toBeCloseTo(-40, 3);
+  });
+
+  it('verifies 32140 L-beam cap triangulation, 6536/41678/32557 shapes, frames, and motors', () => {
+    // 32140 (beam_2x4_L): no cap triangles bridging across the empty inner quadrant (x > 4.5 && y > 4.5)
+    const g32140 = getPartGeometry('beam_2x4_L');
+    const pos32140 = g32140.attributes.position;
+    const idx32140 = g32140.index;
+    const triCount32140 = idx32140 ? idx32140.count / 3 : pos32140.count / 3;
+    let badCapTris = 0;
+    const vA = new THREE.Vector3();
+    const vB = new THREE.Vector3();
+    const vC = new THREE.Vector3();
+    for (let t = 0; t < triCount32140; t++) {
+      const i0 = idx32140 ? idx32140.getX(t * 3) : t * 3;
+      const i1 = idx32140 ? idx32140.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx32140 ? idx32140.getX(t * 3 + 2) : t * 3 + 2;
+      vA.fromBufferAttribute(pos32140, i0);
+      vB.fromBufferAttribute(pos32140, i1);
+      vC.fromBufferAttribute(pos32140, i2);
+      const cz = (vA.z + vB.z + vC.z) / 3;
+      if (Math.abs(cz) > 3.0) {
+        const cx = (vA.x + vB.x + vC.x) / 3;
+        const cy = (vA.y + vB.y + vC.y) / 3;
+        if (cx > 4.5 && cy > 4.5) badCapTris++;
+      }
+    }
+    expect(badCapTris).toBe(0);
+
+    // 41678 (conn_perp_double_split_41678): split left/right axle ears at x = ±5.8 with open center gap
+    const p41678 = PARTS_CATALOG.conn_perp_double_split_41678;
+    const axleConns41678 = p41678.connectors.filter((c) => c.type === 'AXLE_HOLE');
+    expect(axleConns41678.map((c) => c.localPosition[0]).sort((a, b) => a - b)).toEqual([-5.8, 5.8]);
+    const g41678 = getPartGeometry('conn_perp_double_split_41678');
+    const pos41678 = g41678.attributes.position;
+    const idx41678 = g41678.index;
+    const triCount41678 = idx41678 ? idx41678.count / 3 : pos41678.count / 3;
+    let gapTris41678 = 0;
+    for (let t = 0; t < triCount41678; t++) {
+      const i0 = idx41678 ? idx41678.getX(t * 3) : t * 3;
+      const i1 = idx41678 ? idx41678.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx41678 ? idx41678.getX(t * 3 + 2) : t * 3 + 2;
+      vA.fromBufferAttribute(pos41678, i0);
+      vB.fromBufferAttribute(pos41678, i1);
+      vC.fromBufferAttribute(pos41678, i2);
+      const cx = (vA.x + vB.x + vC.x) / 3;
+      const cy = (vA.y + vB.y + vC.y) / 3;
+      if (Math.abs(cx) < 2.5 && Math.abs(cy) < 2.5) gapTris41678++;
+    }
+    expect(gapTris41678).toBe(0);
+
+    // 32557 (conn_pin_3L_perp): official designId/elementId & hole_mid_top along Y
+    const p32557 = PARTS_CATALOG.conn_pin_3L_perp;
+    expect(p32557?.designId).toBe('32557');
+    expect(p32557?.elementId).toBe('4211864');
+    const midTop = p32557.connectors.find((c) => c.id === 'hole_mid_top');
+    expect(midTop).toBeDefined();
+    expect(Math.abs(midTop!.localDirection[1])).toBeGreaterThan(0.9);
+
+    // 6536, frames & motors all generate valid finite geometries
+    const checkIds = [
+      'conn_perp_1x1',
+      'conn_perp_double_split_41678',
+      'conn_pin_3L_perp',
+      'frame_5x7',
+      'frame_5x11',
+      'frame_3x5_H',
+      'frame_3x19',
+      'frame_7x15',
+      'motor_m_pf',
+      'motor_l_pu',
+      'motor_ev3_large',
+      'motor_rc_buggy',
+      'pullback_motor',
+    ];
+    for (const id of checkIds) {
+      expect(PARTS_CATALOG[id], `missing ${id}`).toBeDefined();
+      const geom = getPartGeometry(id);
+      const pos = geom.attributes.position;
+      expect(pos.count).toBeGreaterThan(0);
+      for (let i = 0; i < pos.array.length; i++) {
+        expect(Number.isFinite(pos.array[i])).toBe(true);
+      }
+    }
+  });
+
+  it('detects general 3D 90-degree meshing symmetrically for 12T flat, double-bevel, and bevel gears and rejects collisions/distant pairs', () => {
+    const qRotXNeg90 = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(1, 0, 0),
+      -Math.PI / 2,
+    );
+
+    for (const gearType of ['gear_12T_flat', 'double_bevel_12T', 'bevel_12T'] as const) {
+      const orthoParts: Record<string, PlacedPart> = {
+        mount_z: {
+          instanceId: 'mount_z',
+          partTypeId: 'beam_3L',
+          color: '#6C6E68',
+          grounded: true,
+          parentConnection: null,
+          rootTransform: { position: [8, 0, -8], quaternion: [0, 0, 0, 1] },
+          secondaryConstraints: [],
+        },
+        ax_z: {
+          instanceId: 'ax_z',
+          partTypeId: 'axle_4L',
+          color: '#1B2A34',
+          parentConnection: {
+            parentInstanceId: 'mount_z',
+            parentConnectorId: 'hole_0',
+            myConnectorId: 'axle_2',
+            jointType: 'revolute',
+            angleOffset: 0,
+            slideOffset: 0,
+          },
+          secondaryConstraints: [],
+          driver: { enabled: true, rpm: 60, direction: 1 },
+        },
+        g_z: {
+          instanceId: 'g_z',
+          partTypeId: gearType,
+          color: '#A0A5A9',
+          parentConnection: {
+            parentInstanceId: 'ax_z',
+            parentConnectorId: 'axle_2',
+            myConnectorId: 'center',
+            jointType: 'rigid',
+            angleOffset: 0,
+            slideOffset: 8,
+          },
+          secondaryConstraints: [],
+        },
+        mount_y: {
+          instanceId: 'mount_y',
+          partTypeId: 'beam_3L',
+          color: '#6C6E68',
+          grounded: true,
+          parentConnection: null,
+          rootTransform: {
+            position: [8, 8, 8],
+            quaternion: [qRotXNeg90.x, qRotXNeg90.y, qRotXNeg90.z, qRotXNeg90.w],
+          },
+          secondaryConstraints: [],
+        },
+        ax_y: {
+          instanceId: 'ax_y',
+          partTypeId: 'axle_4L',
+          color: '#1B2A34',
+          parentConnection: {
+            parentInstanceId: 'mount_y',
+            parentConnectorId: 'hole_0',
+            myConnectorId: 'axle_2',
+            jointType: 'revolute',
+            angleOffset: 0,
+            slideOffset: 0,
+          },
+          secondaryConstraints: [],
+        },
+        g_y: {
+          instanceId: 'g_y',
+          partTypeId: gearType,
+          color: '#A0A5A9',
+          parentConnection: {
+            parentInstanceId: 'ax_y',
+            parentConnectorId: 'axle_2',
+            myConnectorId: 'center',
+            jointType: 'rigid',
+            angleOffset: 0,
+            slideOffset: 0,
+          },
+          secondaryConstraints: [],
+        },
+      };
+
+      const res = computeAssembly(orthoParts, PARTS_CATALOG, { timeSec: 0.25, seedBranches: true });
+      const nodes = collectGearNodes(orthoParts, PARTS_CATALOG, res.solvedScene);
+      const nodeZ = nodes.find((n) => n.instanceId === 'g_z')!;
+      const nodeY = nodes.find((n) => n.instanceId === 'g_y')!;
+      const relZY = evaluateGearPairMesh(nodeZ, nodeY);
+      const relYZ = evaluateGearPairMesh(nodeY, nodeZ);
+
+      expect(Boolean(relZY), `${gearType} symmetry Z->Y`).toBe(Boolean(relYZ));
+      expect(relZY?.kind, `${gearType} kind`).toBe('bevel90');
+      expect(Math.abs(relZY?.ratio ?? 0), `${gearType} ratio`).toBeCloseTo(1.0, 4);
+      expect(Math.abs(res.activeAnglesRad.ax_y ?? 0), `${gearType} propagation`).toBeCloseTo(
+        Math.PI / 2,
+        3,
+      );
+
+      const hits = detectInterferences(orthoParts, res.solvedScene, PARTS_CATALOG);
+      const gearHits = hits.filter(
+        (h) =>
+          (h.instanceIdA === 'g_z' && h.instanceIdB === 'g_y') ||
+          (h.instanceIdA === 'g_y' && h.instanceIdB === 'g_z'),
+      );
+      expect(gearHits, `${gearType} false gear collision`).toHaveLength(0);
+    }
+
+    // Rejection: hub-to-hub colliding 90° gears & distant non-meshing gears
+    const rejectParts: Record<string, PlacedPart> = {
+      g_center: {
+        instanceId: 'g_center',
+        partTypeId: 'gear_12T_flat',
+        color: '#A0A5A9',
+        grounded: true,
+        parentConnection: null,
+        rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+        secondaryConstraints: [],
+      },
+      g_collide: {
+        instanceId: 'g_collide',
+        partTypeId: 'gear_12T_flat',
+        color: '#A0A5A9',
+        grounded: true,
+        parentConnection: null,
+        rootTransform: {
+          position: [0, 2, 2],
+          quaternion: [qRotXNeg90.x, qRotXNeg90.y, qRotXNeg90.z, qRotXNeg90.w],
+        },
+        secondaryConstraints: [],
+      },
+      g_far: {
+        instanceId: 'g_far',
+        partTypeId: 'gear_12T_flat',
+        color: '#A0A5A9',
+        grounded: true,
+        parentConnection: null,
+        rootTransform: {
+          position: [0, 40, 40],
+          quaternion: [qRotXNeg90.x, qRotXNeg90.y, qRotXNeg90.z, qRotXNeg90.w],
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const rejSolved = computeAssembly(rejectParts, PARTS_CATALOG, { timeSec: 0 }).solvedScene;
+    const rejNodes = collectGearNodes(rejectParts, PARTS_CATALOG, rejSolved);
+    const nC = rejNodes.find((n) => n.instanceId === 'g_center')!;
+    const nCol = rejNodes.find((n) => n.instanceId === 'g_collide')!;
+    const nFar = rejNodes.find((n) => n.instanceId === 'g_far')!;
+    expect(evaluateGearPairMesh(nC, nCol)).toBeNull();
+    expect(evaluateGearPairMesh(nC, nFar)).toBeNull();
+  });
+
+  it('rotates multi-select groups including grounded roots rigidly and enforces connector joint rules', () => {
+    const store = useCadStore.getState();
+    store.addRootPart('beam_5L', '#C91A09', [0, 0, 0]);
+    const rootId = Object.keys(useCadStore.getState().parts)[0];
+    expect(useCadStore.getState().parts[rootId].grounded).toBe(true);
+
+    store.attachPartToConnector(rootId, 'hole_2', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const pinId = useCadStore.getState().selectedInstanceId!;
+
+    store.attachPartToConnector(pinId, 'pin_b', 'beam_3L', '#0055BF', {
+      myConnectorId: 'hole_0',
+      jointType: 'revolute',
+    });
+    const childBeamId = useCadStore.getState().selectedInstanceId!;
+
+    const beforeRootChild = useCadStore.getState().computedAssembly.solvedScene;
+    const distBefore = new THREE.Vector3(...beforeRootChild[rootId].worldTransform.position).distanceTo(
+      new THREE.Vector3(...beforeRootChild[childBeamId].worldTransform.position),
+    );
+
+    // Rotate [groundedRoot, pin, childBeam] together
+    useCadStore.getState().setSelectedParts([rootId, pinId, childBeamId]);
+    useCadStore.getState().rotateSelectedParts('Y', Math.PI / 2, true);
+    const afterFull = useCadStore.getState().computedAssembly.solvedScene;
+    const distAfterFull = new THREE.Vector3(...afterFull[rootId].worldTransform.position).distanceTo(
+      new THREE.Vector3(...afterFull[childBeamId].worldTransform.position),
+    );
+    expect(distAfterFull).toBeCloseTo(distBefore, 3);
+
+    // Partial sub-selection rotation detaches boundary and keeps pair rigid
+    store.attachPartToConnector(childBeamId, 'hole_1', 'beam_3L', '#F2CD37', {
+      myConnectorId: 'hole_0',
+      jointType: 'revolute',
+    });
+    const tailId = useCadStore.getState().selectedInstanceId!;
+    const beforeSub = useCadStore.getState().computedAssembly.solvedScene;
+    const distSubBefore = new THREE.Vector3(...beforeSub[childBeamId].worldTransform.position).distanceTo(
+      new THREE.Vector3(...beforeSub[tailId].worldTransform.position),
+    );
+    useCadStore.getState().setSelectedParts([childBeamId, tailId]);
+    useCadStore.getState().rotateSelectedParts('X', Math.PI / 2, true);
+    const afterSub = useCadStore.getState().computedAssembly.solvedScene;
+    const distSubAfter = new THREE.Vector3(...afterSub[childBeamId].worldTransform.position).distanceTo(
+      new THREE.Vector3(...afterSub[tailId].worldTransform.position),
+    );
+    expect(distSubAfter).toBeCloseTo(distSubBefore, 3);
+
+    // Joint constraint rules
+    const mkConn = (
+      type: 'STUD' | 'ANTI_STUD' | 'WHEEL_RIM' | 'TIRE_BORE' | 'SLIDER_RAIL' | 'SLIDER_CARRIAGE' | 'AXLE' | 'AXLE_HOLE',
+      motorOutput?: boolean,
+    ) => ({
+      id: 'c',
+      type,
+      localPosition: [0, 0, 0] as [number, number, number],
+      localDirection: [0, 0, 1] as [number, number, number],
+      motorOutput,
+    });
+    expect(getAllowedJointTypesForConnectors(mkConn('STUD'), mkConn('ANTI_STUD'))).toEqual(['rigid']);
+    expect(getAllowedJointTypesForConnectors(mkConn('WHEEL_RIM'), mkConn('TIRE_BORE'))).toEqual(['rigid']);
+    expect(
+      getAllowedJointTypesForConnectors(mkConn('SLIDER_RAIL'), mkConn('SLIDER_CARRIAGE')),
+    ).toEqual(['slider', 'rigid']);
+    expect(getAllowedJointTypesForConnectors(mkConn('AXLE'), mkConn('AXLE_HOLE'))).toEqual([
+      'rigid',
+      'slider',
+    ]);
+    expect(
+      getAllowedJointTypesForConnectors(mkConn('AXLE'), mkConn('AXLE_HOLE', true)),
+    ).toContain('revolute');
   });
 });

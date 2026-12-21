@@ -3,12 +3,12 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
 import {
+  buildGearNodeInfo,
   collectGearNodes,
   computeGearPhaseDeltaRad,
   evaluateGearPairMesh,
   findParallelGearMeshSnap,
   getGearConnectorSpec,
-  type GearNodeInfo,
 } from '../engine/gearMesh';
 import { computeConnectorSnapDelta } from '../engine/groupTransform';
 import { buildJointOriginMatrix } from '../engine/kinematicsSolver';
@@ -56,16 +56,115 @@ type SnapTarget =
     };
 
 const SNAP_RAY_RADIUS_MM = 7.5;
-const WORKPLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 const tmpVec = new THREE.Vector3();
 const tmpHit = new THREE.Vector3();
 const tmpAxis = new THREE.Vector3();
 const tmpNdc = new THREE.Vector2();
+const tmpCamDir = new THREE.Vector3();
+const tmpAnchor = new THREE.Vector3();
+const tmpPlaneNormal = new THREE.Vector3();
+const tmpWorkplane = new THREE.Plane();
 const zAxis = new THREE.Vector3(0, 0, 1);
 const tmpMat = new THREE.Matrix4();
 const tmpPos = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const tmpScale = new THREE.Vector3();
+
+/**
+ * Computes a camera-adaptive dominant-axis placement plane anchored at the active/selected part
+ * or scene centroid, preventing grazing-angle intersections from shooting parts deep into space.
+ */
+function buildAdaptiveWorkplane(
+  camera: THREE.Camera,
+  parts: Record<string, PlacedPart>,
+  solvedScene: SolvedScene,
+  anchorInstanceId: string | null,
+  slideOffset: number,
+): { plane: THREE.Plane; normal: THREE.Vector3; anchor: THREE.Vector3; dominantAxis: 'x' | 'y' | 'z' } {
+  camera.getWorldDirection(tmpCamDir);
+  const ax = Math.abs(tmpCamDir.x);
+  const ay = Math.abs(tmpCamDir.y);
+  const az = Math.abs(tmpCamDir.z);
+
+  let dominantAxis: 'x' | 'y' | 'z' = 'z';
+  if (ax >= ay && ax >= az) {
+    dominantAxis = 'x';
+    tmpPlaneNormal.set(tmpCamDir.x > 0 ? -1 : 1, 0, 0);
+  } else if (ay >= ax && ay >= az) {
+    dominantAxis = 'y';
+    tmpPlaneNormal.set(0, tmpCamDir.y > 0 ? -1 : 1, 0);
+  } else {
+    dominantAxis = 'z';
+    tmpPlaneNormal.set(0, 0, tmpCamDir.z > 0 ? -1 : 1);
+  }
+
+  tmpAnchor.set(0, 0, 0);
+  if (anchorInstanceId && solvedScene[anchorInstanceId]) {
+    const p = solvedScene[anchorInstanceId].worldTransform.position;
+    tmpAnchor.set(p[0], p[1], p[2]);
+  } else {
+    const partIds = Object.keys(parts);
+    if (partIds.length > 0) {
+      let count = 0;
+      for (const id of partIds) {
+        const s = solvedScene[id];
+        if (!s) continue;
+        tmpAnchor.x += s.worldTransform.position[0];
+        tmpAnchor.y += s.worldTransform.position[1];
+        tmpAnchor.z += s.worldTransform.position[2];
+        count++;
+      }
+      if (count > 0) tmpAnchor.divideScalar(count);
+    }
+  }
+
+  const shiftedAnchor = tmpAnchor.clone().addScaledVector(tmpPlaneNormal, slideOffset);
+  tmpWorkplane.setFromNormalAndCoplanarPoint(tmpPlaneNormal, shiftedAnchor);
+  return {
+    plane: tmpWorkplane,
+    normal: tmpPlaneNormal.clone(),
+    anchor: tmpAnchor.clone(),
+    dominantAxis,
+  };
+}
+
+function clampAndSnapOnPlane(
+  hit: THREE.Vector3,
+  anchor: THREE.Vector3,
+  camera: THREE.Camera,
+  dominantAxis: 'x' | 'y' | 'z',
+  slideOffset: number,
+  showFloor: boolean,
+): [number, number, number] {
+  const camDist = Math.max(40, camera.position.distanceTo(anchor));
+  const maxRadius = Math.max(160, camDist * 1.35);
+  const offset = hit.clone().sub(anchor);
+  const len = offset.length();
+  const clamped = len > maxRadius ? anchor.clone().addScaledVector(offset, maxRadius / len) : hit.clone();
+
+  let x = clamped.x;
+  let y = clamped.y;
+  let z = clamped.z;
+
+  if (dominantAxis === 'x') {
+    y = Math.round(y / 4) * 4;
+    z = Math.round(z / 4) * 4;
+    x = Math.round((anchor.x + (slideOffset !== 0 ? clamped.x - anchor.x : 0)) / 4) * 4;
+  } else if (dominantAxis === 'y') {
+    x = Math.round(x / 4) * 4;
+    z = Math.round(z / 4) * 4;
+    y = Math.round((anchor.y + (slideOffset !== 0 ? clamped.y - anchor.y : 0)) / 4) * 4;
+  } else {
+    x = Math.round(x / 4) * 4;
+    y = Math.round(y / 4) * 4;
+    z = Math.round((anchor.z + (slideOffset !== 0 ? clamped.z - anchor.z : 0)) / 4) * 4;
+  }
+
+  if (showFloor && y < -24) {
+    y = -24;
+  }
+  return [x, y, z];
+}
 
 function applyMatrixToGroup(group: THREE.Group, mat: THREE.Matrix4): void {
   mat.decompose(tmpPos, tmpQuat, tmpScale);
@@ -86,6 +185,8 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
   const activePartTypeId = useCadStore((s) => s.activePartTypeId);
   const activeColor = useCadStore((s) => s.activeColor);
   const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
+  const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
+  const showFloor = useCadStore((s) => s.showFloor);
   const placeConnectorIndex = useCadStore((s) => s.placeConnectorIndex);
   const placeAngleOffset = useCadStore((s) => s.placeAngleOffset);
   const placeSlideOffset = useCadStore((s) => s.placeSlideOffset);
@@ -293,11 +394,25 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
       }
     }
 
-    // Proximity magnetic snap for fastener <-> hole when hovering near workplane
-    if (!bestConnector && ray.intersectPlane(WORKPLANE, tmpHit)) {
-      const gx = Math.round(tmpHit.x / 4) * 4;
-      const gy = Math.round(tmpHit.y / 4) * 4;
-      const gz = placeSlideOffset;
+    // Compute camera-adaptive dominant-axis placement plane anchored at moving/selected part or scene centroid
+    const workplaneInfo = buildAdaptiveWorkplane(
+      camera,
+      nonExcludedParts,
+      solvedScene,
+      movingInstanceId ?? selectedInstanceId,
+      placeSlideOffset,
+    );
+
+    // Proximity magnetic snap for fastener <-> hole when hovering near adaptive workplane
+    if (!bestConnector && ray.intersectPlane(workplaneInfo.plane, tmpHit)) {
+      const [gx, gy, gz] = clampAndSnapOnPlane(
+        tmpHit,
+        workplaneInfo.anchor,
+        camera,
+        workplaneInfo.dominantAxis,
+        placeSlideOffset,
+        showFloor,
+      );
       const qz = Math.sin(placeAngleOffset / 2);
       const qw = Math.cos(placeAngleOffset / 2);
       const freePartMat = new THREE.Matrix4().compose(
@@ -436,24 +551,13 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
 
           const ghostGearSpec = getGearConnectorSpec(ghostDef);
           if (ghostGearSpec) {
-            const ghostGearConn = solvedGhost.connectors[ghostGearSpec.connector.id];
-            if (ghostGearConn) {
-              const ghostGearNode: GearNodeInfo = {
-                instanceId: '__ghost__',
-                partTypeId: ghostDef.id,
-                connectorId: ghostGearSpec.connector.id,
-                teeth: ghostGearSpec.teeth,
-                module: ghostGearSpec.module,
-                pitchRadius: ghostGearSpec.pitchRadius,
-                isBevelLike: ghostGearSpec.isBevelLike,
-                isCrown: ghostGearSpec.isCrown,
-                isKnob: ghostGearSpec.isKnob,
-                isWorm: ghostGearSpec.isWorm,
-                lengthStuds: ghostDef.lengthStuds,
-                position: new THREE.Vector3(...ghostGearConn.worldPosition),
-                axis: new THREE.Vector3(...ghostGearConn.worldAxis).normalize(),
-                worldMatrix: ghostGearConn.worldMatrix,
-              };
+            const ghostGearNode = buildGearNodeInfo(
+              '__ghost__',
+              ghostDef,
+              solvedGhost,
+              ghostGearSpec.connector,
+            );
+            if (ghostGearNode) {
               const existingGearNodes = collectGearNodes(
                 nonExcludedParts,
                 PARTS_CATALOG,
@@ -570,10 +674,15 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
       snapRingRef.current.visible = false;
     }
 
-    if (ray.intersectPlane(WORKPLANE, tmpHit)) {
-      const gx = Math.round(tmpHit.x / 4) * 4;
-      const gy = Math.round(tmpHit.y / 4) * 4;
-      const gz = placeSlideOffset;
+    if (ray.intersectPlane(workplaneInfo.plane, tmpHit)) {
+      const [gx, gy, gz] = clampAndSnapOnPlane(
+        tmpHit,
+        workplaneInfo.anchor,
+        camera,
+        workplaneInfo.dominantAxis,
+        placeSlideOffset,
+        showFloor,
+      );
       const baseQuat: [number, number, number, number] = [
         placeOrientationQuat[0],
         placeOrientationQuat[1],
@@ -583,7 +692,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
 
       // Center-to-center gear meshing snap when placing/moving a gear near an existing gear
       const freeCandidateMat = new THREE.Matrix4().compose(
-        new THREE.Vector3(tmpHit.x, tmpHit.y, gz),
+        new THREE.Vector3(gx, gy, gz),
         new THREE.Quaternion(...baseQuat).normalize(),
         new THREE.Vector3(1, 1, 1),
       );
@@ -616,8 +725,9 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
           }
         }
       } else {
+        const normalKey = `${workplaneInfo.normal.x.toFixed(0)},${workplaneInfo.normal.y.toFixed(0)},${workplaneInfo.normal.z.toFixed(0)}`;
         const quatKey = baseQuat.map((v) => v.toFixed(4)).join(',');
-        const cacheKey = `${gx}_${gy}_${gz}_${quatKey}_${interferenceEnabled}`;
+        const cacheKey = `${gx}_${gy}_${gz}_${normalKey}_${quatKey}_${interferenceEnabled}`;
         let resolvedRoot = rootPosCacheRef.current?.key === cacheKey
           ? rootPosCacheRef.current.result
           : null;
@@ -632,6 +742,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
                 [gx, gy, gz],
                 placeAngleOffset,
                 baseQuat,
+                [workplaneInfo.normal.x, workplaneInfo.normal.y, workplaneInfo.normal.z],
               )
             : { position: [gx, gy, gz], hasCollision: false };
           rootPosCacheRef.current = { key: cacheKey, result: resolvedRoot };

@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { Anchor, Play } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { findMeshedGearPartners } from '../engine/gearMesh';
+import { sanitizeJointTypeForConnectors } from '../engine/kinematicsSolver';
 import { useCadStore } from '../store/useCadStore';
 import type { JointType, PlacedPart } from '../types/cad';
 
@@ -28,6 +30,7 @@ const EDGE_COLOR: Record<JointType, string> = {
 
 export function AssemblyGraphView() {
   const parts = useCadStore((s) => s.parts);
+  const computedAssembly = useCadStore((s) => s.computedAssembly);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
   const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
   const selectPart = useCadStore((s) => s.selectPart);
@@ -35,7 +38,7 @@ export function AssemblyGraphView() {
   const editExistingJoint = useCadStore((s) => s.editExistingJoint);
   const startMovingPart = useCadStore((s) => s.startMovingPart);
 
-  const { nodes, nodeMap, primaryEdges, secondaryEdges, svgWidth, svgHeight } =
+  const { nodes, nodeMap, primaryEdges, secondaryEdges, gearEdges, svgWidth, svgHeight } =
     useMemo(() => {
       const partList = Object.values(parts);
       if (partList.length === 0) {
@@ -49,6 +52,11 @@ export function AssemblyGraphView() {
             jointType: JointType;
           }[],
           secondaryEdges: [] as {
+            key: string;
+            from: string;
+            to: string;
+          }[],
+          gearEdges: [] as {
             key: string;
             from: string;
             to: string;
@@ -134,14 +142,31 @@ export function AssemblyGraphView() {
         jointType: JointType;
       }[] = [];
       const sEdges: { key: string; from: string; to: string }[] = [];
+      const gEdges: { key: string; from: string; to: string }[] = [];
+      const seenGearPairs = new Set<string>();
 
       for (const p of partList) {
+        const myDef = PARTS_CATALOG[p.partTypeId];
         if (p.parentConnection && map.has(p.parentConnection.parentInstanceId)) {
+          const parentPart = parts[p.parentConnection.parentInstanceId];
+          const parentDef = parentPart ? PARTS_CATALOG[parentPart.partTypeId] : undefined;
+          const parentConnDef = parentDef?.connectors.find(
+            (c) => c.id === p.parentConnection!.parentConnectorId,
+          );
+          const childConnDef = myDef?.connectors.find(
+            (c) => c.id === p.parentConnection!.myConnectorId,
+          );
           pEdges.push({
             key: `p_${p.parentConnection.parentInstanceId}_${p.instanceId}`,
             from: p.parentConnection.parentInstanceId,
             to: p.instanceId,
-            jointType: p.parentConnection.jointType ?? 'revolute',
+            jointType: sanitizeJointTypeForConnectors(
+              p.parentConnection.jointType ?? 'revolute',
+              parentConnDef?.type,
+              childConnDef?.type,
+              parentConnDef,
+              childConnDef,
+            ),
           });
         }
         p.secondaryConstraints.forEach((sc, idx) => {
@@ -153,6 +178,25 @@ export function AssemblyGraphView() {
             });
           }
         });
+        if (myDef?.category === 'gear') {
+          const partners = findMeshedGearPartners(
+            p.instanceId,
+            parts,
+            PARTS_CATALOG,
+            computedAssembly.solvedScene,
+          );
+          for (const mp of partners) {
+            if (!map.has(mp.partnerId)) continue;
+            const pairKey = [p.instanceId, mp.partnerId].sort().join('|');
+            if (seenGearPairs.has(pairKey)) continue;
+            seenGearPairs.add(pairKey);
+            gEdges.push({
+              key: `g_${pairKey}`,
+              from: p.instanceId,
+              to: mp.partnerId,
+            });
+          }
+        }
       }
 
       return {
@@ -160,10 +204,11 @@ export function AssemblyGraphView() {
         nodeMap: map,
         primaryEdges: pEdges,
         secondaryEdges: sEdges,
+        gearEdges: gEdges,
         svgWidth: Math.max(260, PAD_X * 2 + (maxLevel + 1) * NODE_W + maxLevel * COL_GAP),
         svgHeight: Math.max(150, PAD_Y * 2 + maxLaneCount * NODE_H + (maxLaneCount - 1) * ROW_GAP),
       };
-    }, [parts]);
+    }, [parts, computedAssembly.solvedScene]);
 
   if (nodes.length === 0) {
     return (
@@ -185,6 +230,9 @@ export function AssemblyGraphView() {
         </span>
         <span className="inline-flex items-center gap-1">
           <span className="w-2.5 h-0.5 border-t border-dashed border-neutral-900 inline-block" /> 閉ループ
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-0.5 border-t border-dashed border-blue-600 inline-block" /> ギア噛合
         </span>
       </div>
 
@@ -242,6 +290,32 @@ export function AssemblyGraphView() {
               />
             );
           })}
+
+          {/* Gear meshing edges */}
+          {gearEdges.map((edge) => {
+            const src = nodeMap.get(edge.from);
+            const dst = nodeMap.get(edge.to);
+            if (!src || !dst) return null;
+            const x1 = src.x + NODE_W / 2;
+            const y1 = src.y + NODE_H / 2;
+            const x2 = dst.x + NODE_W / 2;
+            const y2 = dst.y + NODE_H / 2;
+            const midX = (x1 + x2) * 0.5;
+            const arcOffset = Math.max(16, Math.abs(x1 - x2) * 0.2 + 12);
+            const midY = Math.max(y1, y2) + arcOffset;
+            const d = `M ${x1} ${y1} Q ${midX} ${midY} ${x2} ${y2}`;
+            return (
+              <path
+                key={edge.key}
+                d={d}
+                fill="none"
+                stroke="#2563eb"
+                strokeWidth={1.6}
+                strokeDasharray="3 2"
+                strokeOpacity={0.9}
+              />
+            );
+          })}
         </svg>
 
         {/* Nodes layered over SVG */}
@@ -266,7 +340,7 @@ export function AssemblyGraphView() {
                   ? editExistingJoint(part.instanceId)
                   : startMovingPart(part.instanceId, 'click')
               }
-              title={`${def?.name ?? part.partTypeId} (${part.instanceId}) — クリック選択 / Shift複数選択 / ダブルクリック編集`}
+              title={`${def?.name ?? part.partTypeId}${def?.elementId ? ` #${def.elementId}` : def?.designId ? ` #${def.designId}` : ''} — クリック選択 / Shift複数選択 / ダブルクリック編集`}
               style={{
                 left: x,
                 top: y,
@@ -287,9 +361,11 @@ export function AssemblyGraphView() {
                 <div className="text-[10px] font-medium truncate leading-tight">
                   {def?.name ?? part.partTypeId}
                 </div>
-                <div className="text-[8px] text-neutral-500 truncate leading-tight flex items-center gap-1">
-                  <span>{part.instanceId}</span>
-                </div>
+                {(def?.elementId || def?.designId) && (
+                  <div className="text-[8px] text-neutral-500 truncate leading-tight font-mono">
+                    #{def.elementId ?? def.designId}
+                  </div>
+                )}
               </div>
               {part.grounded && (
                 <Anchor className="w-2.5 h-2.5 text-neutral-900 shrink-0" />

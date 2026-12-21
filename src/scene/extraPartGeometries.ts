@@ -178,11 +178,7 @@ export function createRubberDamperGeometry(insetMm: number): THREE.BufferGeometr
   shape.closePath();
 
   if (insetMm === 0) {
-    const holeL = createCrossAxlePath(0);
-    // Offset hole path points manually around x = -4 and x = +4
-    const ptsL = holeL.getPoints(16).map((pt) => new THREE.Vector2(pt.x - 4, pt.y));
-    const ptsR = holeL.getPoints(16).map((pt) => new THREE.Vector2(pt.x + 4, pt.y));
-    shape.holes.push(new THREE.Path(ptsL), new THREE.Path(ptsR));
+    shape.holes.push(createCrossAxlePath(0, -4, 0), createCrossAxlePath(0, 4, 0));
   }
 
   const g = new THREE.ExtrudeGeometry(shape, {
@@ -829,29 +825,78 @@ export function createElectronicsExtraGeometry(
             ? 46
             : 54;
       const h = variant === 'pu_xl' ? 38 : 23.5;
-      const box = new THREE.BoxGeometry(w - insetMm * 2, h - insetMm * 2, h - insetMm * 2);
-      if (insetMm > 0) return box;
+      const d = variant === 'pu_xl' ? 38 : 23.5;
+      if (insetMm > 0) {
+        return new THREE.BoxGeometry(w - insetMm * 2 - 4, h - insetMm * 2, d - insetMm * 2);
+      }
 
-      const parts: THREE.BufferGeometry[] = [box];
+      const makeRoundedMotorShell = (bw: number, bh: number, bd: number, corner: number, cx: number) => {
+        const s = createRoundedRectShape(bh, bd, corner);
+        const g = new THREE.ExtrudeGeometry(s, {
+          depth: bw - 0.4,
+          bevelEnabled: true,
+          bevelThickness: 0.22,
+          bevelSize: 0.16,
+          bevelSegments: 1,
+          curveSegments: 12,
+        });
+        g.translate(0, 0, -(bw - 0.4) / 2);
+        g.rotateY(Math.PI / 2);
+        g.translate(cx, 0, 0);
+        return g;
+      };
+
+      const makeAxleCollar = (outerR: number, depth: number) => {
+        const s = new THREE.Shape();
+        s.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+        s.holes.push(createCrossAxlePath(0));
+        const g = new THREE.ExtrudeGeometry(s, {
+          depth: depth - 0.24,
+          bevelEnabled: true,
+          bevelThickness: 0.12,
+          bevelSize: 0.1,
+          bevelSegments: 1,
+          curveSegments: 20,
+        });
+        g.translate(0, 0, -(depth - 0.24) / 2);
+        return g;
+      };
+
+      const parts: THREE.BufferGeometry[] = [];
       if (isAngular) {
         const outConn = def.connectors.find((c) => c.id === 'output_axle');
         const ox = outConn?.localPosition[0] ?? w * 0.25;
-        const hub = new THREE.CylinderGeometry(8.5, 8.5, 4.2, 20);
-        hub.rotateX(Math.PI / 2);
-        hub.translate(ox, 0, h / 2 + 0.8);
-        parts.push(hub);
-        const tick = new THREE.BoxGeometry(1.6, 4.5, 1.0);
-        tick.translate(ox, 5.2, h / 2 + 2.7);
-        parts.push(tick);
+        // Authentic SPIKE/PU Angular motor: rounded rear casing + stepped side-mounted rotating encoder disc
+        const body = makeRoundedMotorShell(w, h, d, 3.2, 0);
+        const rearCap = makeRoundedMotorShell(10, h - 1.5, d - 1.5, 2.2, -w / 2 + 5);
+        const sideBand = new THREE.BoxGeometry(w * 0.52, h + 0.6, d * 0.68);
+        sideBand.translate(-w * 0.08, 0, 0);
+        parts.push(body, rearCap, sideBand);
+
+        const discFront = makeAxleCollar(9.2, 3.6);
+        discFront.translate(ox, 0, d / 2 + 1.1);
+        const discBack = makeAxleCollar(9.2, 3.6);
+        discBack.translate(ox, 0, -d / 2 - 1.1);
+        const tick = new THREE.BoxGeometry(1.5, 4.2, 0.9);
+        tick.translate(ox, 5.8, d / 2 + 2.8);
+        parts.push(discFront, discBack, tick);
       } else {
-        const bezel = new THREE.CylinderGeometry(7.8, 7.8, 4.5, 18);
-        bezel.rotateZ(Math.PI / 2);
-        bezel.translate(w / 2 + 0.8, 0, 0);
-        parts.push(bezel);
+        // Authentic Control+ / PU M, L, XL motor: stepped rounded shell + side mounting ribs + punched axle socket
+        const mainBody = makeRoundedMotorShell(w - 10, h, d, variant === 'pu_xl' ? 5.0 : 3.0, -5);
+        const frontHead = makeRoundedMotorShell(12, h - 0.2, d - 0.2, 1.8, w / 2 - 6);
+        const rearStep = makeRoundedMotorShell(10, h - 3.6, d - 3.6, 2.0, -w / 2 + 4);
+        const cablePort = new THREE.BoxGeometry(6, 7.0, 9.5);
+        cablePort.translate(-w / 2 + 2, h * 0.34, 0);
+        parts.push(mainBody, frontHead, rearStep, cablePort);
+
+        const collar = makeAxleCollar(variant === 'pu_xl' ? 8.6 : 7.6, 4.8);
+        collar.rotateY(Math.PI / 2);
+        collar.translate(w / 2 + 1.2, 0, 0);
+        parts.push(collar);
       }
       for (const c of def.connectors) {
         if (c.type === 'PIN_HOLE') {
-          parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], 3.8));
+          parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], d + 0.3, HOLE_RADIUS, 3.35));
         }
       }
       return mergeNormalized(parts);
@@ -861,37 +906,93 @@ export function createElectronicsExtraGeometry(
       const w = isMedium ? 54 : 68;
       const h = isMedium ? 24 : 30;
       const d = isMedium ? 24 : 38;
-      const body = new THREE.BoxGeometry(w - insetMm * 2, h - insetMm * 2, d - insetMm * 2);
-      if (insetMm > 0) return body;
-      const parts: THREE.BufferGeometry[] = [body];
+      if (insetMm > 0) {
+        return new THREE.BoxGeometry(w - insetMm * 2 - 4, h - insetMm * 2, d - insetMm * 2);
+      }
+
+      const makeAxleCollar = (outerR: number, depth: number) => {
+        const s = new THREE.Shape();
+        s.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+        s.holes.push(createCrossAxlePath(0));
+        const g = new THREE.ExtrudeGeometry(s, {
+          depth: depth - 0.24,
+          bevelEnabled: true,
+          bevelThickness: 0.12,
+          bevelSize: 0.1,
+          bevelSegments: 1,
+          curveSegments: 20,
+        });
+        g.translate(0, 0, -(depth - 0.24) / 2);
+        return g;
+      };
+
+      const parts: THREE.BufferGeometry[] = [];
       if (isMedium) {
-        const frontFace = new THREE.CylinderGeometry(10.5, 10.5, 5, 18);
-        frontFace.rotateZ(Math.PI / 2);
-        frontFace.translate(w / 2 + 0.8, 0, 0);
-        parts.push(frontFace);
+        // Authentic EV3 Medium Motor: low-profile rounded rear casing + hooded front output turret
+        const rearBody = new THREE.BoxGeometry(36, 22, 22);
+        rearBody.translate(-8, 0, 0);
+        const midBezel = new THREE.BoxGeometry(14, 24, 24);
+        midBezel.translate(15, 0, 0);
+        const collar = makeAxleCollar(10.2, 5.2);
+        collar.rotateY(Math.PI / 2);
+        collar.translate(w / 2 + 1.0, 0, 0);
+        parts.push(rearBody, midBezel, collar);
       } else {
-        const sidePod = new THREE.CylinderGeometry(12, 12, d + 4, 20);
-        sidePod.rotateX(Math.PI / 2);
+        // Authentic EV3 Large Motor: L-shaped shell + tall cylindrical perpendicular rotating pod
+        const rearBody = new THREE.BoxGeometry(46, 26, 26);
+        rearBody.translate(-11, 0, 0);
+        const topCowling = new THREE.BoxGeometry(34, 6, 22);
+        topCowling.translate(-8, 12, 0);
+        const neck = new THREE.BoxGeometry(16, 24, 30);
+        neck.translate(12, 0, 0);
+        const sidePod = makeAxleCollar(12.2, d + 4.0);
         sidePod.translate(2.5 * STUD_PITCH, 0, 0);
-        parts.push(sidePod);
+        parts.push(rearBody, topCowling, neck, sidePod);
+      }
+      for (const c of def.connectors) {
+        if (c.type === 'PIN_HOLE') {
+          parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], d + 0.2, HOLE_RADIUS, 3.3));
+        }
       }
       return mergeNormalized(parts);
     }
     case 'rc_buggy_motor': {
-      const mainBox = new THREE.BoxGeometry(38 - insetMm * 2, 24 - insetMm * 2, 32 - insetMm * 2);
-      mainBox.translate(10, 0, -6);
-      if (insetMm > 0) return mainBox;
-      const motorCan = new THREE.CylinderGeometry(12.5, 12.5, 36, 20);
+      if (insetMm > 0) {
+        const mainBox = new THREE.BoxGeometry(38 - insetMm * 2, 24 - insetMm * 2, 32 - insetMm * 2);
+        mainBox.translate(10, 0, -6);
+        return mainBox;
+      }
+      const makeAxleCollar = (outerR: number, depth: number) => {
+        const s = new THREE.Shape();
+        s.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+        s.holes.push(createCrossAxlePath(0));
+        const g = new THREE.ExtrudeGeometry(s, {
+          depth: depth - 0.2,
+          bevelEnabled: true,
+          bevelThickness: 0.1,
+          bevelSize: 0.08,
+          bevelSegments: 1,
+          curveSegments: 18,
+        });
+        g.translate(0, 0, -(depth - 0.2) / 2);
+        return g;
+      };
+      const mainBox = new THREE.BoxGeometry(32, 23, 28);
+      mainBox.translate(6, 0, -8);
+      const motorCan = new THREE.CylinderGeometry(12.5, 12.5, 36, 22);
       motorCan.rotateZ(Math.PI / 2);
       motorCan.translate(-12, 0, -4);
-      const gearTower = new THREE.BoxGeometry(16, 22, 22);
-      gearTower.translate(16, 0, -8);
-      const outA = new THREE.CylinderGeometry(6.5, 6.5, 4, 16);
-      outA.rotateZ(Math.PI / 2);
-      outA.translate(24.5, 0, 0);
+      const endBell = new THREE.CylinderGeometry(11.0, 12.5, 5, 22);
+      endBell.rotateZ(Math.PI / 2);
+      endBell.translate(-31.5, 0, -4);
+      const gearTower = new THREE.BoxGeometry(16, 22, 26);
+      gearTower.translate(15, 0, -8);
+      const outA = makeAxleCollar(6.8, 4.6);
+      outA.rotateY(Math.PI / 2);
+      outA.translate(2.5 * STUD_PITCH + 2.8, 0, 0);
       const outB = outA.clone();
       outB.translate(0, 0, -2 * STUD_PITCH);
-      return mergeNormalized([mainBox, motorCan, gearTower, outA, outB]);
+      return mergeNormalized([mainBox, motorCan, endBell, gearTower, outA, outB]);
     }
     case 'ir_receiver': {
       const base = new THREE.BoxGeometry(31 - insetMm * 2, 22 - insetMm * 2, 15.5 - insetMm * 2);
@@ -999,10 +1100,36 @@ export function createSpecialPartGeometry(
     case 'pullback_motor': {
       const body = new THREE.BoxGeometry(47.6 - insetMm * 2, 24 - insetMm * 2, 39.6 - insetMm * 2);
       if (insetMm > 0) return body;
-      const collar = new THREE.CylinderGeometry(6.5, 6.5, 4, 16);
-      collar.rotateX(Math.PI / 2);
-      collar.translate(0, -0.5 * STUD_PITCH, 20.5);
-      return mergeNormalized([body, collar]);
+      const shell = new THREE.ExtrudeGeometry(createRoundedRectShape(47.6, 24, 2.4), {
+        depth: 38.8,
+        bevelEnabled: true,
+        bevelThickness: 0.25,
+        bevelSize: 0.18,
+        bevelSegments: 1,
+        curveSegments: 12,
+      });
+      shell.translate(0, 0, -19.4);
+      const collarShape = new THREE.Shape();
+      collarShape.absarc(0, 0, 6.8, 0, Math.PI * 2, false);
+      collarShape.holes.push(createCrossAxlePath(0));
+      const collar = new THREE.ExtrudeGeometry(collarShape, {
+        depth: 4.4,
+        bevelEnabled: true,
+        bevelThickness: 0.12,
+        bevelSize: 0.1,
+        bevelSegments: 1,
+        curveSegments: 18,
+      });
+      collar.translate(0, -0.5 * STUD_PITCH, 18.2);
+      const topRidge = new THREE.BoxGeometry(36, 4, 30);
+      topRidge.translate(0, 12.2, -2);
+      const parts: THREE.BufferGeometry[] = [shell, collar, topRidge];
+      for (const c of def.connectors) {
+        if (c.type === 'PIN_HOLE') {
+          parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], 40.0, HOLE_RADIUS, 3.25));
+        }
+      }
+      return mergeNormalized(parts);
     }
     case 'bumper_bar': {
       const bar = new THREE.BoxGeometry(54 - insetMm * 2, 6 - insetMm, 6 - insetMm);

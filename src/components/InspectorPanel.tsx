@@ -34,6 +34,7 @@ import {
 } from '../engine/gearMesh';
 import {
   computeDriveTrainSummary,
+  getAllowedJointTypesForConnectors,
   isAxleCrossLocked,
   resolveCoaxialDriveTarget,
   sanitizeJointTypeForConnectors,
@@ -136,6 +137,8 @@ export function InspectorPanel() {
   const [activeTab, setActiveTab] = useState<InspectorTab>('basic');
   const [expandedJointKey, setExpandedJointKey] = useState<string | null>(null);
   const [swapTargetId, setSwapTargetId] = useState<string>('');
+  const [transformOpen, setTransformOpen] = useState(false);
+  const [swapOpen, setSwapOpen] = useState(false);
 
   const getConnectorLabel = (partId: string, connectorId: string) => {
     const p = parts[partId];
@@ -146,6 +149,8 @@ export function InspectorPanel() {
   useEffect(() => {
     setExpandedJointKey(null);
     setSwapTargetId('');
+    setTransformOpen(false);
+    setSwapOpen(false);
   }, [selectedInstanceId]);
 
   if (!rightPanelOpen) {
@@ -154,7 +159,7 @@ export function InspectorPanel() {
 
   if (toolMode === 'joint') {
     return (
-      <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
+      <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
         <JointDialog />
       </aside>
     );
@@ -253,7 +258,7 @@ export function InspectorPanel() {
         : null;
 
     return (
-      <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
+      <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 p-2.5 flex flex-col gap-2.5 overflow-y-auto shrink-0">
         <div className="flex items-start justify-between gap-2 pb-2 border-b border-neutral-200">
           <div>
             <h2 className="text-sm font-bold text-neutral-950">
@@ -310,6 +315,10 @@ export function InspectorPanel() {
               const childConnDef = ownerDef?.connectors.find(
                 (c) => c.id === item.pc.myConnectorId,
               );
+              const allowedTypes = getAllowedJointTypesForConnectors(
+                parentConnDef,
+                childConnDef,
+              );
               const crossLocked = isAxleCrossLocked(
                 parentConnDef?.type,
                 childConnDef?.type,
@@ -323,6 +332,7 @@ export function InspectorPanel() {
                 parentConnDef,
                 childConnDef,
               );
+              const canRotatePair = jointType === 'revolute' || jointType === 'cylindrical';
               const angleDeg = Math.round(item.pc.angleOffset * RAD_TO_DEG * 10) / 10;
 
               return (
@@ -359,7 +369,7 @@ export function InspectorPanel() {
                   <div className="flex items-center gap-1.5">
                     <select
                       value={jointType}
-                      disabled={crossLocked}
+                      disabled={allowedTypes.length <= 1}
                       onChange={(e) =>
                         updateParentConnection(
                           item.ownerId,
@@ -367,10 +377,21 @@ export function InspectorPanel() {
                           true,
                         )
                       }
-                      className="flex-1 px-1.5 py-1 rounded border border-neutral-300 bg-white text-[11px] text-neutral-900"
+                      title={
+                        crossLocked
+                          ? '十字軸×十字穴は剛性/スライダのみ'
+                          : allowedTypes.length <= 1
+                            ? 'このコネクタ種別は固定のみ'
+                            : undefined
+                      }
+                      className="flex-1 px-1.5 py-1 rounded border border-neutral-300 bg-white text-[11px] text-neutral-900 disabled:opacity-60"
                     >
                       {JOINT_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
+                        <option
+                          key={opt.id}
+                          value={opt.id}
+                          disabled={!allowedTypes.includes(opt.id)}
+                        >
                           {opt.label}
                         </option>
                       ))}
@@ -390,7 +411,7 @@ export function InspectorPanel() {
                       <FlipHorizontal2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  {(jointType === 'revolute' || jointType === 'cylindrical') && (
+                  {canRotatePair && (
                     <div className="flex items-center justify-between gap-1 pt-0.5">
                       <span className="text-[10px] font-mono text-neutral-600">
                         角度: {angleDeg}°
@@ -670,9 +691,11 @@ export function InspectorPanel() {
                   <span className="line-clamp-2 break-words flex-1 font-medium text-neutral-950" title={spDef?.name ?? sp.partTypeId}>
                     {spDef?.name ?? sp.partTypeId}
                   </span>
-                  <span className="text-[10px] font-mono text-neutral-500">
-                    {sp.instanceId}
-                  </span>
+                  {(spDef?.elementId || spDef?.designId) && (
+                    <span className="text-[10px] font-mono text-neutral-500 shrink-0">
+                      #{spDef.elementId ?? spDef.designId}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -696,7 +719,7 @@ export function InspectorPanel() {
 
   if (!selected || !def) {
     return (
-      <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
+      <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
         <div className="px-3 py-2.5 bg-neutral-950 text-white border-b border-neutral-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2 h-2 rounded-full bg-red-600 shrink-0" />
@@ -785,9 +808,11 @@ export function InspectorPanel() {
                         <div className="text-xs font-semibold text-neutral-950 leading-snug break-words">
                           {pDef?.name ?? p.partTypeId}
                         </div>
-                        <div className="text-[10px] font-mono text-neutral-500">
-                          {p.instanceId}
-                        </div>
+                        {(pDef?.elementId || pDef?.designId) && (
+                          <div className="text-[10px] font-mono text-neutral-500">
+                            #{pDef.elementId ?? pDef.designId}
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         {p.grounded && (
@@ -907,7 +932,7 @@ export function InspectorPanel() {
   const activeDrivers = Object.values(parts).filter((p) => p.driver?.enabled);
 
   return (
-    <aside className="w-80 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
+    <aside className="w-72 border-l border-neutral-200 bg-white text-neutral-900 flex flex-col overflow-hidden shrink-0">
       {/* Header + Distinct Part Action Toolbar */}
       <div className="px-3 pt-2.5 pb-2 border-b border-neutral-200 space-y-2 shrink-0 bg-neutral-50">
         <div className="flex items-start justify-between gap-2">
@@ -919,16 +944,17 @@ export function InspectorPanel() {
               />
               <h2
                 title={def.name}
-                className="text-[15px] font-bold text-neutral-950 leading-snug break-words flex-1 min-w-0"
+                className="text-[14px] font-bold text-neutral-950 leading-snug break-words flex-1 min-w-0"
               >
                 {def.name}
               </h2>
             </div>
-            <p className="text-[11px] font-mono text-neutral-600 mt-0.5">
-              {selected.instanceId}
-              {def.elementId ? ` · パーツ番号: ${def.elementId}` : ''}
-              {def.designId ? ` (ID: ${def.designId})` : ''}
-            </p>
+            {(def.elementId || def.designId) && (
+              <p className="text-[10px] font-mono text-neutral-500 mt-0.5">
+                {def.elementId ? `#${def.elementId}` : ''}
+                {def.elementId && def.designId ? ` (${def.designId})` : def.designId ? `#${def.designId}` : ''}
+              </p>
+            )}
           </div>
           {selected.grounded && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-900 text-white border border-neutral-900 text-[10px] font-medium shrink-0">
@@ -1098,11 +1124,29 @@ export function InspectorPanel() {
               </div>
             </div>
 
-            {/* Root Part 3D Transform */}
+            {/* Root Part 3D Transform (Collapsible, default closed) */}
             {!pc && (
-              <div className="space-y-2.5 p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-neutral-900">3D位置・回転 (ルート)</span>
+              <div className="rounded-lg bg-neutral-50 border border-neutral-200 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setTransformOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-2.5 py-2 text-xs font-semibold text-neutral-900 hover:bg-neutral-100 cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    {transformOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
+                    )}
+                    <span>3D位置・回転</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-neutral-500">
+                    ギズモ {showTransformGizmo ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+                {transformOpen && (
+                <div className="space-y-2.5 px-2.5 pb-2.5 pt-1 border-t border-neutral-200">
+                <div className="flex items-center justify-end">
                   <button
                     type="button"
                     onClick={toggleTransformGizmo}
@@ -1195,6 +1239,8 @@ export function InspectorPanel() {
                     ))}
                   </div>
                 </div>
+                </div>
+                )}
               </div>
             )}
 
@@ -1343,9 +1389,23 @@ export function InspectorPanel() {
                 : preferredDefault;
 
               return (
-                <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-1.5 text-xs">
-                  <div className="text-[11px] font-semibold text-neutral-800">パーツ入替</div>
-                  <div className="flex items-center gap-1.5">
+                <div className="rounded-lg bg-neutral-50 border border-neutral-200 overflow-hidden text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setSwapOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-2.5 py-2 text-[11px] font-semibold text-neutral-800 hover:bg-neutral-100 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {swapOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
+                      )}
+                      <span>パーツ入替</span>
+                    </span>
+                  </button>
+                  {swapOpen && (
+                  <div className="px-2.5 pb-2.5 pt-2 border-t border-neutral-200 flex items-center gap-1.5">
                     <select
                       value={effectiveSwapId}
                       onChange={(e) => setSwapTargetId(e.target.value)}
@@ -1365,51 +1425,10 @@ export function InspectorPanel() {
                       入替
                     </button>
                   </div>
+                  )}
                 </div>
               );
             })()}
-
-            {/* Quick Summary Links to Joints & Drive Tabs */}
-            <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-neutral-600">ジョイント</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-neutral-900 font-semibold">
-                    {unifiedJoints.length} 件接続中
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('joints')}
-                    className="text-[11px] text-red-600 hover:text-red-700 font-medium underline cursor-pointer"
-                  >
-                    編集 →
-                  </button>
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-neutral-200">
-                <span className="text-neutral-600">回転駆動</span>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`font-semibold ${
-                      driver.enabled && canDrive ? 'text-red-600' : 'text-neutral-500'
-                    }`}
-                  >
-                    {driver.enabled && canDrive
-                      ? `ON (${driver.rpm} RPM)`
-                      : canDrive
-                        ? 'OFF'
-                        : '回転軸なし'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('drive')}
-                    className="text-[11px] text-red-600 hover:text-red-700 font-medium underline cursor-pointer"
-                  >
-                    設定 →
-                  </button>
-                </div>
-              </div>
-            </div>
           </>
         )}
 
@@ -1465,6 +1484,10 @@ export function InspectorPanel() {
                     item.kind === 'tree'
                       ? ownerDef?.connectors.find((c) => c.id === item.pc.myConnectorId)
                       : undefined;
+                  const itemAllowedTypes =
+                    item.kind === 'tree'
+                      ? getAllowedJointTypesForConnectors(treeParentConnDef, treeChildConnDef)
+                      : (['rigid'] as JointType[]);
                   const itemCrossLocked =
                     item.kind === 'tree'
                       ? isAxleCrossLocked(
@@ -1486,6 +1509,23 @@ export function InspectorPanel() {
                       : 'rigid';
                   const itemCanRotate =
                     itemJointType === 'revolute' || itemJointType === 'cylindrical';
+                  const itemCanSlide =
+                    itemJointType === 'slider' || itemJointType === 'cylindrical';
+                  const itemConstraintHint =
+                    item.kind === 'tree' && treeParentConnDef && treeChildConnDef
+                      ? (() => {
+                          const pair = [treeParentConnDef.type, treeChildConnDef.type]
+                            .sort()
+                            .join('+');
+                          if (pair === 'ANTI_STUD+STUD') return 'スタッド結合は剛性のみ（完全固定）';
+                          if (pair === 'TIRE_BORE+WHEEL_RIM')
+                            return 'ホイール×タイヤは剛性のみ（完全固定）';
+                          if (pair === 'SLIDER_CARRIAGE+SLIDER_RAIL')
+                            return 'レール×キャリッジはスライダ/剛性のみ';
+                          if (itemCrossLocked) return '十字軸×十字穴は回転固定（剛性/スライダ）';
+                          return undefined;
+                        })()
+                      : undefined;
                   const itemAngleDeg =
                     item.kind === 'tree' ? item.pc.angleOffset * RAD_TO_DEG : 0;
 
@@ -1575,6 +1615,7 @@ export function InspectorPanel() {
                             </label>
                             <select
                               value={itemJointType}
+                              disabled={itemAllowedTypes.length <= 1}
                               onChange={(e) =>
                                 updateParentConnection(
                                   item.ownerId,
@@ -1582,12 +1623,10 @@ export function InspectorPanel() {
                                   true,
                                 )
                               }
-                              className="w-full px-2 py-1 text-xs bg-white border border-neutral-300 rounded text-neutral-900"
+                              className="w-full px-2 py-1 text-xs bg-white border border-neutral-300 rounded text-neutral-900 disabled:opacity-60"
                             >
                               {JOINT_OPTIONS.map((opt) => {
-                                const disabledOpt =
-                                  itemCrossLocked &&
-                                  (opt.id === 'revolute' || opt.id === 'cylindrical');
+                                const disabledOpt = !itemAllowedTypes.includes(opt.id);
                                 return (
                                   <option key={opt.id} value={opt.id} disabled={disabledOpt}>
                                     {opt.label}
@@ -1595,9 +1634,9 @@ export function InspectorPanel() {
                                 );
                               })}
                             </select>
-                            {itemCrossLocked && (
-                              <p className="mt-1 text-[10px] text-red-600 font-medium">
-                                十字軸×十字穴は回転固定（剛性/スライダ）
+                            {itemConstraintHint && (
+                              <p className="mt-1 text-[10px] text-neutral-500 font-medium">
+                                {itemConstraintHint}
                               </p>
                             )}
                           </div>
@@ -1676,6 +1715,7 @@ export function InspectorPanel() {
                             valueMm={item.pc.slideOffset}
                             minMm={-40}
                             maxMm={40}
+                            disabled={!itemCanSlide}
                             accentClass="accent-red-600"
                             onCommitStart={() => pushHistorySnapshot()}
                             onChange={(mm) =>
