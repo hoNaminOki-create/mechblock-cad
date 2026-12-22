@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STUD_PITCH } from '../catalog/partsCatalog';
+import { isHalfThicknessPart, STUD_PITCH } from '../catalog/partsCatalog';
 import {
   buildGearNodeInfo,
   evaluateGearPairMesh,
@@ -128,35 +128,80 @@ function isPinOrAxleInHole(
   otherDef: PartDefinition,
   otherSolved: SolvedPart,
 ): boolean {
-  if (pinDef.category !== 'pin' && pinDef.category !== 'axle') return false;
-  const firstPinConn = Object.values(pinSolved.connectors)[0];
-  if (!firstPinConn) return false;
+  const isFastenerPart =
+    pinDef.category === 'pin' ||
+    pinDef.category === 'axle' ||
+    pinDef.geometrySpec?.kind === 'pin_double_block';
+  if (!isFastenerPart) return false;
 
-  const pinPos = new THREE.Vector3(...pinSolved.worldTransform.position);
-  const pinAxis = new THREE.Vector3(...firstPinConn.worldAxis).normalize();
-  const halfLen = (pinDef.lengthStuds * 8.0) / 2 + 1.0;
+  const pinConns = pinDef.connectors.filter((c) => c.type === 'PIN' || c.type === 'AXLE');
+  if (pinConns.length === 0) return false;
 
-  for (const connDef of otherDef.connectors) {
-    if (connDef.type !== 'PIN_HOLE' && connDef.type !== 'AXLE_HOLE') continue;
-    const sc = otherSolved.connectors[connDef.id];
-    if (!sc) continue;
+  const holes = otherDef.connectors
+    .filter((c) => c.type === 'PIN_HOLE' || c.type === 'AXLE_HOLE')
+    .map((c) => {
+      const sc = otherSolved.connectors[c.id];
+      if (!sc) return null;
+      return {
+        def: c,
+        pos: new THREE.Vector3(...sc.worldPosition),
+        axis: new THREE.Vector3(...sc.worldAxis).normalize(),
+      };
+    })
+    .filter((h): h is NonNullable<typeof h> => h !== null);
 
-    const holeAxis = new THREE.Vector3(...sc.worldAxis).normalize();
-    if (Math.abs(pinAxis.dot(holeAxis)) < AXIS_DOT_THRESHOLD) continue;
+  if (holes.length === 0) return false;
 
-    const holePos = new THREE.Vector3(...sc.worldPosition);
-    const diff = holePos.sub(pinPos);
-    const axialDist = Math.abs(diff.dot(pinAxis));
-    if (axialDist > halfLen) continue;
+  const tmpDiff = new THREE.Vector3();
+  const tmpRad = new THREE.Vector3();
+  let matchedCount = 0;
+  let overlappingCount = 0;
 
-    const radialDist = diff.sub(pinAxis.clone().multiplyScalar(diff.dot(pinAxis))).length();
-    if (radialDist <= COAXIAL_RADIAL_TOL_MM) {
-      return true;
+  for (const pConnDef of pinConns) {
+    const psc = pinSolved.connectors[pConnDef.id];
+    if (!psc) continue;
+    const pinPos = new THREE.Vector3(...psc.worldPosition);
+    const pinAxis = new THREE.Vector3(...psc.worldAxis).normalize();
+    const halfLen = (pConnDef.length ?? STUD_PITCH) / 2 + 1.0;
+
+    // Determine if this pin overlaps the other part's hole slab along any matching axis
+    let matchedThis = false;
+    let overlapsSlab = false;
+    for (const h of holes) {
+      if (Math.abs(pinAxis.dot(h.axis)) < AXIS_DOT_THRESHOLD) continue;
+      tmpDiff.subVectors(h.pos, pinPos);
+      const axial = Math.abs(tmpDiff.dot(pinAxis));
+      if (axial > halfLen + 4.5) continue;
+      overlapsSlab = true;
+      tmpRad.copy(tmpDiff).addScaledVector(pinAxis, -tmpDiff.dot(pinAxis));
+      if (axial <= halfLen + 1.0 && tmpRad.length() <= COAXIAL_RADIAL_TOL_MM + 0.05) {
+        matchedThis = true;
+        break;
+      }
+    }
+
+    if (matchedThis) {
+      matchedCount += 1;
+      overlappingCount += 1;
+    } else if (overlapsSlab && pinConns.length > 1) {
+      // Multi-pin part: check if this unmatched pin actually sits inside the partner's hole plane/body bounds
+      const otherMatInv = new THREE.Matrix4().fromArray(otherSolved.worldTransform.matrix).invert();
+      const localPin = pinPos.clone().applyMatrix4(otherMatInv);
+      const otherGeom = getPartCollisionGeometry(otherDef.id);
+      if (otherGeom.boundingBox) {
+        const expanded = otherGeom.boundingBox.clone().expandByScalar(1.5);
+        if (expanded.containsPoint(localPin)) {
+          overlappingCount += 1;
+        }
+      }
     }
   }
 
   void pinPart;
-  return false;
+  if (pinConns.length > 1) {
+    return matchedCount > 0 && matchedCount === overlappingCount;
+  }
+  return matchedCount > 0;
 }
 
 function shouldExcludePair(
@@ -167,7 +212,23 @@ function shouldExcludePair(
   solvedA: SolvedPart,
   solvedB: SolvedPart,
 ): boolean {
-  if (isLegitimateDirectMate(partA, partB, defA, defB)) return true;
+  if (isLegitimateDirectMate(partA, partB, defA, defB)) {
+    // For multi-pin connector blocks (e.g. 4211888 / 32138 / 65098) mated directly to a beam,
+    // verify secondary pins aren't ramming into solid beam plastic.
+    const aMultiPin =
+      defA.geometrySpec?.kind === 'pin_double_block' &&
+      defA.connectors.filter((c) => c.type === 'PIN').length >= 2;
+    const bMultiPin =
+      defB.geometrySpec?.kind === 'pin_double_block' &&
+      defB.connectors.filter((c) => c.type === 'PIN').length >= 2;
+    if (aMultiPin && (defB.category === 'beam' || defB.category === 'frame')) {
+      return isPinOrAxleInHole(partA, defA, solvedA, defB, solvedB);
+    }
+    if (bMultiPin && (defA.category === 'beam' || defA.category === 'frame')) {
+      return isPinOrAxleInHole(partB, defB, solvedB, defA, solvedA);
+    }
+    return true;
+  }
   if (hasSecondaryLink(partA, partB, defA, defB)) return true;
   if (areMeshingGears(partA, partB, defA, defB, solvedA, solvedB)) return true;
   if (isPinOrAxleInHole(partA, defA, solvedA, defB, solvedB)) return true;
@@ -366,13 +427,18 @@ export function computeFlushPinSlideOffset(
   otherDef: PartDefinition,
   pinIsParent: boolean,
 ): number {
-  const isThinBeam = Boolean(otherDef.geometrySpec?.thin);
-  if (!isThinBeam) return 0;
+  const isHalfThick = isHalfThicknessPart(otherDef);
+  if (!isHalfThick) return 0;
 
   const pinLen = pinConnDef.length ?? STUD_PITCH;
   if (pinLen < 7.0) return 0;
 
   const z = pinConnDef.localPosition[2];
+  // 3L pin pin_mid sits at z = 0 while its single stop collar is at z = -4.0mm:
+  // seat half-thickness part flush against the collar (+2mm from -4 => -2mm from 0)
+  if (Math.abs(z) < 0.5 && pinConnDef.id === 'pin_mid') {
+    return pinIsParent ? -2.0 : 2.0;
+  }
   if (Math.abs(z) < 3.5) return 0;
 
   const signTowardCenter = z > 0 ? -1 : 1;
@@ -421,6 +487,7 @@ export function findCollisionFreeConnectorOffset(
     (parentConn.type === 'STUD' && myConn.type === 'ANTI_STUD') ||
     (parentConn.type === 'ANTI_STUD' && myConn.type === 'STUD');
 
+  const eitherHalfThick = isHalfThicknessPart(parentDef) || isHalfThicknessPart(childDef);
   const rawCandidates: { slideOffset: number; flipped: boolean }[] = [];
   if (isPinHoleMate) {
     const pinIsParent = parentConn.type === 'PIN';
@@ -434,6 +501,16 @@ export function findCollisionFreeConnectorOffset(
       { slideOffset: preferredSlide, flipped: !preferredFlipped },
       { slideOffset: flush, flipped: preferredFlipped },
       { slideOffset: flush, flipped: !preferredFlipped },
+      ...(eitherHalfThick
+        ? [
+            { slideOffset: 2, flipped: preferredFlipped },
+            { slideOffset: -2, flipped: preferredFlipped },
+            { slideOffset: 4, flipped: preferredFlipped },
+            { slideOffset: -4, flipped: preferredFlipped },
+            { slideOffset: 6, flipped: preferredFlipped },
+            { slideOffset: -6, flipped: preferredFlipped },
+          ]
+        : []),
       { slideOffset: 0, flipped: preferredFlipped },
       { slideOffset: 0, flipped: !preferredFlipped },
     );
@@ -446,6 +523,16 @@ export function findCollisionFreeConnectorOffset(
     rawCandidates.push(
       { slideOffset: preferredSlide, flipped: preferredFlipped },
       { slideOffset: preferredSlide, flipped: !preferredFlipped },
+      ...(eitherHalfThick
+        ? [
+            { slideOffset: preferredSlide + 2, flipped: preferredFlipped },
+            { slideOffset: preferredSlide - 2, flipped: preferredFlipped },
+            { slideOffset: preferredSlide + 4, flipped: preferredFlipped },
+            { slideOffset: preferredSlide - 4, flipped: preferredFlipped },
+            { slideOffset: preferredSlide + 6, flipped: preferredFlipped },
+            { slideOffset: preferredSlide - 6, flipped: preferredFlipped },
+          ]
+        : []),
       { slideOffset: preferredSlide + STUD_PITCH, flipped: preferredFlipped },
       { slideOffset: preferredSlide - STUD_PITCH, flipped: preferredFlipped },
       { slideOffset: preferredSlide + STUD_PITCH * 2, flipped: preferredFlipped },

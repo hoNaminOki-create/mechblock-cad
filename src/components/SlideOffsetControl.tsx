@@ -9,6 +9,8 @@ interface SlideOffsetControlProps {
   valueMm: number;
   minMm?: number;
   maxMm?: number;
+  defaultStepMm?: SlideNotchStepMm;
+  freeMode?: boolean;
   accentClass?: string;
   disabled?: boolean;
   onChange: (mm: number) => void;
@@ -16,21 +18,28 @@ interface SlideOffsetControlProps {
   onQuickCommit?: (mm: number) => void;
 }
 
-const QUICK_STEPS_MM = [-8, -4, 0, 4, 8] as const;
+const QUICK_STEPS_STANDARD = [-8, -4, 0, 4, 8] as const;
+const QUICK_STEPS_HALF = [-4, -2, 0, 2, 4] as const;
 
 export function SlideOffsetControl({
   label = '軸挿入 / スライド',
   valueMm,
   minMm = -40,
   maxMm = 40,
+  defaultStepMm = 4,
+  freeMode = false,
   accentClass = 'accent-red-600',
   disabled = false,
   onChange,
   onCommitStart,
   onQuickCommit,
 }: SlideOffsetControlProps) {
-  const [notchStep, setNotchStep] = useState<SlideNotchStepMm>(4);
+  const [notchStep, setNotchStep] = useState<SlideNotchStepMm>(defaultStepMm);
   const [altHeld, setAltHeld] = useState(false);
+
+  useEffect(() => {
+    setNotchStep(defaultStepMm);
+  }, [defaultStepMm]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => setAltHeld(e.altKey);
@@ -45,31 +54,37 @@ export function SlideOffsetControl({
     };
   }, []);
 
-  const tickCount = Math.floor((maxMm - minMm) / notchStep) + 1;
-  const ticks = Array.from({ length: tickCount }, (_, i) => minMm + i * notchStep);
+  const tickStep = Math.max(2, notchStep);
+  const tickCount = Math.min(41, Math.floor((maxMm - minMm) / tickStep) + 1);
+  const ticks = Array.from({ length: tickCount }, (_, i) => minMm + i * tickStep);
+  const quickSteps = notchStep === 2 ? QUICK_STEPS_HALF : QUICK_STEPS_STANDARD;
   const commitQuick = onQuickCommit ?? onChange;
+  const cycleNotchStep = () =>
+    setNotchStep((prev) => (prev === 2 ? 4 : prev === 4 ? 8 : 2));
 
   return (
     <div className={`space-y-1.5 ${disabled ? 'opacity-45 pointer-events-none' : ''}`}>
       <div className="flex items-center justify-between gap-1 text-xs">
         <div className="flex items-center gap-1 min-w-0">
           <span className="text-neutral-700 font-medium truncate">{label}</span>
-          {altHeld && (
+          {(altHeld || freeMode) && (
             <span className="px-1 py-0.2 rounded bg-red-50 text-red-700 border border-red-300 text-[9px] font-mono shrink-0">
-              Alt微調整
+              {freeMode ? '自由0.5mm' : 'Alt微調整'}
             </span>
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => setNotchStep((prev) => (prev === 4 ? 8 : 4))}
-            title="ノッチ吸着刻みを 4mm (0.5L) / 8mm (1L) で切替（Alt押下で0.5mm微調整）"
-            className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-neutral-900 hover:bg-neutral-800 text-white border border-neutral-900 cursor-pointer"
-          >
-            {notchStep === 4 ? '4mm (0.5L)' : '8mm (1L)'}
-          </button>
+          {!freeMode && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={cycleNotchStep}
+              title="ノッチ吸着刻みを 2mm (0.25L) / 4mm (0.5L) / 8mm (1L) で切替（Alt押下で0.5mm微調整）"
+              className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-neutral-900 hover:bg-neutral-800 text-white border border-neutral-900 cursor-pointer"
+            >
+              {notchStep === 2 ? '2mm (0.25L)' : notchStep === 4 ? '4mm (0.5L)' : '8mm (1L)'}
+            </button>
+          )}
           <input
             type="number"
             step={0.5}
@@ -99,10 +114,12 @@ export function SlideOffsetControl({
           onPointerDown={() => onCommitStart?.()}
           onChange={(e) => {
             const raw = Number.parseFloat(e.target.value);
-            const snapped = snapSlideOffsetMm(raw, {
-              stepMm: notchStep,
-              fine: altHeld,
-            });
+            const snapped = freeMode
+              ? Math.round(raw * 2) / 2
+              : snapSlideOffsetMm(raw, {
+                  stepMm: notchStep,
+                  fine: altHeld,
+                });
             onChange(Math.max(minMm, Math.min(maxMm, snapped)));
           }}
           className={`w-full cursor-pointer ${accentClass}`}
@@ -127,7 +144,7 @@ export function SlideOffsetControl({
       </div>
 
       <div className="grid grid-cols-5 gap-1">
-        {QUICK_STEPS_MM.map((delta) => (
+        {quickSteps.map((delta) => (
           <button
             key={delta}
             type="button"
@@ -136,10 +153,12 @@ export function SlideOffsetControl({
               const target =
                 delta === 0
                   ? 0
-                  : snapSlideOffsetMm(valueMm + delta, {
-                      stepMm: notchStep,
-                      fine: altHeld,
-                    });
+                  : freeMode
+                    ? Math.round((valueMm + delta) * 2) / 2
+                    : snapSlideOffsetMm(valueMm + delta, {
+                        stepMm: notchStep,
+                        fine: altHeld,
+                      });
               commitQuick(Math.max(minMm, Math.min(maxMm, target)));
             }}
             className="py-0.5 text-[10px] font-mono rounded bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 cursor-pointer"

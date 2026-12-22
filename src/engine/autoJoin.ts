@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isHalfThicknessPart } from '../catalog/partsCatalog';
 import {
   computeFlushPinSlideOffset,
   detectInterferences,
@@ -62,11 +63,11 @@ function computeRelativeConnectionParams(
 function inferAutoJointType(
   fastenerType: ConnectorType,
   holeType: ConnectorType,
-  fastenerLengthMm?: number,
+  _fastenerLengthMm?: number,
 ): JointType {
   if (fastenerType === 'AXLE' && holeType === 'AXLE_HOLE') return 'rigid';
   if (fastenerType === 'AXLE' && holeType === 'PIN_HOLE') {
-    return fastenerLengthMm !== undefined && fastenerLengthMm <= 8.5 ? 'revolute' : 'cylindrical';
+    return 'slider';
   }
   if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') return 'revolute';
   return 'revolute';
@@ -81,6 +82,7 @@ function snapAutoConnectionOffsets(
   rawAngle: number,
   rawSlide: number,
   flipped: boolean,
+  fastenerDef?: PartDefinition,
 ): { angleOffset: number; slideOffset: number } {
   let slideOffset = rawSlide;
   let angleOffset = rawAngle;
@@ -93,8 +95,12 @@ function snapAutoConnectionOffsets(
       slideOffset = 0;
     }
   } else if (fastenerType === 'AXLE') {
-    slideOffset =
-      Math.abs(rawSlide) <= 2.0 ? 0 : snapSlideOffsetMm(rawSlide, { stepMm: 4 });
+    const useHalfStep = isHalfThicknessPart(holeDef) || isHalfThicknessPart(fastenerDef);
+    slideOffset = useHalfStep
+      ? snapSlideOffsetMm(rawSlide, { stepMm: 2 })
+      : Math.abs(rawSlide) <= 2.0
+        ? 0
+        : snapSlideOffsetMm(rawSlide, { stepMm: 4 });
     if (holeType === 'AXLE_HOLE') {
       angleOffset = Math.round(rawAngle / (Math.PI / 2)) * (Math.PI / 2);
     }
@@ -180,7 +186,42 @@ export function autoJoinNearbyFasteners(
       for (const [otherId, partB] of Object.entries(workingParts)) {
         if (otherId === targetId) continue;
         const pairKey = targetId < otherId ? `${targetId}|${otherId}` : `${otherId}|${targetId}`;
-        if (directNeighborPairs.has(pairKey)) continue;
+        if (directNeighborPairs.has(pairKey)) {
+          // If a multi-pin part (e.g. 4211888) has a second pin aligned with another hole of the same beam,
+          // upgrade the existing parent-child joint to 'rigid' (two-point lock).
+          const solvedBCheck = solvedScene[otherId];
+          const defBCheck = catalog[partB.partTypeId];
+          if (solvedBCheck && defBCheck) {
+            for (const connDefBCheck of defBCheck.connectors) {
+              if (occupied.has(makeOccKey(otherId, connDefBCheck.id))) continue;
+              const oneFastOneHole =
+                (isFastenerType(connA.type) && isHoleType(connDefBCheck.type)) ||
+                (isHoleType(connA.type) && isFastenerType(connDefBCheck.type));
+              if (!oneFastOneHole) continue;
+              const connBCheck = solvedBCheck.connectors[connDefBCheck.id];
+              if (!connBCheck) continue;
+              axB.set(...connBCheck.worldAxis).normalize();
+              if (Math.abs(axA.dot(axB)) < AXIS_DOT_MIN) continue;
+              pB.set(...connBCheck.worldPosition);
+              diff.subVectors(pB, pA);
+              const axial = Math.abs(diff.dot(axA));
+              diff.addScaledVector(axA, -diff.dot(axA));
+              if (axial <= AXIAL_TOL_MM && diff.length() <= 1.2) {
+                if (partA.parentConnection?.parentInstanceId === otherId && partA.parentConnection.jointType !== 'rigid') {
+                  partA.parentConnection.jointType = 'rigid';
+                  joinedCount += 1;
+                } else if (partB.parentConnection?.parentInstanceId === targetId && partB.parentConnection.jointType !== 'rigid') {
+                  partB.parentConnection.jointType = 'rigid';
+                  joinedCount += 1;
+                }
+                occupied.add(makeOccKey(targetId, connDefA.id));
+                occupied.add(makeOccKey(otherId, connDefBCheck.id));
+                break;
+              }
+            }
+          }
+          continue;
+        }
 
         const solvedB = solvedScene[otherId];
         const defB = catalog[partB.partTypeId];
@@ -265,6 +306,7 @@ export function autoJoinNearbyFasteners(
           rel.angleOffset,
           rel.slideOffset,
           rel.flipped,
+          fastenerDef,
         );
 
         let candidateParts = clonePartsMap(workingParts);
@@ -289,6 +331,7 @@ export function autoJoinNearbyFasteners(
           jointType,
           angleOffset: snapped.angleOffset,
           slideOffset: snapped.slideOffset,
+          ...(fastenerType === 'AXLE' ? { axleSlideMode: 'snapped' as const } : {}),
           flipped: rel.flipped,
         };
         applyDeltaToExtraRoots(candidateParts, holeTree, holeId, deltaMat, solvedScene);
@@ -313,6 +356,7 @@ export function autoJoinNearbyFasteners(
           rel.angleOffset,
           rel.slideOffset,
           rel.flipped,
+          fastenerDef,
         );
 
         let candidateParts = clonePartsMap(workingParts);
@@ -337,6 +381,7 @@ export function autoJoinNearbyFasteners(
           jointType,
           angleOffset: snapped.angleOffset,
           slideOffset: snapped.slideOffset,
+          ...(fastenerType === 'AXLE' ? { axleSlideMode: 'snapped' as const } : {}),
           flipped: rel.flipped,
         };
         applyDeltaToExtraRoots(candidateParts, fastenerTree, fastenerId, deltaMat, solvedScene);

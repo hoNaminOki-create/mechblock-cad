@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isHalfThicknessPart } from '../catalog/partsCatalog';
 import {
   collectGearNodes,
   computeGearPhaseDeltaRad,
@@ -53,10 +54,10 @@ export function normalizeAngle(rad: number): number {
   return a - Math.PI;
 }
 
-export type SlideNotchStepMm = 4 | 8;
+export type SlideNotchStepMm = 2 | 4 | 8;
 
 /**
- * Snaps an axial slide offset to 4 mm (0.5 stud) or 8 mm (1 stud) notches,
+ * Snaps an axial slide offset to 2 mm (0.25 stud), 4 mm (0.5 stud), or 8 mm (1 stud) notches,
  * or 0.5 mm increments when `fine` (Alt-key precision) is true.
  */
 export function snapSlideOffsetMm(
@@ -1370,7 +1371,14 @@ function propagateGearTrainDeltas(
       if (neighbor.instanceId === cur.instanceId) continue;
       if (gearDeltas[neighbor.instanceId] !== undefined) continue;
 
-      const rel = evaluateGearPairMesh(cur, neighbor);
+      const rel =
+        evaluateGearPairMesh(cur, neighbor) ??
+        (!cur.isWorm && !neighbor.isWorm
+          ? (() => {
+              const rev = evaluateGearPairMesh(neighbor, cur);
+              return rev ? { ...rev, ratio: 1 / rev.ratio } : null;
+            })()
+          : null);
       if (!rel) continue;
 
       const neighborDelta = curDelta * rel.ratio;
@@ -1432,6 +1440,36 @@ function propagateGearTrainDeltas(
             }
             queue.push(coGear);
           }
+        }
+      } else if (
+        !target &&
+        !rotatedTargets.has(neighbor.instanceId) &&
+        !workingParts[neighbor.instanceId]?.parentConnection &&
+        workingParts[neighbor.instanceId]?.rootTransform
+      ) {
+        // Root / directly-snapped gear without a parent axle: spin around its own gear axis
+        const rootPart = workingParts[neighbor.instanceId];
+        const rt = rootPart.rootTransform!;
+        if (Math.abs(neighborDelta) > 1e-9) {
+          rotatedTargets.add(neighbor.instanceId);
+          const qRot = new THREE.Quaternion().setFromAxisAngle(
+            neighbor.axis.clone().normalize(),
+            neighborDelta,
+          );
+          const qCur = new THREE.Quaternion(
+            rt.quaternion[0],
+            rt.quaternion[1],
+            rt.quaternion[2],
+            rt.quaternion[3],
+          );
+          const qNext = qRot.multiply(qCur).normalize();
+          rootPart.rootTransform = {
+            position: [...rt.position],
+            quaternion: [qNext.x, qNext.y, qNext.z, qNext.w],
+          };
+          drivenDeltas[neighbor.instanceId] =
+            (drivenDeltas[neighbor.instanceId] ?? 0) + neighborDelta;
+          propagatedAny = true;
         }
       }
       queue.push(neighbor);
@@ -1703,7 +1741,13 @@ function findCoaxialRotatableAncestor(
     if (diff.length() >= 0.5) return null;
 
     const jt = getEffectiveJointType(curPart, curDef, parentConnDef, myConnDef);
-    if (jt === 'revolute' || jt === 'cylindrical') {
+    const isRoundHoleFastenerSlider =
+      jt === 'slider' &&
+      parentConnDef &&
+      myConnDef &&
+      ((parentConnDef.type === 'PIN_HOLE' && (myConnDef.type === 'AXLE' || myConnDef.type === 'PIN')) ||
+        (myConnDef.type === 'PIN_HOLE' && (parentConnDef.type === 'AXLE' || parentConnDef.type === 'PIN')));
+    if (jt === 'revolute' || jt === 'cylindrical' || isRoundHoleFastenerSlider) {
       return { instanceId: curId, axisSign: axisDot >= 0 ? 1 : -1 };
     }
     if (jt === 'rigid' || jt === 'slider') {
@@ -2064,7 +2108,13 @@ export function computeAssembly(
             (c) => c.id === part.parentConnection!.myConnectorId,
           );
           const jt = getEffectiveJointType(part, def, parentConnDef, myConnDef);
-          if (jt === 'revolute' || jt === 'cylindrical') {
+          const isRoundHoleFastenerSlider =
+            jt === 'slider' &&
+            parentConnDef &&
+            myConnDef &&
+            ((parentConnDef.type === 'PIN_HOLE' && (myConnDef.type === 'AXLE' || myConnDef.type === 'PIN')) ||
+              (myConnDef.type === 'PIN_HOLE' && (parentConnDef.type === 'AXLE' || parentConnDef.type === 'PIN')));
+          if (jt === 'revolute' || jt === 'cylindrical' || isRoundHoleFastenerSlider) {
             target = { instanceId: part.instanceId, axisSign: 1 };
           }
         }
@@ -3149,4 +3199,151 @@ export function solveMultiJoint(
     movedPartCount: moves.length,
     measurement,
   };
+}
+
+/**
+ * Checks whether an axle connected via `slider` or `cylindrical` joint to a round `PIN_HOLE`
+ * has slid completely outside the thickness of the hole part (should auto-detach).
+ */
+export function isAxleOutOfPinHole(
+  parentPart: PlacedPart,
+  childPart: PlacedPart,
+  catalog: Record<string, PartDefinition>,
+  solvedScene: SolvedScene,
+): boolean {
+  const pc = childPart.parentConnection;
+  if (!pc || pc.parentInstanceId !== parentPart.instanceId) return false;
+  const parentDef = catalog[parentPart.partTypeId];
+  const childDef = catalog[childPart.partTypeId];
+  if (!parentDef || !childDef) return false;
+
+  const pConn = parentDef.connectors.find((c) => c.id === pc.parentConnectorId);
+  const cConn = childDef.connectors.find((c) => c.id === pc.myConnectorId);
+  if (!pConn || !cConn) return false;
+
+  const isAxleInPinHole =
+    (pConn.type === 'AXLE' && cConn.type === 'PIN_HOLE') ||
+    (pConn.type === 'PIN_HOLE' && cConn.type === 'AXLE');
+  if (!isAxleInPinHole) return false;
+
+  const jt = getEffectiveJointType(childPart, childDef, pConn, cConn);
+  if (jt !== 'slider' && jt !== 'cylindrical') return false;
+
+  const axleIsParent = pConn.type === 'AXLE';
+  const axlePart = axleIsParent ? parentPart : childPart;
+  const axleDef = axleIsParent ? parentDef : childDef;
+  const holeDef = axleIsParent ? childDef : parentDef;
+  const holeConnId = axleIsParent ? cConn.id : pConn.id;
+  const axleConnDef = axleIsParent ? pConn : cConn;
+
+  const axleSolved = solvedScene[axlePart.instanceId];
+  const holePartSolved = solvedScene[axleIsParent ? childPart.instanceId : parentPart.instanceId];
+  const holeConnSolved = holePartSolved?.connectors[holeConnId];
+  if (!axleSolved || !holeConnSolved) return false;
+
+  const axleInv = axleSolved.worldMatrix.clone().invert();
+  const holeLocal = new THREE.Vector3(...holeConnSolved.worldPosition).applyMatrix4(axleInv);
+  const axleLocalAxis = new THREE.Vector3(...axleConnDef.localDirection).normalize();
+  const sHole = holeLocal.dot(axleLocalAxis);
+
+  const halfLen = (axleDef.lengthStuds * 8.0) / 2;
+  const holeHalfThick = isHalfThicknessPart(holeDef) ? 1.9 : 3.8;
+  const margin = 0.5;
+  return sHole + holeHalfThick < -halfLen - margin || sHole - holeHalfThick > halfLen + margin;
+}
+
+/**
+ * For multi-pin connector blocks (e.g. 4211888 / 32138 / 65098) attaching to a beam/frame hole,
+ * tests 90° roll increments `[0, π/2, π, -π/2]` around the primary pin and returns the angle
+ * that seats the maximum number of sibling pins into partner holes.
+ */
+export function findBestMultiPinAngleOffset(
+  parentPart: PlacedPart,
+  parentConnId: string,
+  childPartTypeId: string,
+  childConnId: string,
+  catalog: Record<string, PartDefinition>,
+  baseParts: Record<string, PlacedPart>,
+  preferredAngle: number,
+  slideOffset: number,
+  flipped: boolean,
+): { angleOffset: number; matchedPinCount: number } {
+  const childDef = catalog[childPartTypeId];
+  const parentDef = catalog[parentPart.partTypeId];
+  if (!childDef || !parentDef) return { angleOffset: preferredAngle, matchedPinCount: 1 };
+
+  const childPins = childDef.connectors.filter((c) => c.type === 'PIN');
+  if (childPins.length < 2) return { angleOffset: preferredAngle, matchedPinCount: 1 };
+
+  const parentHoles = parentDef.connectors.filter(
+    (c) => c.type === 'PIN_HOLE' || c.type === 'AXLE_HOLE',
+  );
+  if (parentHoles.length < 2) return { angleOffset: preferredAngle, matchedPinCount: 1 };
+
+  const candidates = [
+    preferredAngle,
+    preferredAngle + Math.PI / 2,
+    preferredAngle + Math.PI,
+    preferredAngle - Math.PI / 2,
+    0,
+    Math.PI / 2,
+    Math.PI,
+    -Math.PI / 2,
+  ];
+  const probeId = '__multipin_probe__';
+  let best = { angleOffset: preferredAngle, matchedPinCount: 1 };
+  const tmpDiff = new THREE.Vector3();
+  const tmpRad = new THREE.Vector3();
+
+  for (const ang of candidates) {
+    const testParts: Record<string, PlacedPart> = {
+      ...baseParts,
+      [probeId]: {
+        instanceId: probeId,
+        partTypeId: childPartTypeId,
+        color: '#A0A5A9',
+        parentConnection: {
+          parentInstanceId: parentPart.instanceId,
+          parentConnectorId: parentConnId,
+          myConnectorId: childConnId,
+          angleOffset: ang,
+          slideOffset,
+          flipped,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const solved = evaluateForwardKinematics(testParts, catalog).solvedScene;
+    const pSolved = solved[parentPart.instanceId];
+    const cSolved = solved[probeId];
+    if (!pSolved || !cSolved) continue;
+
+    let matched = 0;
+    for (const cp of childPins) {
+      const csc = cSolved.connectors[cp.id];
+      if (!csc) continue;
+      const cpPos = new THREE.Vector3(...csc.worldPosition);
+      const cpAxis = new THREE.Vector3(...csc.worldAxis).normalize();
+      for (const ph of parentHoles) {
+        const psc = pSolved.connectors[ph.id];
+        if (!psc) continue;
+        const phAxis = new THREE.Vector3(...psc.worldAxis).normalize();
+        if (Math.abs(cpAxis.dot(phAxis)) < 0.98) continue;
+        tmpDiff.subVectors(new THREE.Vector3(...psc.worldPosition), cpPos);
+        const axial = Math.abs(tmpDiff.dot(cpAxis));
+        tmpRad.copy(tmpDiff).addScaledVector(cpAxis, -tmpDiff.dot(cpAxis));
+        if (axial <= 6.0 && tmpRad.length() <= 0.8) {
+          matched += 1;
+          break;
+        }
+      }
+    }
+
+    if (matched > best.matchedPinCount) {
+      best = { angleOffset: ang, matchedPinCount: matched };
+      if (matched >= 2) break;
+    }
+  }
+
+  return best;
 }

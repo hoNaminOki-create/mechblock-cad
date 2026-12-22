@@ -138,10 +138,20 @@ function getAuthenticColorCodes(def: PartDefinition): string[] {
   if (def.id === 'motor_rc_buggy') {
     return ['DBG', 'BLK', 'LBG'];
   }
-  if (def.id === 'motor_ev3_large' || def.id === 'motor_ev3_medium') {
+  if (
+    def.id === 'motor_ev3_large' ||
+    def.id === 'motor_ev3_medium' ||
+    def.id === 'mindstorms_ev3_brick' ||
+    def.id === 'mindstorms_nxt_brick' ||
+    def.id === 'motor_nxt_servo' ||
+    def.id === 'ev3_color_sensor' ||
+    def.id === 'ev3_ultrasonic_sensor' ||
+    def.id === 'ev3_touch_sensor' ||
+    def.id === 'ev3_gyro_sensor'
+  ) {
     return ['WHT', 'LBG', 'DBG'];
   }
-  if (def.id === 'technic_hub_6port') {
+  if (def.id === 'technic_hub_6port' || def.id === 'mindstorms_51515_hub') {
     return ['WHT', 'AZR', 'LBG'];
   }
   if (def.id === 'pf_ir_receiver') {
@@ -277,6 +287,14 @@ export function isMotorPart(def?: PartDefinition): boolean {
   return Boolean(def?.connectors.some((c) => c.motorOutput));
 }
 
+export function isHalfThicknessPart(def?: PartDefinition): boolean {
+  if (!def) return false;
+  return (
+    Boolean(def.geometrySpec?.thin) ||
+    (def.geometrySpec?.kind === 'bush' && def.lengthStuds <= 0.6)
+  );
+}
+
 export const PARTS_LIST: PartDefinition[] = [
   ...BEAMS_AND_FRAMES_PARTS,
   ...BRICKS_AND_FASTENERS_PARTS,
@@ -297,6 +315,9 @@ const LEGACY_COMPAT_SPECS: ParametricPartSpec[] = [
   { kind: 'bush', id: 'spacer_half', name: 'スペーサー 0.5L', lengthStuds: 0.5, outerDiameterStuds: 0.9, holeType: 'PIN_HOLE', isSpacer: true },
   { kind: 'bush', id: 'spacer_1L', name: 'スペーサー 1L', lengthStuds: 1, outerDiameterStuds: 0.9, holeType: 'PIN_HOLE', isSpacer: true },
   { kind: 'bush', id: 'spacer_2L', name: 'スペーサー 2L', lengthStuds: 2, outerDiameterStuds: 0.9, holeType: 'PIN_HOLE', isSpacer: true },
+  { kind: 'straight_beam', lengthStuds: 5, flipFlop: true, id: 'beam_flipflop_5L', name: 'リフトアーム 1 x 5 交互穴 (Legacy)', catalogNumber: 17 },
+  { kind: 'gear', teeth: 12, id: 'gear_12T_flat', name: '平歯車 12歯 (Legacy)', catalogNumber: 473, designId: '69778', elementId: '6327549' },
+  { kind: 'gear', teeth: 20, id: 'gear_20T_flat', name: '平歯車 20歯 (Legacy)', catalogNumber: 474, designId: '69779', elementId: '6327550' },
 ];
 
 const LEGACY_COMPAT_DEFS: PartDefinition[] = [

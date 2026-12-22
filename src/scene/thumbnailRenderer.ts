@@ -5,7 +5,7 @@ import {
   isRubberPart,
   PARTS_CATALOG,
 } from '../catalog/partsCatalog';
-import { getPartGeometry } from './partGeometries';
+import { getPartAccentMeshes, getPartGeometry } from './partGeometries';
 
 const THUMB_WIDTH = 160;
 const THUMB_HEIGHT = 104;
@@ -20,6 +20,7 @@ let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
 let meshObj: THREE.Mesh | null = null;
 let edgesObj: THREE.LineSegments | null = null;
+let accentGroup: THREE.Group | null = null;
 let edgeMat: THREE.LineBasicMaterial | null = null;
 
 interface QueueItem {
@@ -67,7 +68,9 @@ function ensureRenderer(): boolean {
 
     meshObj = new THREE.Mesh();
     edgesObj = new THREE.LineSegments(undefined, edgeMat);
+    accentGroup = new THREE.Group();
     scene.add(meshObj);
+    scene.add(accentGroup);
     scene.add(edgesObj);
     return true;
   } catch {
@@ -202,6 +205,17 @@ export function renderPartThumbnailSync(partTypeId: string, color: string): stri
     edgeMat.opacity = isDarkColorHex(resolvedColor) ? 0.85 : 0.72;
   }
   edgesObj.visible = !isRubber;
+
+  if (accentGroup) {
+    while (accentGroup.children.length > 0) {
+      accentGroup.remove(accentGroup.children[0]);
+    }
+    const accents = getPartAccentMeshes(partTypeId);
+    for (const acc of accents) {
+      const m = new THREE.Mesh(acc.geometry, getMaterial(acc.color, false));
+      accentGroup.add(m);
+    }
+  }
 
   renderer.render(scene, camera);
   const dataUrl = renderer.domElement.toDataURL('image/png');

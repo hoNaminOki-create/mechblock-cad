@@ -70,16 +70,28 @@ function CameraPresetController({
 function MotionRunner({
   onJointAnimTick,
   controlsRef,
+  activeCameraLocksRef,
 }: {
   onJointAnimTick: (t: number) => void;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  activeCameraLocksRef: React.MutableRefObject<Set<string>>;
 }) {
   const toolMode = useCadStore((s) => s.toolMode);
   const isJointAnimating = useCadStore((s) => s.jointDraft.isPreviewAnimating);
 
   useFrame((state, delta) => {
+    if (
+      activeCameraLocksRef.current.size === 0 &&
+      controlsRef.current &&
+      !controlsRef.current.enabled
+    ) {
+      controlsRef.current.enabled = true;
+    }
     updateLiveViewportCamera(state.camera, controlsRef.current?.target);
     const store = useCadStore.getState();
+    if (store.mindstormsProgram.running) {
+      store.tickMindstormsProgram(Math.min(delta, 0.1));
+    }
     if (store.isPlaying) {
       store.advanceMotion(delta);
     }
@@ -156,8 +168,12 @@ interface MarqueeRect {
 
 function CameraPanController({
   controlsRef,
+  lockCamera,
+  unlockCamera,
 }: {
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  lockCamera: (id: string) => void;
+  unlockCamera: (id: string) => void;
 }) {
   const { camera, gl } = useThree();
 
@@ -171,10 +187,11 @@ function CameraPanController({
     const panOffset = new THREE.Vector3();
 
     const onPointerDown = (e: PointerEvent) => {
-      // Shift + Right-drag OR Alt + Left-drag performs smooth screen-space panning
+      // Studio-style Shift + Left-drag OR Shift + Right-drag OR Alt + Left-drag pans the viewport
+      const isShiftLeft = e.button === 0 && e.shiftKey && !e.ctrlKey && !e.metaKey;
       const isShiftRight = e.button === 2 && e.shiftKey;
       const isAltLeft = e.button === 0 && e.altKey;
-      if (!isShiftRight && !isAltLeft) return;
+      if (!isShiftLeft && !isShiftRight && !isAltLeft) return;
 
       e.preventDefault();
       e.stopPropagation();
@@ -182,7 +199,7 @@ function CameraPanController({
       lastX = e.clientX;
       lastY = e.clientY;
       dom.style.cursor = 'grabbing';
-      if (controlsRef.current) controlsRef.current.enabled = false;
+      lockCamera('pan');
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -219,20 +236,29 @@ function CameraPanController({
       if (!isPanning) return;
       isPanning = false;
       dom.style.cursor = 'auto';
-      if (controlsRef.current) controlsRef.current.enabled = true;
+      unlockCamera('pan');
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) stopPan();
     };
 
     dom.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', stopPan);
     window.addEventListener('pointercancel', stopPan);
+    window.addEventListener('blur', stopPan);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      stopPan();
       dom.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', stopPan);
       window.removeEventListener('pointercancel', stopPan);
+      window.removeEventListener('blur', stopPan);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [camera, gl, controlsRef]);
+  }, [camera, gl, controlsRef, lockCamera, unlockCamera]);
 
   return null;
 }
@@ -258,7 +284,16 @@ function MarqueeSelectionController({
     const corner = new THREE.Vector3();
 
     const handlePointerDown = (downEv: PointerEvent) => {
-      if (downEv.button !== 0 || panMode || downEv.altKey || downEv.ctrlKey || downEv.metaKey) return;
+      if (
+        downEv.button !== 0 ||
+        panMode ||
+        downEv.shiftKey ||
+        downEv.altKey ||
+        downEv.ctrlKey ||
+        downEv.metaKey
+      ) {
+        return;
+      }
       const store = useCadStore.getState();
       if (
         store.toolMode !== 'select' ||
@@ -398,16 +433,34 @@ function MarqueeSelectionController({
 
 function RootGizmo({
   part,
-  controlsRef,
+  lockCamera,
+  unlockCamera,
 }: {
   part: PlacedPart;
-  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  lockCamera: (id: string) => void;
+  unlockCamera: (id: string) => void;
 }) {
   const anchorRef = useRef<THREE.Group>(null!);
   const isDraggingRef = useRef(false);
   const updateRootTransform = useCadStore((s) => s.updateRootTransform);
 
   const pos = part.rootTransform?.position ?? [0, 0, 0];
+
+  useEffect(() => {
+    const release = () => {
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        unlockCamera('root_gizmo');
+      }
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('blur', release);
+      unlockCamera('root_gizmo');
+    };
+  }, [unlockCamera]);
 
   useEffect(() => {
     if (!isDraggingRef.current && anchorRef.current) {
@@ -426,11 +479,11 @@ function RootGizmo({
         onMouseDown={() => {
           isDraggingRef.current = true;
           useCadStore.getState().pushHistorySnapshot();
-          if (controlsRef.current) controlsRef.current.enabled = false;
+          lockCamera('root_gizmo');
         }}
         onMouseUp={() => {
           isDraggingRef.current = false;
-          if (controlsRef.current) controlsRef.current.enabled = true;
+          unlockCamera('root_gizmo');
           useCadStore.getState().finalizeRootTransform(part.instanceId);
         }}
         onObjectChange={() => {
@@ -455,13 +508,15 @@ function RootGizmo({
 function MultiSelectionGizmo({
   selectedIds,
   mode,
-  controlsRef,
+  lockCamera,
+  unlockCamera,
   parts,
   solvedScene,
 }: {
   selectedIds: string[];
   mode: 'translate' | 'rotate';
-  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  lockCamera: (id: string) => void;
+  unlockCamera: (id: string) => void;
   parts: Record<string, PlacedPart>;
   solvedScene: SolvedScene;
 }) {
@@ -470,6 +525,22 @@ function MultiSelectionGizmo({
   const startMatrixRef = useRef<THREE.Matrix4 | null>(null);
   const basePartsRef = useRef<Record<string, PlacedPart> | null>(null);
   const baseSolvedRef = useRef<SolvedScene | null>(null);
+
+  useEffect(() => {
+    const release = () => {
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        unlockCamera('multi_gizmo');
+      }
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('blur', release);
+      unlockCamera('multi_gizmo');
+    };
+  }, [unlockCamera]);
 
   const centroid = useMemo(() => {
     const center = new THREE.Vector3();
@@ -566,7 +637,7 @@ function MultiSelectionGizmo({
           basePartsRef.current = st.parts;
           baseSolvedRef.current = st.computedAssembly.solvedScene;
           st.pushHistorySnapshot();
-          if (controlsRef.current) controlsRef.current.enabled = false;
+          lockCamera('multi_gizmo');
         }}
         onMouseUp={() => {
           isDraggingRef.current = false;
@@ -577,7 +648,7 @@ function MultiSelectionGizmo({
             anchorRef.current.quaternion.identity();
             anchorRef.current.updateMatrixWorld(true);
           }
-          if (controlsRef.current) controlsRef.current.enabled = true;
+          unlockCamera('multi_gizmo');
           useCadStore.getState().finalizeSelectedPartsTransform();
         }}
         onObjectChange={() => {
@@ -729,9 +800,27 @@ function TwoPartJointMarkers({
 
 export function CadViewport() {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const activeCameraLocksRef = useRef<Set<string>>(new Set());
   const partsGroupRef = useRef<THREE.Group | null>(null);
   const justFinishedMarqueeRef = useRef(false);
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+
+  const lockCamera = useMemo(
+    () => (id: string) => {
+      activeCameraLocksRef.current.add(id);
+      if (controlsRef.current) controlsRef.current.enabled = false;
+    },
+    [],
+  );
+  const unlockCamera = useMemo(
+    () => (id: string) => {
+      activeCameraLocksRef.current.delete(id);
+      if (controlsRef.current) {
+        controlsRef.current.enabled = activeCameraLocksRef.current.size === 0;
+      }
+    },
+    [],
+  );
 
   const parts = useCadStore((s) => s.parts);
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
@@ -756,8 +845,17 @@ export function CadViewport() {
   const toggleMotionBar = useCadStore((s) => s.toggleMotionBar);
   const setCameraPreset = useCadStore((s) => s.setCameraPreset);
 
+  const isPlaying = useCadStore((s) => s.isPlaying);
   const [jointAnimTime, setJointAnimTime] = useState(0);
   const [viewportNavMode, setViewportNavMode] = useState<'select' | 'pan'>('select');
+  const orbitMouseButtons = useMemo(
+    () => ({
+      LEFT: (viewportNavMode === 'pan' ? THREE.MOUSE.PAN : (undefined as unknown as THREE.MOUSE)),
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: THREE.MOUSE.ROTATE,
+    }),
+    [viewportNavMode],
+  );
 
   useEffect(() => {
     if (!jointDraft.isPreviewAnimating) {
@@ -964,9 +1062,9 @@ export function CadViewport() {
   }, [parts, computedAssembly, toolMode, jointDraft, jointAnimTime, groupDrag]);
 
   const collisions = useMemo(() => {
-    if (!interferenceEnabled) return [];
+    if (!interferenceEnabled || isPlaying) return [];
     return detectInterferences(activeParts, solvedScene, PARTS_CATALOG);
-  }, [interferenceEnabled, activeParts, solvedScene]);
+  }, [interferenceEnabled, isPlaying, activeParts, solvedScene]);
 
   const collidingIds = useMemo(() => {
     const set = new Set<string>();
@@ -1063,7 +1161,7 @@ export function CadViewport() {
         <button
           type="button"
           onClick={() => setViewportNavMode((m) => (m === 'pan' ? 'select' : 'pan'))}
-          title="パンモード (左ドラッグで画面移動 / Shift+右ドラッグでも移動可)"
+          title="パンモード (Shift+左ドラッグ / 中ボタンドラッグでも画面移動可)"
           className={`p-1 rounded cursor-pointer transition-colors ${
             viewportNavMode === 'pan'
               ? 'bg-red-600 text-white'
@@ -1165,8 +1263,16 @@ export function CadViewport() {
         />
 
         <CameraPresetController controlsRef={controlsRef} />
-        <CameraPanController controlsRef={controlsRef} />
-        <MotionRunner onJointAnimTick={setJointAnimTime} controlsRef={controlsRef} />
+        <CameraPanController
+          controlsRef={controlsRef}
+          lockCamera={lockCamera}
+          unlockCamera={unlockCamera}
+        />
+        <MotionRunner
+          onJointAnimTick={setJointAnimTime}
+          controlsRef={controlsRef}
+          activeCameraLocksRef={activeCameraLocksRef}
+        />
         <MarqueeSelectionController
           partsGroupRef={partsGroupRef}
           onMarqueeChange={setMarqueeRect}
@@ -1190,14 +1296,19 @@ export function CadViewport() {
         </group>
 
         {selectedRootPart && (
-          <RootGizmo part={selectedRootPart} controlsRef={controlsRef} />
+          <RootGizmo
+            part={selectedRootPart}
+            lockCamera={lockCamera}
+            unlockCamera={unlockCamera}
+          />
         )}
 
         {showMultiGizmo && (
           <MultiSelectionGizmo
             selectedIds={selectedInstanceIds}
             mode={multiGizmoMode === 'rotate' ? 'rotate' : 'translate'}
-            controlsRef={controlsRef}
+            lockCamera={lockCamera}
+            unlockCamera={unlockCamera}
             parts={activeParts}
             solvedScene={solvedScene}
           />
@@ -1248,11 +1359,7 @@ export function CadViewport() {
           panSpeed={1.0}
           rotateSpeed={0.8}
           zoomSpeed={1.1}
-          mouseButtons={{
-            LEFT: (viewportNavMode === 'pan' ? THREE.MOUSE.PAN : -1) as THREE.MOUSE,
-            MIDDLE: THREE.MOUSE.PAN,
-            RIGHT: THREE.MOUSE.ROTATE,
-          }}
+          mouseButtons={orbitMouseButtons}
         />
 
         <GizmoHelper alignment="bottom-right" margin={[72, 72]}>

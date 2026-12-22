@@ -14,9 +14,7 @@ const SUB_DRIVETRAIN = '駆動伝達・トランスミッション・ターン�
 const GEAR_SPECS: ParametricPartSpec[] = [
   // 10. ギア（歯車） #195 - #216
   { kind: 'gear', teeth: 8, id: 'gear_8T', name: '平歯車 8歯（8T）', catalogNumber: 195, designId: '10928', elementId: '6012451', subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 12, id: 'gear_12T_flat', name: '平歯車 12歯（12T フラット・6327549）', catalogNumber: 473, designId: '69778', elementId: '6327549', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 16, id: 'gear_16T', name: '平歯車 16歯（16T）', catalogNumber: 196, designId: '94925', elementId: '4640536', subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 20, id: 'gear_20T_flat', name: '平歯車 20歯（20T フラット・6327550）', catalogNumber: 474, designId: '69779', elementId: '6327550', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 24, id: 'gear_24T', name: '平歯車 24歯（24T）', catalogNumber: 197, designId: '3648', elementId: '4514558', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 40, id: 'gear_40T', name: '平歯車 40歯（40T）', catalogNumber: 198, designId: '3649', elementId: '4285634', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 12, doubleBevel: true, id: 'double_bevel_12T', name: 'ダブルベベルギア 12歯（12T）', catalogNumber: 199, designId: '32270', elementId: '4177431', subcategory: SUB_GEAR },
@@ -89,14 +87,17 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
   // #210 - #212
   {
     id: 'gear_worm',
-    name: 'ウォームギア 2L（従来型）',
+    name: 'ウォームギア 2L（4716）',
     category: 'gear',
     lengthStuds: 2,
     catalogNumber: 210,
+    designId: '4716',
     subcategory: SUB_GEAR,
     connectors: [
-      axleHole('center', '中心アクスル穴', [0, 0, 0]),
-      gearTeethConn(1, 4.5, 'ウォーム歯 (2L)'),
+      axleHole('hole_a', 'アクスル穴 A (-4mm)', [0, 0, -0.5 * STUD_PITCH]),
+      axleHole('hole_b', 'アクスル穴 B (+4mm)', [0, 0, 0.5 * STUD_PITCH]),
+      axleHole('center', 'アクスル穴 (中央)', [0, 0, 0]),
+      gearTeethConn(1, 4.0, 'ウォーム歯 (2L)'),
     ],
     geometrySpec: { kind: 'worm_gear', lengthStuds: 2 },
   },

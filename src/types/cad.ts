@@ -64,6 +64,8 @@ export interface PartDefinition {
   availableColors?: string[];
   /** Whether a pin / connector has friction ridges (true) or rotates freely (false) */
   friction?: boolean;
+  /** True for programmable Mindstorms / SPIKE / Robot Inventor hubs */
+  mindstormsHub?: boolean;
   /** Built-in motor drive defaults for powered motors & hubs */
   motorSpec?: {
     defaultRpm: number;
@@ -124,6 +126,8 @@ export interface ParentConnection {
   angleOffset: number;
   /** Translation along the connector Z-axis (mm) */
   slideOffset: number;
+  /** Axle slide mode: snapped (discrete pin-like snap) or free (continuous mm positioning) */
+  axleSlideMode?: 'snapped' | 'free';
   /** Flip orientation 180° around connector Y-axis */
   flipped?: boolean;
   limits?: {
@@ -263,6 +267,7 @@ export interface JointDraft {
   jointType: JointType;
   angleOffsetDeg: number;
   slideOffsetMm: number;
+  axleSlideMode?: 'snapped' | 'free';
   flipped: boolean;
   solutionIndex: 0 | 1;
   isPreviewAnimating: boolean;
@@ -327,6 +332,35 @@ export interface MultiJointMove {
   angleOffset?: number;
   slideOffset?: number;
   rootTransform?: RootTransform;
+}
+
+export type MindstormsPort = 'A' | 'B' | 'C' | 'D';
+
+export type MindstormsStepKind =
+  | 'motor_run'
+  | 'motor_angle'
+  | 'wait'
+  | 'motor_stop'
+  | 'hub_display';
+
+export interface MindstormsProgramStep {
+  id: string;
+  kind: MindstormsStepKind;
+  port?: MindstormsPort;
+  speedRpm?: number;
+  durationSec?: number;
+  targetDeg?: number;
+  message?: string;
+}
+
+export interface MindstormsProgramState {
+  running: boolean;
+  loop: boolean;
+  portBindings: Record<MindstormsPort, string | null>;
+  steps: MindstormsProgramStep[];
+  activeStepIndex: number;
+  stepElapsedSec: number;
+  displayText: string;
 }
 
 export type MultiJointResult =

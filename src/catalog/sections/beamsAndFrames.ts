@@ -27,8 +27,7 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   { kind: 'straight_beam', lengthStuds: 15, flipFlop: true, id: 'beam_flipflop_15L', name: 'リフトアーム 1 x 15 交互穴（Flip-Flop Beam）', catalogNumber: 13, designId: '71710', subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 11, flipFlop: true, id: 'beam_flipflop_11L', name: 'リフトアーム 1 x 11 交互穴', catalogNumber: 14, designId: '73507', subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 9, flipFlop: true, id: 'beam_flipflop_9L', name: 'リフトアーム 1 x 9 交互穴', catalogNumber: 15, subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 7, flipFlop: true, id: 'beam_flipflop_7L', name: 'リフトアーム 1 x 7 交互穴', catalogNumber: 16, subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 5, flipFlop: true, id: 'beam_flipflop_5L', name: 'リフトアーム 1 x 5 交互穴', catalogNumber: 17, subcategory: SUB_BEAM_THICK },
+  { kind: 'straight_beam', lengthStuds: 7, flipFlop: true, id: 'beam_flipflop_7L', name: 'リフトアーム 1 x 7 交互穴', catalogNumber: 16, designId: '2391', subcategory: SUB_BEAM_THICK },
 
   // 2. ビーム / リフトアーム（薄型・Thin） #19 - #34
   { kind: 'straight_beam', lengthStuds: 2, thin: true, axleHoleIndices: [0, 1], id: 'beam_2L_thin', name: 'リフトアーム 1 x 2 薄型（十字穴×2）', catalogNumber: 20, subcategory: SUB_BEAM_THIN },
@@ -41,7 +40,7 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   // #32 is custom triangle_thin
 
   // 3. ビーム / リフトアーム（角度付き・L字・T字） #35 - #46
-  { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [4], catalogNumber: 35, designId: '32140', subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [3], catalogNumber: 35, designId: '32140', subcategory: SUB_BEAM_BENT },
   { kind: 'bent_beam', id: 'beam_2x3_L_oval', name: 'リフトアーム 2 x 3 - L型 (71708)', armAStuds: 3, armBStuds: 2, angleDeg: 90, catalogNumber: 469, designId: '71708', subcategory: SUB_BEAM_BENT },
   { kind: 'bent_beam', id: 'beam_3x5_L', name: 'リフトアーム L字 3 x 5 厚型', armAStuds: 5, armBStuds: 3, angleDeg: 90, catalogNumber: 36, designId: '32526', subcategory: SUB_BEAM_BENT },
   // #37 is custom beam_3x3_T

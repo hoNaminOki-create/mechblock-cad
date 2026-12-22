@@ -131,7 +131,9 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
   });
 
   it('gives L-beams, thin beams, bent beams & axle brick authentic AXLE_HOLEs and joins rigid with axles', () => {
-    expect(PARTS_CATALOG.beam_2x4_L.connectors[4].type).toBe('AXLE_HOLE');
+    // Authentic LEGO 32140: axle hole is at the end of the 4-stud long arm (hole_3), not short arm (hole_4)
+    expect(PARTS_CATALOG.beam_2x4_L.connectors[3].type).toBe('AXLE_HOLE');
+    expect(PARTS_CATALOG.beam_2x4_L.connectors[4].type).toBe('PIN_HOLE');
     expect(PARTS_CATALOG.beam_3x3_thin_L.connectors[2].type).toBe('AXLE_HOLE');
     expect(PARTS_CATALOG.beam_3x3_thin_L.connectors[4].type).toBe('AXLE_HOLE');
     expect(PARTS_CATALOG.beam_3L_thin.connectors[0].type).toBe('AXLE_HOLE');
@@ -146,7 +148,7 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     const axleId = useCadStore.getState().selectedInstanceId!;
 
     useCadStore.getState().openJointTool();
-    useCadStore.getState().selectConnectorForJoint({ instanceId: lBeamId, connectorId: 'hole_4' });
+    useCadStore.getState().selectConnectorForJoint({ instanceId: lBeamId, connectorId: 'hole_3' });
     useCadStore.getState().selectConnectorForJoint({ instanceId: axleId, connectorId: 'axle_1' });
 
     const draft = useCadStore.getState().jointDraft;
@@ -156,7 +158,7 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     useCadStore.getState().commitJoint();
     const after = useCadStore.getState();
     expect(after.parts[axleId].parentConnection?.parentInstanceId).toBe(lBeamId);
-    expect(after.parts[axleId].parentConnection?.parentConnectorId).toBe('hole_4');
+    expect(after.parts[axleId].parentConnection?.parentConnectorId).toBe('hole_3');
     expect(after.parts[axleId].parentConnection?.jointType).toBe('rigid');
   });
 

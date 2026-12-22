@@ -156,6 +156,54 @@ export function hasGroundedInGroup(
 }
 
 /**
+ * コネクタ同士を接続する際に、移動側パーツの現在の向き（worldMatrix）から
+ * 3D回転変化が最小となる `(flipped, angleOffset)` を閉形式で計算する。
+ */
+export function computeClosestJointAlignment(
+  fixedConnWorld: SolvedConnector,
+  movingConnWorld: SolvedConnector,
+  options?: { snapAngleRad?: number; allowFlip?: boolean },
+): { flipped: boolean; angleOffset: number } {
+  const allowFlip = options?.allowFlip !== false;
+  const snapRad = options?.snapAngleRad;
+
+  const rFixed = new THREE.Matrix3().setFromMatrix4(fixedConnWorld.worldMatrix);
+  const rMoving = new THREE.Matrix3().setFromMatrix4(movingConnWorld.worldMatrix);
+  // Desired identity relation: R_fixed * R_z(theta) * F = R_moving  =>  R_rel = R_fixed^T * R_moving
+  const rFixedT = rFixed.clone().transpose();
+  const rRel = new THREE.Matrix3().multiplyMatrices(rFixedT, rMoving);
+  const e = rRel.elements; // column-major: col0=(e0,e1,e2), col1=(e3,e4,e5), col2=(e6,e7,e8)
+
+  const flipCandidates = allowFlip ? [false, true] : [false];
+  let best = { flipped: false, angleOffset: 0, score: -Infinity };
+
+  for (const flipped of flipCandidates) {
+    // Let F = I (flipped=false) or R_y(pi)=diag(-1,1,-1) (flipped=true).
+    // Maximize trace(R_rel^T * R_z(theta) * F):
+    //   R_z(theta) * F has top-left 2x2:
+    //     flipped=false: [[cos, -sin], [sin, cos]], (2,2)=1
+    //     flipped=true:  [[-cos, -sin], [-sin, cos]], (2,2)=-1
+    const s = flipped ? -1 : 1;
+    const a = s * e[0] + e[4];
+    const b = s * e[1] - e[3];
+    let theta = Math.atan2(b, a);
+    if (snapRad && snapRad > 0) {
+      theta = Math.round(theta / snapRad) * snapRad;
+    }
+    // Normalize to (-pi, pi]
+    while (theta > Math.PI) theta -= Math.PI * 2;
+    while (theta <= -Math.PI) theta += Math.PI * 2;
+
+    const score = a * Math.cos(theta) + b * Math.sin(theta) + s * e[8];
+    if (score > best.score + 1e-9) {
+      best = { flipped, angleOffset: Object.is(theta, -0) ? 0 : theta, score };
+    }
+  }
+
+  return { flipped: best.flipped, angleOffset: best.angleOffset };
+}
+
+/**
  * コネクタBをコネクタAに一致させる差分同次変換行列 ΔM = M_target * (M_connectorB)^{-1} を計算する。
  */
 export function computeConnectorSnapDelta(

@@ -3,6 +3,7 @@ import {
   Box,
   Camera,
   ChevronDown,
+  Cpu,
   Crosshair,
   Download,
   FilePlus2,
@@ -46,9 +47,11 @@ export function Toolbar() {
   const autoPinJoinEnabled = useCadStore((s) => s.autoPinJoinEnabled);
   const leftPanelOpen = useCadStore((s) => s.leftPanelOpen);
   const rightPanelOpen = useCadStore((s) => s.rightPanelOpen);
+  const motorControlPanelOpen = useCadStore((s) => s.motorControlPanelOpen);
 
   const setToolMode = useCadStore((s) => s.setToolMode);
   const setRenderModalOpen = useCadStore((s) => s.setRenderModalOpen);
+  const setMotorControlPanelOpen = useCadStore((s) => s.setMotorControlPanelOpen);
   const toggleLeftPanel = useCadStore((s) => s.toggleLeftPanel);
   const toggleRightPanel = useCadStore((s) => s.toggleRightPanel);
   const toggleInterference = useCadStore((s) => s.toggleInterference);
@@ -67,7 +70,7 @@ export function Toolbar() {
   const importProjectJson = useCadStore((s) => s.importProjectJson);
 
   const modes: { id: ToolMode; label: string; icon: typeof MousePointer2; hint: string }[] = [
-    { id: 'select', label: '選択', icon: MousePointer2, hint: '選択・左ドラッグ移動・右クリックJoint' },
+    { id: 'select', label: '選択', icon: MousePointer2, hint: '選択 / Shift+左ドラッグ: 画面移動 / Ctrl(⌘)+クリック: 複数選択' },
     { id: 'place', label: '配置', icon: PlusCircle, hint: 'ゴーストを近づけてスナップ配置' },
     { id: 'joint', label: 'Joint', icon: GitCommitHorizontal, hint: '単一/複数ジョイント接続 (J)' },
     { id: 'mate', label: '合致', icon: Link2, hint: '2つの穴を選択して角度自動解決' },
@@ -379,6 +382,20 @@ export function Toolbar() {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => setMotorControlPanelOpen(!motorControlPanelOpen)}
+          title="モーター操作 / マインドストームプログラム"
+          className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer ${
+            motorControlPanelOpen
+              ? 'bg-red-600 text-white border-red-500'
+              : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:text-white hover:bg-neutral-800'
+          }`}
+        >
+          <Cpu className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline">モーター/EV3</span>
+        </button>
 
         <button
           type="button"

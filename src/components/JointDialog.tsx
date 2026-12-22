@@ -10,7 +10,8 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { isHalfThicknessPart, PARTS_CATALOG } from '../catalog/partsCatalog';
+import { computeFlushPinSlideOffset } from '../solver/interferenceSolver';
 import {
   getAllowedJointTypesForConnectors,
   isAxleCrossLocked,
@@ -70,6 +71,12 @@ export function JointDialog() {
   const canSlide = effectiveJointType === 'slider' || effectiveJointType === 'cylindrical';
   const allowedAllowsSlide =
     allowedJointTypes.includes('slider') || allowedJointTypes.includes('cylindrical');
+  const involvesAxle = comp1Conn?.type === 'AXLE' || comp2Conn?.type === 'AXLE';
+  const axleDef = comp1Conn?.type === 'AXLE' ? comp1Def : comp2Conn?.type === 'AXLE' ? comp2Def : undefined;
+  const maxSlideRangeMm = Math.max(32, Math.round((axleDef?.lengthStuds ?? 4) * 8));
+  const eitherHalfThick = isHalfThicknessPart(comp1Def) || isHalfThicknessPart(comp2Def);
+  const axleSlideMode = jointDraft.axleSlideMode ?? 'snapped';
+  const isFreeAxleMode = involvesAxle && axleSlideMode === 'free';
   const constraintReason =
     comp1Conn && comp2Conn
       ? (() => {
@@ -354,27 +361,73 @@ export function JointDialog() {
             </div>
           </div>
 
+          {involvesAxle && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-medium text-neutral-600">アクスル軸方向の位置決め</div>
+              <div className="grid grid-cols-2 gap-1 bg-neutral-100 p-0.5 rounded border border-neutral-200">
+                <button
+                  type="button"
+                  onClick={() => updateJointDraft({ axleSlideMode: 'snapped' })}
+                  className={`py-1 rounded text-[10px] font-medium cursor-pointer ${
+                    !isFreeAxleMode
+                      ? 'bg-neutral-900 text-white'
+                      : 'text-neutral-600 hover:text-neutral-950'
+                  }`}
+                >
+                  通常固定（スナップ）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateJointDraft({ axleSlideMode: 'free' })}
+                  className={`py-1 rounded text-[10px] font-medium cursor-pointer ${
+                    isFreeAxleMode
+                      ? 'bg-red-600 text-white'
+                      : 'text-neutral-600 hover:text-neutral-950'
+                  }`}
+                >
+                  自由位置固定
+                </button>
+              </div>
+            </div>
+          )}
+
           <SlideOffsetControl
             label="オフセット Z"
             valueMm={jointDraft.slideOffsetMm}
-            minMm={-32}
-            maxMm={32}
-            disabled={!canSlide && !allowedAllowsSlide}
+            minMm={-maxSlideRangeMm}
+            maxMm={maxSlideRangeMm}
+            defaultStepMm={eitherHalfThick ? 2 : 4}
+            freeMode={isFreeAxleMode}
+            disabled={!canSlide && !allowedAllowsSlide && !isFreeAxleMode}
             accentClass="accent-red-600"
             onChange={(mm) => updateJointDraft({ slideOffsetMm: mm })}
           />
 
-          <div className="flex items-center justify-between pt-0.5">
-            <label className="flex items-center gap-1.5 text-neutral-800 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={jointDraft.flipped}
-                onChange={(e) => updateJointDraft({ flipped: e.target.checked })}
-                className="accent-red-600"
-              />
-              <FlipHorizontal2 className="w-3.5 h-3.5 text-neutral-500" />
-              <span>反転 (Flip)</span>
-            </label>
+          <div className="flex items-center justify-between pt-0.5 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const nextFlipped = !jointDraft.flipped;
+                const isPinMate =
+                  (comp1Conn?.type === 'PIN' && comp2Conn?.type === 'PIN_HOLE') ||
+                  (comp1Conn?.type === 'PIN_HOLE' && comp2Conn?.type === 'PIN');
+                let nextSlide = jointDraft.slideOffsetMm;
+                if (isPinMate && comp1Conn && comp2Conn && comp1Def && comp2Def) {
+                  const pinIsParent = comp2Conn.type === 'PIN';
+                  const flush = computeFlushPinSlideOffset(
+                    pinIsParent ? comp2Conn : comp1Conn,
+                    pinIsParent ? comp1Def : comp2Def,
+                    pinIsParent,
+                  );
+                  nextSlide = pinIsParent || !nextFlipped ? flush : -flush;
+                }
+                updateJointDraft({ flipped: nextFlipped, slideOffsetMm: nextSlide });
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium bg-neutral-100 hover:bg-neutral-200 text-neutral-900 border border-neutral-300 cursor-pointer"
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5 text-neutral-600" />
+              <span>反転位置に配置</span>
+            </button>
 
             <button
               type="button"

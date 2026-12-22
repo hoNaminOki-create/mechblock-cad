@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useThree, type ThreeEvent } from '@react-three/fiber';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
 import {
@@ -18,7 +18,7 @@ import {
   useCadStore,
 } from '../store/useCadStore';
 import type { ConnectorDef, PartDefinition, PlacedPart, SolvedPart } from '../types/cad';
-import { getPartGeometry } from './partGeometries';
+import { getPartAccentMeshes, getPartGeometry } from './partGeometries';
 
 interface PartMeshProps {
   part: PlacedPart;
@@ -122,7 +122,7 @@ function getConnectorOriginPose(conn: ConnectorDef): {
   };
 }
 
-export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
+function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
   const { camera, gl, raycaster } = useThree();
   const [hoveredPart, setHoveredPart] = useState(false);
   const [hoveredConnectorId, setHoveredConnectorId] = useState<string | null>(null);
@@ -131,7 +131,6 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const parts = useCadStore((s) => s.parts);
-  const computedAssembly = useCadStore((s) => s.computedAssembly);
   const toolMode = useCadStore((s) => s.toolMode);
   const activePartTypeId = useCadStore((s) => s.activePartTypeId);
   const mateFirstSelection = useCadStore((s) => s.mateFirstSelection);
@@ -161,9 +160,41 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     isRubber && part.color.toUpperCase() === '#1B2A34' ? '#20252a' : part.color;
   const activeDef = PARTS_CATALOG[activePartTypeId];
   const geometry = useMemo(() => getPartGeometry(part.partTypeId), [part.partTypeId]);
+  const accentMeshes = useMemo(() => getPartAccentMeshes(part.partTypeId), [part.partTypeId]);
+  const rotorGroupRefs = useRef<(THREE.Group | null)[]>([]);
+  const rotorAxisVecRef = useRef(new THREE.Vector3());
   const isSelected =
     selectedInstanceId === part.instanceId ||
     selectedInstanceIds.includes(part.instanceId);
+
+  useFrame(() => {
+    if (accentMeshes.length === 0) return;
+    const hasRotor = accentMeshes.some((a) => a.isRotor);
+    if (!hasRotor) return;
+    const state = useCadStore.getState();
+    let angleRad = state.motorManualAnglesRad[part.instanceId] ?? 0;
+    if (part.driver?.enabled && part.driver.rpm !== 0) {
+      const dir = part.driver.direction ?? 1;
+      angleRad += state.motionTimeSec * ((part.driver.rpm * Math.PI * 2) / 60) * dir;
+    } else {
+      // Check if an axle driven directly on a motorOutput connector has an active angle
+      for (const child of Object.values(state.parts)) {
+        if (child.parentConnection?.parentInstanceId !== part.instanceId) continue;
+        const pConn = def?.connectors.find((c) => c.id === child.parentConnection!.parentConnectorId);
+        if (pConn?.motorOutput && child.driver?.enabled) {
+          angleRad = state.computedAssembly.activeAnglesRad[child.instanceId] ?? angleRad;
+          break;
+        }
+      }
+    }
+    for (let i = 0; i < accentMeshes.length; i++) {
+      const accent = accentMeshes[i];
+      const grp = rotorGroupRefs.current[i];
+      if (!accent.isRotor || !grp || !accent.rotorAxis) continue;
+      rotorAxisVecRef.current.set(accent.rotorAxis[0], accent.rotorAxis[1], accent.rotorAxis[2]).normalize();
+      grp.quaternion.setFromAxisAngle(rotorAxisVecRef.current, angleRad);
+    }
+  });
 
   useEffect(() => {
     if (toolMode !== 'select' || movingInstanceId) return;
@@ -181,13 +212,14 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   const isBeingMoved = useMemo(() => {
     if (!movingInstanceId) return false;
     if (movingInstanceId === part.instanceId) return true;
+    const solvedScene = useCadStore.getState().computedAssembly.solvedScene;
     const { movingGroupIds } = getMovingGroupIdsForMoveTool(
       parts,
       movingInstanceId,
-      computedAssembly.solvedScene,
+      solvedScene,
     );
     return movingGroupIds.has(part.instanceId);
-  }, [movingInstanceId, part.instanceId, parts, computedAssembly.solvedScene]);
+  }, [movingInstanceId, part.instanceId, parts]);
   const driveIndicator = useMemo(
     () => (isBeingMoved ? null : getActiveDriveIndicatorTransform(part, def, parts)),
     [part, def, parts, isBeingMoved],
@@ -269,11 +301,11 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     if (toolMode !== 'select' || movingInstanceId) return;
 
     if (e.button === 0) {
-      // Allow Alt+Left drag to pass through for camera panning
-      if (e.altKey || e.nativeEvent.altKey) return;
+      // Allow Shift+Left drag (Studio pan) and Alt+Left drag to pass through for camera panning
+      if (e.altKey || e.nativeEvent.altKey || (e.shiftKey && !e.ctrlKey && !e.metaKey)) return;
       e.stopPropagation();
       closeContextMenu();
-      if (e.shiftKey) {
+      if (e.ctrlKey || e.metaKey) {
         togglePartSelection(part.instanceId);
         return;
       }
@@ -389,7 +421,7 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
   };
 
   const handleMeshClick = (e: ThreeEvent<MouseEvent>) => {
-    if (toolMode !== 'select' || movingInstanceId || e.shiftKey) return;
+    if (toolMode !== 'select' || movingInstanceId || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.stopPropagation();
     selectPart(part.instanceId);
   };
@@ -483,6 +515,59 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
           />
         )}
       </mesh>
+
+      {/* Multi-color Accent Sub-Meshes (authentic motor rotors, hubs, sensors) */}
+      {accentMeshes.map((accent, idx) => {
+        const origin = accent.rotorOrigin ?? [0, 0, 0];
+        if (accent.isRotor) {
+          return (
+            <group key={`acc_r_${idx}`} position={origin}>
+              <group
+                ref={(el) => {
+                  rotorGroupRefs.current[idx] = el;
+                }}
+              >
+                <mesh
+                  geometry={accent.geometry}
+                  position={[-origin[0], -origin[1], -origin[2]]}
+                  castShadow={!isBeingMoved}
+                  receiveShadow
+                  raycast={() => null}
+                >
+                  <meshStandardMaterial
+                    color={isColliding ? '#f87171' : accent.color}
+                    roughness={accent.roughness ?? 0.45}
+                    metalness={accent.metalness ?? 0.05}
+                    transparent={isBeingMoved}
+                    opacity={isBeingMoved ? 0.2 : 1}
+                    emissive={emissiveColor}
+                    emissiveIntensity={emissiveIntensity * 0.6}
+                  />
+                </mesh>
+              </group>
+            </group>
+          );
+        }
+        return (
+          <mesh
+            key={`acc_${idx}`}
+            geometry={accent.geometry}
+            castShadow={!isBeingMoved}
+            receiveShadow
+            raycast={() => null}
+          >
+            <meshStandardMaterial
+              color={isColliding ? '#f87171' : accent.color}
+              roughness={accent.roughness ?? 0.55}
+              metalness={accent.metalness ?? 0.04}
+              transparent={isBeingMoved}
+              opacity={isBeingMoved ? 0.2 : 1}
+              emissive={emissiveColor}
+              emissiveIntensity={emissiveIntensity * 0.5}
+            />
+          </mesh>
+        );
+      })}
 
       {/* Active Motor / Axis Rotation Direction Indicator */}
       {driveIndicator && (
@@ -634,3 +719,5 @@ export function PartMesh({ part, solved, isColliding = false }: PartMeshProps) {
     </group>
   );
 }
+
+export const PartMesh = memo(PartMeshInner);

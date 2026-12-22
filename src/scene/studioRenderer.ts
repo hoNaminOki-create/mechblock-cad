@@ -8,7 +8,7 @@ import {
 } from '../catalog/partsCatalog';
 import { computeAssembly } from '../engine/kinematicsSolver';
 import type { PlacedPart, SolvedScene } from '../types/cad';
-import { getPartGeometry } from './partGeometries';
+import { getPartAccentMeshes, getPartGeometry } from './partGeometries';
 import { liveViewportCamera } from './viewportCameraRef';
 
 export type StudioBackdrop = 'studio_white' | 'studio_gray' | 'studio_dark' | 'transparent';
@@ -164,6 +164,20 @@ function buildStudioRig(
     mesh.matrix.copy(solved.worldMatrix);
     mesh.castShadow = shadows;
     mesh.receiveShadow = shadows;
+
+    const accents = getPartAccentMeshes(part.partTypeId);
+    for (const acc of accents) {
+      const accMat = new THREE.MeshStandardMaterial({
+        color: acc.color,
+        roughness: acc.roughness ?? 0.45,
+        metalness: acc.metalness ?? 0.05,
+      });
+      disposables.push(accMat);
+      const accMesh = new THREE.Mesh(acc.geometry, accMat);
+      accMesh.castShadow = shadows;
+      accMesh.receiveShadow = shadows;
+      mesh.add(accMesh);
+    }
 
     if (showEdges) {
       let edgeGeo = edgeGeoCache.get(part.partTypeId);

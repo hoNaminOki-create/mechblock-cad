@@ -18,6 +18,7 @@ import {
   applyDeltaToExtraRoots,
   applyPreviewMatricesToSolvedScene,
   buildAssemblyGraph,
+  computeClosestJointAlignment,
   computeConnectorSnapDelta,
   getConnectedGroup,
   getMovableGroupForDrag,
@@ -33,12 +34,21 @@ import {
   computeAssembly,
   computeDriverDeltaRad,
   computeDriverTimeForDeg,
+  findBestMultiPinAngleOffset,
   getDriverLimitsDeg,
+  isAxleOutOfPinHole,
   propagateManualGearDelta,
   resolveCoaxialDriveTarget,
   sanitizeJointTypeForConnectors,
   solveMultiJoint,
 } from '../engine/kinematicsSolver';
+import {
+  createInitialMindstormsProgram,
+  createMindstormsPresetSteps,
+  nextMindstormsStepId,
+  stepMindstormsProgram,
+  type MindstormsPresetId,
+} from '../engine/mindstormsProgram';
 import {
   computeFlushPinSlideOffset,
   detectInterferences,
@@ -63,6 +73,9 @@ import type {
   ConnectorRef,
   JointDraft,
   JointType,
+  MindstormsPort,
+  MindstormsProgramState,
+  MindstormsProgramStep,
   MotionDriver,
   ParentConnection,
   PlacedPart,
@@ -235,6 +248,7 @@ const INITIAL_JOINT_DRAFT: JointDraft = {
   jointType: 'revolute',
   angleOffsetDeg: 0,
   slideOffsetMm: 0,
+  axleSlideMode: 'snapped',
   flipped: false,
   solutionIndex: 0,
   isPreviewAnimating: false,
@@ -455,6 +469,25 @@ interface CadState {
   setPlaybackSpeed: (speed: number) => void;
   applyCurrentMotionPose: () => void;
   setDrivenAxisAngle: (instanceId: string, angleDeg: number) => void;
+
+  motorControlPanelOpen: boolean;
+  motorManualAnglesRad: Record<string, number>;
+  mindstormsProgram: MindstormsProgramState;
+  setMotorControlPanelOpen: (open: boolean) => void;
+  setMotorSpeed: (instanceId: string, speedRpm: number, enabled?: boolean) => void;
+  jogMotorAngle: (instanceId: string, deltaDeg: number) => void;
+  stopAllMotors: () => void;
+  updateMindstormsProgram: (patch: Partial<MindstormsProgramState>) => void;
+  setMindstormsPortBinding: (port: MindstormsPort, instanceId: string | null) => void;
+  addMindstormsStep: (step?: Partial<MindstormsProgramStep>) => void;
+  updateMindstormsStep: (stepId: string, patch: Partial<MindstormsProgramStep>) => void;
+  removeMindstormsStep: (stepId: string) => void;
+  moveMindstormsStep: (stepId: string, dir: -1 | 1) => void;
+  loadMindstormsPreset: (preset: MindstormsPresetId) => void;
+  startMindstormsProgram: () => void;
+  stopMindstormsProgram: () => void;
+  tickMindstormsProgram: (dtSec: number) => void;
+  spawnEv3DemoAssembly: () => void;
 
   undo: () => void;
   redo: () => void;
@@ -1221,8 +1254,8 @@ function inferDefaultJointType(
   conn1Type: ConnectorDef['type'],
   conn2Type: ConnectorDef['type'],
   _childCategory?: PlacedPart['partTypeId'] extends string ? string : never,
-  conn1LengthMm?: number,
-  conn2LengthMm?: number,
+  _conn1LengthMm?: number,
+  _conn2LengthMm?: number,
   isMotorOutput = false,
 ): JointType {
   if (isMotorOutput) return 'revolute';
@@ -1246,11 +1279,7 @@ function inferDefaultJointType(
     return 'rigid';
   }
   if (conn1Type === 'AXLE' || conn2Type === 'AXLE') {
-    const axleLen = conn1Type === 'AXLE' ? conn1LengthMm : conn2LengthMm;
-    if (axleLen !== undefined && axleLen <= STUD_PITCH + 0.5) {
-      return 'revolute';
-    }
-    return 'cylindrical';
+    return 'slider';
   }
   if (
     (conn1Type === 'PIN' && conn2Type === 'PIN_HOLE') ||
@@ -1375,6 +1404,332 @@ export const useCadStore = create<CadState>((set, get) => ({
   rightPanelOpen: true,
   motionBarOpen: true,
   renderModalOpen: false,
+  motorControlPanelOpen: false,
+  motorManualAnglesRad: {},
+  mindstormsProgram: createInitialMindstormsProgram(),
+
+  setMotorControlPanelOpen: (open) => set({ motorControlPanelOpen: open }),
+  setMotorSpeed: (instanceId, speedRpm, enabled) => {
+    set((prev) => {
+      const target = prev.parts[instanceId];
+      if (!target) return prev;
+      const absRpm = Math.abs(speedRpm);
+      const isEnabled = enabled ?? absRpm > 0;
+      const direction: 1 | -1 = speedRpm < 0 ? -1 : 1;
+      const nextDriver: MotionDriver = {
+        enabled: isEnabled && absRpm > 0,
+        rpm: Math.max(0, Math.min(180, absRpm || (target.driver?.rpm ?? 45))),
+        direction: speedRpm === 0 ? (target.driver?.direction ?? 1) : direction,
+        mode: target.driver?.mode ?? 'continuous',
+        ...(target.driver?.minDeg !== undefined ? { minDeg: target.driver.minDeg } : {}),
+        ...(target.driver?.maxDeg !== undefined ? { maxDeg: target.driver.maxDeg } : {}),
+      };
+      const nextParts: Record<string, PlacedPart> = {
+        ...prev.parts,
+        [instanceId]: { ...target, driver: nextDriver },
+      };
+      const anyActive = Object.values(nextParts).some((p) => p.driver?.enabled);
+      const computed = computeWithState(nextParts, prev.motionTimeSec);
+      return {
+        parts: nextParts,
+        isPlaying: isEnabled && absRpm > 0 ? true : anyActive ? prev.isPlaying : false,
+        computedAssembly: computed,
+        computeVersion: prev.computeVersion + 1,
+      };
+    });
+  },
+  jogMotorAngle: (instanceId, deltaDeg) => {
+    const state = get();
+    const motorPart = state.parts[instanceId];
+    if (!motorPart) return;
+    const def = PARTS_CATALOG[motorPart.partTypeId];
+    const deltaRad = (deltaDeg * Math.PI) / 180;
+    // Check if an axle is plugged into motorOutput; if so rotate it directly (driving connected gears!)
+    const outputChild = Object.values(state.parts).find((c) => {
+      if (c.parentConnection?.parentInstanceId !== instanceId) return false;
+      const pConn = def?.connectors.find((cn) => cn.id === c.parentConnection!.parentConnectorId);
+      return Boolean(pConn?.motorOutput);
+    });
+    if (outputChild?.parentConnection) {
+      state.updateParentConnection(
+        outputChild.instanceId,
+        { angleOffset: outputChild.parentConnection.angleOffset + deltaRad },
+        true,
+      );
+    }
+    set((prev) => ({
+      motorManualAnglesRad: {
+        ...prev.motorManualAnglesRad,
+        [instanceId]: (prev.motorManualAnglesRad[instanceId] ?? 0) + deltaRad,
+      },
+    }));
+  },
+  stopAllMotors: () => {
+    set((prev) => {
+      const nextParts = cloneParts(prev.parts);
+      for (const p of Object.values(nextParts)) {
+        if (p.driver?.enabled) {
+          p.driver = { ...p.driver, enabled: false };
+        }
+      }
+      return {
+        parts: nextParts,
+        isPlaying: false,
+        mindstormsProgram: { ...prev.mindstormsProgram, running: false, displayText: 'STOPPED' },
+        computedAssembly: computeWithState(nextParts, prev.motionTimeSec),
+        computeVersion: prev.computeVersion + 1,
+      };
+    });
+  },
+  updateMindstormsProgram: (patch) =>
+    set((prev) => ({ mindstormsProgram: { ...prev.mindstormsProgram, ...patch } })),
+  setMindstormsPortBinding: (port, instanceId) =>
+    set((prev) => ({
+      mindstormsProgram: {
+        ...prev.mindstormsProgram,
+        portBindings: { ...prev.mindstormsProgram.portBindings, [port]: instanceId },
+      },
+    })),
+  addMindstormsStep: (step) =>
+    set((prev) => ({
+      mindstormsProgram: {
+        ...prev.mindstormsProgram,
+        steps: [
+          ...prev.mindstormsProgram.steps,
+          {
+            id: nextMindstormsStepId(),
+            kind: step?.kind ?? 'motor_run',
+            port: step?.port ?? 'A',
+            speedRpm: step?.speedRpm ?? 60,
+            durationSec: step?.durationSec ?? 1.0,
+            targetDeg: step?.targetDeg ?? 90,
+            message: step?.message ?? 'HELLO',
+          },
+        ],
+      },
+    })),
+  updateMindstormsStep: (stepId, patch) =>
+    set((prev) => ({
+      mindstormsProgram: {
+        ...prev.mindstormsProgram,
+        steps: prev.mindstormsProgram.steps.map((st) =>
+          st.id === stepId ? { ...st, ...patch } : st,
+        ),
+      },
+    })),
+  removeMindstormsStep: (stepId) =>
+    set((prev) => ({
+      mindstormsProgram: {
+        ...prev.mindstormsProgram,
+        steps: prev.mindstormsProgram.steps.filter((st) => st.id !== stepId),
+        activeStepIndex: 0,
+      },
+    })),
+  moveMindstormsStep: (stepId, dir) =>
+    set((prev) => {
+      const arr = [...prev.mindstormsProgram.steps];
+      const idx = arr.findIndex((st) => st.id === stepId);
+      const nextIdx = idx + dir;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= arr.length) return prev;
+      [arr[idx], arr[nextIdx]] = [arr[nextIdx], arr[idx]];
+      return { mindstormsProgram: { ...prev.mindstormsProgram, steps: arr } };
+    }),
+  loadMindstormsPreset: (preset) =>
+    set((prev) => ({
+      mindstormsProgram: {
+        ...prev.mindstormsProgram,
+        running: false,
+        steps: createMindstormsPresetSteps(preset),
+        activeStepIndex: 0,
+        stepElapsedSec: 0,
+        displayText: 'READY',
+      },
+    })),
+  startMindstormsProgram: () =>
+    set((prev) => {
+      const nextBindings = { ...prev.mindstormsProgram.portBindings };
+      // Auto-bind unbound ports to available motors in scene order
+      const motorIds = Object.values(prev.parts)
+        .filter((p) => PARTS_CATALOG[p.partTypeId]?.connectors.some((c) => c.motorOutput))
+        .map((p) => p.instanceId);
+      const ports: MindstormsPort[] = ['A', 'B', 'C', 'D'];
+      let cursor = 0;
+      for (const port of ports) {
+        if (!nextBindings[port] || !prev.parts[nextBindings[port]!]) {
+          nextBindings[port] = null;
+          while (cursor < motorIds.length && Object.values(nextBindings).includes(motorIds[cursor])) {
+            cursor += 1;
+          }
+          if (cursor < motorIds.length) {
+            nextBindings[port] = motorIds[cursor++];
+          }
+        }
+      }
+      return {
+        isPlaying: true,
+        mindstormsProgram: {
+          ...prev.mindstormsProgram,
+          portBindings: nextBindings,
+          running: true,
+          activeStepIndex: 0,
+          stepElapsedSec: 0,
+          displayText: 'RUNNING',
+        },
+        statusMessage: {
+          type: 'success',
+          text: 'マインドストーム プログラムを実行中...',
+        },
+      };
+    }),
+  stopMindstormsProgram: () => {
+    get().stopAllMotors();
+  },
+  tickMindstormsProgram: (dtSec) => {
+    const prev = get();
+    if (!prev.mindstormsProgram.running) return;
+    const { nextState, portCommands } = stepMindstormsProgram(prev.mindstormsProgram, dtSec);
+    const cmdEntries = Object.entries(portCommands) as [
+      MindstormsPort,
+      { enabled: boolean; speedRpm: number },
+    ][];
+    if (cmdEntries.length === 0) {
+      set({ mindstormsProgram: nextState });
+      return;
+    }
+    let changed = false;
+    const nextParts = cloneParts(prev.parts);
+    for (const [port, cmd] of cmdEntries) {
+      const mId = nextState.portBindings[port];
+      if (!mId || !nextParts[mId]) continue;
+      changed = true;
+      nextParts[mId].driver = {
+        enabled: cmd.enabled && cmd.speedRpm !== 0,
+        rpm: Math.max(0, Math.min(180, Math.abs(cmd.speedRpm))),
+        direction: cmd.speedRpm < 0 ? -1 : 1,
+        mode: 'continuous',
+      };
+    }
+    set({
+      mindstormsProgram: nextState,
+      ...(changed
+        ? {
+            parts: nextParts,
+            computedAssembly: computeWithState(nextParts, prev.motionTimeSec),
+            computeVersion: prev.computeVersion + 1,
+          }
+        : {}),
+    });
+  },
+  spawnEv3DemoAssembly: () => {
+    get().pushHistorySnapshot();
+    const ev3Id = createInstanceId('electronics');
+    const motorAId = createInstanceId('electronics');
+    const motorBId = createInstanceId('electronics');
+    const axleAId = createInstanceId('axle');
+    const gearAId = createInstanceId('gear');
+    const gearBId = createInstanceId('gear');
+    const sensorId = createInstanceId('electronics');
+
+    const nextParts: Record<string, PlacedPart> = {
+      ...get().parts,
+      [ev3Id]: {
+        instanceId: ev3Id,
+        partTypeId: 'mindstorms_ev3_brick',
+        color: '#F4F4F4',
+        grounded: true,
+        rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      [motorAId]: {
+        instanceId: motorAId,
+        partTypeId: 'motor_ev3_large',
+        color: '#F4F4F4',
+        grounded: true,
+        rootTransform: { position: [72, -16, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+        driver: { enabled: false, rpm: 60, direction: 1, mode: 'continuous' },
+      },
+      [axleAId]: {
+        instanceId: axleAId,
+        partTypeId: 'axle_5L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: motorAId,
+          parentConnectorId: 'output_axle',
+          myConnectorId: 'axle_2',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+          axleSlideMode: 'snapped',
+        },
+        secondaryConstraints: [],
+      },
+      [gearAId]: {
+        instanceId: gearAId,
+        partTypeId: 'gear_16T',
+        color: '#A0A5A9',
+        parentConnection: {
+          parentInstanceId: axleAId,
+          parentConnectorId: 'axle_4',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+          axleSlideMode: 'snapped',
+        },
+        secondaryConstraints: [],
+      },
+      [gearBId]: {
+        instanceId: gearBId,
+        partTypeId: 'gear_16T',
+        color: '#6C6E68',
+        grounded: true,
+        rootTransform: { position: [108, -16, 16], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      [motorBId]: {
+        instanceId: motorBId,
+        partTypeId: 'motor_ev3_medium',
+        color: '#F4F4F4',
+        grounded: true,
+        rootTransform: { position: [-78, -20, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+        driver: { enabled: false, rpm: 75, direction: 1, mode: 'continuous' },
+      },
+      [sensorId]: {
+        instanceId: sensorId,
+        partTypeId: 'ev3_ultrasonic_sensor',
+        color: '#F4F4F4',
+        grounded: true,
+        rootTransform: { position: [0, 68, 8], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+    };
+    const aligned = alignMeshingGearPhases(nextParts, PARTS_CATALOG, [gearAId, gearBId]);
+    const computed = computeWithState(aligned, 0);
+    set((prev) => ({
+      parts: aligned,
+      selectedInstanceId: ev3Id,
+      selectedInstanceIds: [ev3Id],
+      motorControlPanelOpen: true,
+      mindstormsProgram: {
+        ...prev.mindstormsProgram,
+        portBindings: { A: motorAId, B: motorBId, C: null, D: null },
+        displayText: 'EV3 READY',
+      },
+      computedAssembly: computed,
+      computeVersion: prev.computeVersion + 1,
+      statusMessage: {
+        type: 'success',
+        text: 'EV3デモセットを配置しました（ポートA: ラージモーター / ポートB: ミディアムモーター）。',
+      },
+    }));
+  },
 
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
@@ -1876,6 +2231,22 @@ export const useCadStore = create<CadState>((set, get) => ({
     }
 
     let autoJoinedCount = 0;
+    let autoDetachedCount = 0;
+    // Auto-detach any AXLE <-> PIN_HOLE slider/cylindrical joints that slid completely out of the hole
+    for (const p of Object.values(nextParts)) {
+      if (!p.parentConnection) continue;
+      const parentP = nextParts[p.parentConnection.parentInstanceId];
+      if (!parentP) continue;
+      if (isAxleOutOfPinHole(parentP, p, PARTS_CATALOG, latest.solvedScene)) {
+        const solvedP = latest.solvedScene[p.instanceId];
+        if (solvedP) {
+          p.rootTransform = matrixToRootTransform(solvedP.worldMatrix);
+        }
+        p.parentConnection = null;
+        p.grounded = false;
+        autoDetachedCount += 1;
+      }
+    }
     if (state.autoPinJoinEnabled) {
       const aj = autoJoinNearbyFasteners(nextParts, PARTS_CATALOG, Array.from(movedIds));
       if (aj.joinedCount > 0) {
@@ -1893,14 +2264,21 @@ export const useCadStore = create<CadState>((set, get) => ({
       isDirty: false,
       computeVersion: s.computeVersion + 1,
       computedAssembly: finalComputed,
-      ...(autoJoinedCount > 0
+      ...(autoDetachedCount > 0
         ? {
             statusMessage: {
-              type: 'success' as const,
-              text: `リンク移動を確定し、ピン自動接合を行いました（${autoJoinedCount} 箇所）。`,
+              type: 'info' as const,
+              text: 'アクスルが穴から外れたため接続を解除しました。',
             },
           }
-        : {}),
+        : autoJoinedCount > 0
+          ? {
+              statusMessage: {
+                type: 'success' as const,
+                text: `リンク移動を確定し、ピン自動接合を行いました（${autoJoinedCount} 箇所）。`,
+              },
+            }
+          : {}),
     }));
   },
 
@@ -2762,16 +3140,39 @@ export const useCadStore = create<CadState>((set, get) => ({
     state.pushHistorySnapshot();
     const instanceId = createInstanceId(childDef.category);
 
+    let resolvedAngle = desiredAngle;
+    let multiPinMatched = 1;
+    const isMultiPinToHole =
+      childDef.connectors.filter((c) => c.type === 'PIN').length >= 2 &&
+      (parentConn.type === 'PIN_HOLE' || parentConn.type === 'AXLE_HOLE');
+    if (isMultiPinToHole && overrides?.angleOffset === undefined) {
+      const mp = findBestMultiPinAngleOffset(
+        parentPart,
+        parentConnectorId,
+        typeId,
+        compatibleConn.id,
+        PARTS_CATALOG,
+        state.parts,
+        desiredAngle,
+        resolvedOffset.slideOffset,
+        resolvedOffset.flipped,
+      );
+      resolvedAngle = mp.angleOffset;
+      multiPinMatched = mp.matchedPinCount;
+    }
+
     const rawJointType =
       overrides?.jointType ??
-      inferDefaultJointType(
-        compatibleConn.type,
-        parentConn.type,
-        childDef.category,
-        compatibleConn.length,
-        parentConn.length,
-        Boolean(compatibleConn.motorOutput || parentConn.motorOutput),
-      );
+      (multiPinMatched >= 2
+        ? 'rigid'
+        : inferDefaultJointType(
+            compatibleConn.type,
+            parentConn.type,
+            childDef.category,
+            compatibleConn.length,
+            parentConn.length,
+            Boolean(compatibleConn.motorOutput || parentConn.motorOutput),
+          ));
     const jointType = sanitizeJointTypeForConnectors(
       rawJointType,
       parentConn.type,
@@ -2780,6 +3181,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       compatibleConn,
     );
 
+    const involvesAxle = parentConn.type === 'AXLE' || compatibleConn.type === 'AXLE';
     const newPart: PlacedPart = {
       instanceId,
       partTypeId: typeId,
@@ -2789,8 +3191,9 @@ export const useCadStore = create<CadState>((set, get) => ({
         parentConnectorId,
         myConnectorId: compatibleConn.id,
         jointType,
-        angleOffset: desiredAngle,
+        angleOffset: resolvedAngle,
         slideOffset: resolvedOffset.slideOffset,
+        ...(involvesAxle ? { axleSlideMode: 'snapped' as const } : {}),
         flipped: resolvedOffset.flipped,
       },
       secondaryConstraints: [],
@@ -2909,6 +3312,39 @@ export const useCadStore = create<CadState>((set, get) => ({
         }
         nextParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, subtreeIds);
         computed = computeWithState(nextParts, 0, lockedForCompute);
+      }
+
+      // Auto-detach if an AXLE <-> PIN_HOLE slider/cylindrical joint slid completely out of the hole
+      const updatedChild = nextParts[instanceId];
+      const updatedParent = updatedChild?.parentConnection
+        ? nextParts[updatedChild.parentConnection.parentInstanceId]
+        : undefined;
+      if (
+        updatedChild &&
+        updatedParent &&
+        patch.slideOffset !== undefined &&
+        isAxleOutOfPinHole(updatedParent, updatedChild, PARTS_CATALOG, computed.solvedScene)
+      ) {
+        const solvedChild = computed.solvedScene[instanceId];
+        if (solvedChild) {
+          updatedChild.rootTransform = matrixToRootTransform(solvedChild.worldMatrix);
+        }
+        updatedChild.parentConnection = null;
+        updatedChild.grounded = false;
+        computed = computeWithState(nextParts, 0);
+        return {
+          isPlaying: false,
+          motionTimeSec: 0,
+          dragTarget: null,
+          isDirty: false,
+          computeVersion: prev.computeVersion + 1,
+          computedAssembly: computed,
+          parts: nextParts,
+          statusMessage: {
+            type: 'info',
+            text: 'アクスルが穴から外れたため接続を解除しました。',
+          },
+        };
       }
 
       return {
@@ -3313,6 +3749,27 @@ export const useCadStore = create<CadState>((set, get) => ({
       nextParts = rerootSubtreeAt(nextParts, PARTS_CATALOG, movingId);
     }
 
+    let resolvedAngle = desiredAngle;
+    let multiPinMatched = 1;
+    const isMultiPinToHole =
+      movingDef.connectors.filter((c) => c.type === 'PIN').length >= 2 &&
+      (parentConn.type === 'PIN_HOLE' || parentConn.type === 'AXLE_HOLE');
+    if (isMultiPinToHole) {
+      const mp = findBestMultiPinAngleOffset(
+        parentPart,
+        parentConnectorId,
+        movingPart.partTypeId,
+        chosenConn.id,
+        PARTS_CATALOG,
+        filteredParts,
+        desiredAngle,
+        resolvedOffset.slideOffset,
+        resolvedOffset.flipped,
+      );
+      resolvedAngle = mp.angleOffset;
+      multiPinMatched = mp.matchedPinCount;
+    }
+
     const parentConnWorldMatrix = solvedScene[parentInstanceId]?.connectors[parentConnectorId]?.worldMatrix;
     const movingConnWorldMatrix = solvedScene[movingId]?.connectors[chosenConn.id]?.worldMatrix;
     const deltaMatrix =
@@ -3320,7 +3777,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         ? computeConnectorSnapDelta(
             parentConnWorldMatrix,
             movingConnWorldMatrix,
-            desiredAngle,
+            resolvedAngle,
             {
               slideOffsetMm: resolvedOffset.slideOffset,
               flipZ: Boolean(resolvedOffset.flipped),
@@ -3335,15 +3792,17 @@ export const useCadStore = create<CadState>((set, get) => ({
         ? movingPart.parentConnection.jointType
         : undefined;
     const rawJointType =
-      existingJointType ??
-      inferDefaultJointType(
-        chosenConn.type,
-        parentConn.type,
-        movingDef.category,
-        chosenConn.length,
-        parentConn.length,
-        Boolean(chosenConn.motorOutput || parentConn.motorOutput),
-      );
+      multiPinMatched >= 2
+        ? 'rigid'
+        : existingJointType ??
+          inferDefaultJointType(
+            chosenConn.type,
+            parentConn.type,
+            movingDef.category,
+            chosenConn.length,
+            parentConn.length,
+            Boolean(chosenConn.motorOutput || parentConn.motorOutput),
+          );
     const sanitizedJointType = sanitizeJointTypeForConnectors(
       rawJointType,
       parentConn.type,
@@ -3351,6 +3810,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       parentConn,
       chosenConn,
     );
+    const involvesAxle = parentConn.type === 'AXLE' || chosenConn.type === 'AXLE';
 
     nextParts[movingId] = {
       ...nextParts[movingId],
@@ -3361,8 +3821,9 @@ export const useCadStore = create<CadState>((set, get) => ({
         parentConnectorId,
         myConnectorId: chosenConn.id,
         jointType: sanitizedJointType,
-        angleOffset: desiredAngle,
+        angleOffset: resolvedAngle,
         slideOffset: resolvedOffset.slideOffset,
+        ...(involvesAxle ? { axleSlideMode: 'snapped' as const } : {}),
         flipped: resolvedOffset.flipped,
       },
     };
@@ -4513,6 +4974,26 @@ export const useCadStore = create<CadState>((set, get) => ({
       };
     }
 
+    // Compute closest orientation to keep the moving part's existing world pose as unchanged as possible
+    let initialAngleOffsetDeg = 0;
+    let initialFlipped = false;
+    if (mode === 'replace') {
+      const movingRef = analysis.movingSide === 2 ? ref : component1;
+      const fixedRef = analysis.movingSide === 2 ? component1 : ref;
+      const fixedSolved = state.computedAssembly.solvedScene[fixedRef.instanceId]?.connectors[fixedRef.connectorId];
+      const movingSolved = state.computedAssembly.solvedScene[movingRef.instanceId]?.connectors[movingRef.connectorId];
+      if (fixedSolved && movingSolved) {
+        const isAxleToAxleHole =
+          (conn1.type === 'AXLE' && conn2.type === 'AXLE_HOLE') ||
+          (conn1.type === 'AXLE_HOLE' && conn2.type === 'AXLE');
+        const closest = computeClosestJointAlignment(fixedSolved, movingSolved, {
+          snapAngleRad: isAxleToAxleHole ? Math.PI / 2 : undefined,
+        });
+        initialAngleOffsetDeg = Math.round(((closest.angleOffset * 180) / Math.PI) * 10) / 10;
+        initialFlipped = closest.flipped;
+      }
+    }
+
     set({
       jointDraft: {
         ...state.jointDraft,
@@ -4520,8 +5001,9 @@ export const useCadStore = create<CadState>((set, get) => ({
         mode,
         jointType,
         slideOffsetMm,
-        angleOffsetDeg: 0,
-        flipped: false,
+        axleSlideMode: 'snapped',
+        angleOffsetDeg: initialAngleOffsetDeg,
+        flipped: initialFlipped,
         solutionIndex: 0,
       },
       statusMessage: previewMsg,
@@ -4542,6 +5024,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       jointType,
       angleOffsetDeg,
       slideOffsetMm,
+      axleSlideMode,
       flipped,
       solutionIndex,
     } = state.jointDraft;
@@ -4696,8 +5179,11 @@ export const useCadStore = create<CadState>((set, get) => ({
     }
 
     const desiredAngle = (angleOffsetDeg * Math.PI) / 180;
+    const isFreeAxleSlide =
+      axleSlideMode === 'free' &&
+      (conn1Def.type === 'AXLE' || conn2Def.type === 'AXLE');
     const resolvedOffset =
-      state.interferenceEnabled && slideOffsetMm === 0
+      state.interferenceEnabled && slideOffsetMm === 0 && !isFreeAxleSlide
         ? findCollisionFreeConnectorOffset(
             staticPartsForCollision,
             PARTS_CATALOG,
@@ -4756,6 +5242,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       movingConn,
     );
 
+    const involvesAxle = fixedConn?.type === 'AXLE' || movingConn?.type === 'AXLE';
     target.grounded = false;
     target.rootTransform = undefined;
     target.parentConnection = {
@@ -4765,6 +5252,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       jointType: sanitizedJointType,
       angleOffset: desiredAngle,
       slideOffset: resolvedOffset.slideOffset,
+      ...(involvesAxle ? { axleSlideMode: axleSlideMode ?? 'snapped' } : {}),
       flipped: resolvedOffset.flipped,
     };
     if (!analysis.sameGroup && rigidDeltaMatrix) {

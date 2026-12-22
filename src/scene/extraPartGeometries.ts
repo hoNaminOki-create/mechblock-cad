@@ -1014,6 +1014,145 @@ export function createElectronicsExtraGeometry(
     case 'color_sensor': {
       return new THREE.BoxGeometry(31 - insetMm * 2, 23 - insetMm * 2, 15.5 - insetMm * 2);
     }
+    case 'mindstorms_ev3_brick': {
+      const w = 72 - insetMm * 2;
+      const h = 104 - insetMm * 2;
+      const d = 40 - insetMm * 2;
+      if (insetMm > 0) return new THREE.BoxGeometry(w, h, d);
+      const bodyShape = createRoundedRectShape(w, h, 4.5);
+      const body = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: d - 1.0,
+        bevelEnabled: true,
+        bevelThickness: 0.5,
+        bevelSize: 0.4,
+        bevelSegments: 2,
+        curveSegments: 12,
+      });
+      body.translate(0, 0, -(d - 1.0) / 2);
+      const bezel = new THREE.BoxGeometry(w * 0.84, h * 0.88, 3.0);
+      bezel.translate(0, 2, d / 2 - 0.6);
+      const parts: THREE.BufferGeometry[] = [body, bezel];
+      for (const c of def.connectors) {
+        if (c.type !== 'PIN_HOLE') continue;
+        const boss = createHoleBoss(0, 0, 5.5, HOLE_RADIUS, 3.3);
+        if (Math.abs(c.localDirection[0]) > 0.7) boss.rotateY(Math.PI / 2);
+        boss.translate(...c.localPosition);
+        parts.push(boss);
+      }
+      return mergeNormalized(parts);
+    }
+    case 'mindstorms_nxt_brick': {
+      const w = 68 - insetMm * 2;
+      const h = 100 - insetMm * 2;
+      const d = 38 - insetMm * 2;
+      if (insetMm > 0) return new THREE.BoxGeometry(w, h, d);
+      const body = new THREE.ExtrudeGeometry(createRoundedRectShape(w, h, 5.0), {
+        depth: d - 1.0,
+        bevelEnabled: true,
+        bevelThickness: 0.5,
+        bevelSize: 0.4,
+        bevelSegments: 2,
+        curveSegments: 12,
+      });
+      body.translate(0, 0, -(d - 1.0) / 2);
+      const topRidge = new THREE.BoxGeometry(w * 0.78, h * 0.25, 4.0);
+      topRidge.translate(0, h * 0.34, d / 2 - 0.5);
+      const parts: THREE.BufferGeometry[] = [body, topRidge];
+      for (const c of def.connectors) {
+        if (c.type !== 'PIN_HOLE') continue;
+        const boss = createHoleBoss(0, 0, 5.5, HOLE_RADIUS, 3.3);
+        if (Math.abs(c.localDirection[0]) > 0.7) boss.rotateY(Math.PI / 2);
+        boss.translate(...c.localPosition);
+        parts.push(boss);
+      }
+      return mergeNormalized(parts);
+    }
+    case 'motor_nxt_servo': {
+      const w = 70;
+      const h = 34;
+      const d = 40;
+      if (insetMm > 0) {
+        return new THREE.BoxGeometry(w - insetMm * 2 - 4, h - insetMm * 2, d - insetMm * 2);
+      }
+      const rearBody = new THREE.BoxGeometry(44, 28, 28);
+      rearBody.translate(-12, 0, 0);
+      const frontBlock = new THREE.BoxGeometry(24, 34, 38);
+      frontBlock.translate(18, 0, 0);
+      const pod = new THREE.CylinderGeometry(12.2, 12.2, 42, 22);
+      pod.rotateX(Math.PI / 2);
+      pod.translate(2.5 * STUD_PITCH, 0, 0);
+      const parts: THREE.BufferGeometry[] = [rearBody, frontBlock, pod];
+      for (const c of def.connectors) {
+        if (c.type !== 'PIN_HOLE') continue;
+        parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], d + 0.4, HOLE_RADIUS, 3.3));
+      }
+      return mergeNormalized(parts);
+    }
+    case 'mindstorms_51515_hub': {
+      const w = 56 - insetMm * 2;
+      const h = 88 - insetMm * 2;
+      const d = 24 - insetMm * 2;
+      if (insetMm > 0) return new THREE.BoxGeometry(w, h, d);
+      const body = new THREE.ExtrudeGeometry(createRoundedRectShape(w, h, 4.0), {
+        depth: d - 0.8,
+        bevelEnabled: true,
+        bevelThickness: 0.4,
+        bevelSize: 0.3,
+        bevelSegments: 2,
+        curveSegments: 12,
+      });
+      body.translate(0, 0, -(d - 0.8) / 2);
+      const parts: THREE.BufferGeometry[] = [body];
+      for (const c of def.connectors) {
+        if (c.type !== 'PIN_HOLE') continue;
+        const boss = createHoleBoss(0, 0, 4.0, HOLE_RADIUS, 3.25);
+        if (Math.abs(c.localDirection[0]) > 0.7) boss.rotateY(Math.PI / 2);
+        else if (Math.abs(c.localDirection[1]) > 0.7) boss.rotateX(Math.PI / 2);
+        boss.translate(...c.localPosition);
+        parts.push(boss);
+      }
+      return mergeNormalized(parts);
+    }
+    case 'ev3_color_sensor': {
+      const w = 23.6 - insetMm * 2;
+      const h = 23.6 - insetMm * 2;
+      const d = 31.6 - insetMm * 2;
+      const body = new THREE.BoxGeometry(w, h, d);
+      if (insetMm > 0) return body;
+      const snout = new THREE.CylinderGeometry(7.2, 8.2, 8, 18);
+      snout.rotateX(Math.PI / 2);
+      snout.translate(0, 0, d / 2 + 2.0);
+      return mergeNormalized([body, snout]);
+    }
+    case 'ev3_ultrasonic_sensor': {
+      const w = 52 - insetMm * 2;
+      const h = 26 - insetMm * 2;
+      const d = 24 - insetMm * 2;
+      const body = new THREE.BoxGeometry(w, h, d);
+      if (insetMm > 0) return body;
+      const eyeL = new THREE.CylinderGeometry(10.5, 10.5, 12, 20);
+      eyeL.rotateX(Math.PI / 2);
+      eyeL.translate(-14, 0, d / 2 + 2);
+      const eyeR = eyeL.clone();
+      eyeR.translate(28, 0, 0);
+      return mergeNormalized([body, eyeL, eyeR]);
+    }
+    case 'ev3_touch_sensor': {
+      const w = 24 - insetMm * 2;
+      const h = 24 - insetMm * 2;
+      const d = 32 - insetMm * 2;
+      const body = new THREE.BoxGeometry(w, h, d);
+      if (insetMm > 0) return body;
+      const housing = new THREE.BoxGeometry(16, 16, 10);
+      housing.translate(0, 0, d / 2 + 2);
+      return mergeNormalized([body, housing]);
+    }
+    case 'ev3_gyro_sensor': {
+      const w = 24 - insetMm * 2;
+      const h = 24 - insetMm * 2;
+      const d = 24 - insetMm * 2;
+      return new THREE.BoxGeometry(w, h, d);
+    }
     default:
       return new THREE.BoxGeometry(16, 16, 16);
   }
@@ -1159,4 +1298,324 @@ export function createSpecialPartGeometry(
 
 export function createRoundedRectShapeWrapper(w: number, h: number, c: number): THREE.Shape {
   return createRoundedRectShape(w, h, c);
+}
+
+// ---------- Multi-Color Accent Sub-Meshes (Motors, Rotors, Mindstorms) ----------
+
+export interface PartAccentMesh {
+  geometry: THREE.BufferGeometry;
+  color: string;
+  roughness?: number;
+  metalness?: number;
+  isRotor?: boolean;
+  rotorOrigin?: [number, number, number];
+  rotorAxis?: [number, number, number];
+}
+
+const accentMeshCache = new Map<string, PartAccentMesh[]>();
+
+function makeRotorHubGeometry(
+  outerR: number,
+  depth: number,
+  withTick = true,
+): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+  s.holes.push(createCrossAxlePath(0));
+  const disc = new THREE.ExtrudeGeometry(s, {
+    depth: Math.max(1.2, depth - 0.2),
+    bevelEnabled: true,
+    bevelThickness: 0.1,
+    bevelSize: 0.08,
+    bevelSegments: 1,
+    curveSegments: 20,
+  });
+  disc.translate(0, 0, -(depth - 0.2) / 2);
+  if (!withTick) return disc;
+  const tick = new THREE.BoxGeometry(1.4, outerR * 0.6, depth + 0.5);
+  tick.translate(0, outerR * 0.62, 0);
+  return mergeNormalized([disc, tick]);
+}
+
+function buildAccentMeshesForPart(partTypeId: string): PartAccentMesh[] {
+  const dbg = '#6C6E68';
+  const blk = '#1B2A34';
+  const org = '#FE8A18';
+  const red = '#C91A09';
+  const azr = '#36AEBF';
+  const lcd = '#8FA08F';
+
+  switch (partTypeId) {
+    // Power Functions Motors: LBG front + DBG rear + Bright Orange rotating hub
+    case 'motor_m_pf': {
+      const rearAccent = new THREE.CylinderGeometry(11.6, 11.6, 20, 22);
+      rearAccent.rotateZ(Math.PI / 2);
+      rearAccent.translate(-13, 0, 0);
+      const rotor = makeRotorHubGeometry(6.0, 4.8);
+      rotor.rotateY(Math.PI / 2);
+      rotor.translate(3 * STUD_PITCH + 0.3, 0, 0);
+      return [
+        { geometry: rearAccent, color: dbg },
+        { geometry: rotor, color: org, isRotor: true, rotorOrigin: [3 * STUD_PITCH, 0, 0], rotorAxis: [1, 0, 0] },
+      ];
+    }
+    case 'motor_l_pf': {
+      const rearCap = new THREE.BoxGeometry(18, 23.6, 23.6);
+      rearCap.translate(-17, 0, 0);
+      const rotor = makeRotorHubGeometry(6.4, 5.0);
+      rotor.rotateY(Math.PI / 2);
+      rotor.translate(3.5 * STUD_PITCH + 0.3, 0, 0);
+      return [
+        { geometry: rearCap, color: dbg },
+        { geometry: rotor, color: org, isRotor: true, rotorOrigin: [3.5 * STUD_PITCH, 0, 0], rotorAxis: [1, 0, 0] },
+      ];
+    }
+    case 'motor_xl_pf': {
+      const drumTrim = new THREE.CylinderGeometry(18.9, 18.9, 18, 24);
+      drumTrim.rotateZ(Math.PI / 2);
+      drumTrim.translate(-14, 0, 0);
+      const rotor = makeRotorHubGeometry(7.0, 5.4);
+      rotor.rotateY(Math.PI / 2);
+      rotor.translate(3 * STUD_PITCH + 0.4, 0, 0);
+      return [
+        { geometry: drumTrim, color: dbg },
+        { geometry: rotor, color: org, isRotor: true, rotorOrigin: [3 * STUD_PITCH, 0, 0], rotorAxis: [1, 0, 0] },
+      ];
+    }
+    case 'motor_servo_pf': {
+      const midBand = new THREE.BoxGeometry(20, 32.0, 23.6);
+      const rotorF = makeRotorHubGeometry(6.2, 5.2);
+      rotorF.rotateY(Math.PI / 2);
+      rotorF.translate(3.5 * STUD_PITCH + 0.4, 0, 0);
+      const rotorB = makeRotorHubGeometry(6.2, 5.2);
+      rotorB.rotateY(Math.PI / 2);
+      rotorB.translate(-3.5 * STUD_PITCH - 0.4, 0, 0);
+      return [
+        { geometry: midBand, color: dbg },
+        { geometry: rotorF, color: org, isRotor: true, rotorOrigin: [3.5 * STUD_PITCH, 0, 0], rotorAxis: [1, 0, 0] },
+        { geometry: rotorB, color: org, isRotor: true, rotorOrigin: [-3.5 * STUD_PITCH, 0, 0], rotorAxis: [-1, 0, 0] },
+      ];
+    }
+
+    // Powered Up / Control+ Motors: LBG body + DBG rear/band + contrasting Orange rotor collar
+    case 'motor_m_pu':
+    case 'motor_l_pu':
+    case 'motor_xl_pu': {
+      const outX = partTypeId === 'motor_l_pu' ? 3.5 * STUD_PITCH : 3 * STUD_PITCH;
+      const rearH = partTypeId === 'motor_xl_pu' ? 34.4 : 20.0;
+      const rearCap = new THREE.BoxGeometry(12, rearH, rearH);
+      rearCap.translate(-outX + 7, 0, 0);
+      const rotor = makeRotorHubGeometry(partTypeId === 'motor_xl_pu' ? 7.4 : 6.6, 5.0);
+      rotor.rotateY(Math.PI / 2);
+      rotor.translate(outX + 0.4, 0, 0);
+      return [
+        { geometry: rearCap, color: dbg },
+        { geometry: rotor, color: org, isRotor: true, rotorOrigin: [outX, 0, 0], rotorAxis: [1, 0, 0] },
+      ];
+    }
+
+    // SPIKE / 51515 Angular Motors: White body + DBG bottom + Teal/Azure encoder disc + black zero mark
+    case 'motor_angular_large':
+    case 'motor_angular_medium':
+    case 'motor_angular_small': {
+      const ox =
+        partTypeId === 'motor_angular_large'
+          ? 2 * STUD_PITCH
+          : partTypeId === 'motor_angular_medium'
+            ? 1.5 * STUD_PITCH
+            : STUD_PITCH;
+      const baseW = partTypeId === 'motor_angular_large' ? 48 : partTypeId === 'motor_angular_medium' ? 40 : 32;
+      const lowerShell = new THREE.BoxGeometry(baseW, 10, 23.9);
+      lowerShell.translate(-4, -7.2, 0);
+      const discF = makeRotorHubGeometry(8.6, 3.8, false);
+      discF.translate(ox, 0, 13.0);
+      const discB = makeRotorHubGeometry(8.6, 3.8, false);
+      discB.translate(ox, 0, -13.0);
+      const rotorMerged = mergeNormalized([discF, discB]);
+      const zeroTick = new THREE.BoxGeometry(1.5, 4.4, 30.2);
+      zeroTick.translate(ox, 5.8, 0);
+      return [
+        { geometry: lowerShell, color: dbg },
+        { geometry: rotorMerged, color: azr, isRotor: true, rotorOrigin: [ox, 0, 0], rotorAxis: [0, 0, 1] },
+        { geometry: zeroTick, color: blk, isRotor: true, rotorOrigin: [ox, 0, 0], rotorAxis: [0, 0, 1] },
+      ];
+    }
+
+    // EV3 Large & Medium Motors: White shell + DBG trim + Bright Red rotating hub
+    case 'motor_ev3_large': {
+      const dbgTrim = new THREE.BoxGeometry(46, 8, 26.8);
+      dbgTrim.translate(-11, -10, 0);
+      const hub = makeRotorHubGeometry(11.4, 42.6);
+      hub.translate(2.5 * STUD_PITCH, 0, 0);
+      return [
+        { geometry: dbgTrim, color: dbg },
+        { geometry: hub, color: red, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, 0], rotorAxis: [0, 0, 1] },
+      ];
+    }
+    case 'motor_ev3_medium': {
+      const dbgTrim = new THREE.BoxGeometry(36, 9, 22.8);
+      dbgTrim.translate(-8, -7, 0);
+      const hub = makeRotorHubGeometry(9.4, 5.6);
+      hub.rotateY(Math.PI / 2);
+      hub.translate(3.5 * STUD_PITCH, 0, 0);
+      return [
+        { geometry: dbgTrim, color: dbg },
+        { geometry: hub, color: red, isRotor: true, rotorOrigin: [3 * STUD_PITCH, 0, 0], rotorAxis: [1, 0, 0] },
+      ];
+    }
+
+    // NXT Servo Motor: White/LBG body + DBG center + Bright Orange rotating hub
+    case 'motor_nxt_servo': {
+      const dbgMid = new THREE.BoxGeometry(44, 14, 28.8);
+      dbgMid.translate(-12, -8, 0);
+      const hub = makeRotorHubGeometry(11.2, 42.8);
+      hub.translate(2.5 * STUD_PITCH, 0, 0);
+      return [
+        { geometry: dbgMid, color: dbg },
+        { geometry: hub, color: org, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, 0], rotorAxis: [0, 0, 1] },
+      ];
+    }
+
+    // RC Buggy & Pullback Motor: contrasting rotor collars
+    case 'motor_rc_buggy': {
+      const canTrim = new THREE.CylinderGeometry(12.8, 12.8, 10, 22);
+      canTrim.rotateZ(Math.PI / 2);
+      canTrim.translate(-26, 0, -4);
+      const fastRotor = makeRotorHubGeometry(6.0, 4.8);
+      fastRotor.rotateY(Math.PI / 2);
+      fastRotor.translate(2.5 * STUD_PITCH + 2.8, 0, 0);
+      const slowRotor = makeRotorHubGeometry(6.0, 4.8);
+      slowRotor.rotateY(Math.PI / 2);
+      slowRotor.translate(2.5 * STUD_PITCH + 2.8, 0, -2 * STUD_PITCH);
+      return [
+        { geometry: canTrim, color: blk },
+        { geometry: fastRotor, color: org, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, 0], rotorAxis: [1, 0, 0] },
+        { geometry: slowRotor, color: red, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, -2 * STUD_PITCH], rotorAxis: [1, 0, 0] },
+      ];
+    }
+    case 'pullback_motor': {
+      const rotor = makeRotorHubGeometry(6.0, 4.6);
+      rotor.translate(0, -0.5 * STUD_PITCH, 18.4);
+      return [
+        { geometry: rotor, color: org, isRotor: true, rotorOrigin: [0, -0.5 * STUD_PITCH, 18.4], rotorAxis: [0, 0, 1] },
+      ];
+    }
+
+    // Mindstorms EV3 Intelligent Brick
+    case 'mindstorms_ev3_brick': {
+      const sideFrame = new THREE.BoxGeometry(73.2, 102, 22);
+      sideFrame.translate(0, 0, -9);
+      const screen = new THREE.BoxGeometry(46, 30, 1.8);
+      screen.translate(0, 24, 21.8);
+      const dpad = new THREE.BoxGeometry(28, 22, 2.2);
+      dpad.translate(0, -14, 21.8);
+      const okBtn = new THREE.BoxGeometry(10, 10, 3.0);
+      okBtn.translate(0, -14, 22.0);
+      return [
+        { geometry: sideFrame, color: dbg },
+        { geometry: screen, color: lcd },
+        { geometry: dpad, color: dbg },
+        { geometry: okBtn, color: blk },
+      ];
+    }
+
+    // Mindstorms NXT Intelligent Brick
+    case 'mindstorms_nxt_brick': {
+      const screen = new THREE.BoxGeometry(42, 28, 1.8);
+      screen.translate(0, 20, 20.0);
+      const enterBtn = new THREE.BoxGeometry(14, 14, 2.8);
+      enterBtn.translate(0, -14, 19.8);
+      const btnL = new THREE.BoxGeometry(10, 10, 2.0);
+      btnL.translate(-15, -14, 19.4);
+      const btnR = btnL.clone();
+      btnR.translate(30, 0, 0);
+      return [
+        { geometry: screen, color: lcd },
+        { geometry: enterBtn, color: org },
+        { geometry: mergeNormalized([btnL, btnR]), color: dbg },
+      ];
+    }
+
+    // Mindstorms 51515 / SPIKE Large Hub
+    case 'mindstorms_51515_hub':
+    case 'technic_hub_6port': {
+      const is51515 = partTypeId === 'mindstorms_51515_hub';
+      const w = is51515 ? 56 : 87;
+      const h = is51515 ? 88 : 55;
+      const d = is51515 ? 24 : 31;
+      const baseShell = new THREE.BoxGeometry(w - 1, h - 1, d * 0.42);
+      baseShell.translate(0, 0, -d * 0.3);
+      const ledDots: THREE.BufferGeometry[] = [];
+      for (let r = -2; r <= 2; r++) {
+        for (let c = -2; c <= 2; c++) {
+          const dot = new THREE.BoxGeometry(3.2, 3.2, 1.4);
+          dot.translate(c * 6.5, r * 6.5 + 8, d / 2 + 0.6);
+          ledDots.push(dot);
+        }
+      }
+      const pwrBtn = new THREE.CylinderGeometry(4.2, 4.2, 1.8, 16);
+      pwrBtn.rotateX(Math.PI / 2);
+      pwrBtn.translate(0, -h * 0.28, d / 2 + 0.6);
+      return [
+        { geometry: baseShell, color: azr },
+        { geometry: mergeNormalized(ledDots), color: '#FEF08A' },
+        { geometry: pwrBtn, color: blk },
+      ];
+    }
+
+    // EV3 Sensors
+    case 'ev3_color_sensor': {
+      const lens = new THREE.CylinderGeometry(5.2, 5.2, 2.2, 16);
+      lens.rotateX(Math.PI / 2);
+      lens.translate(0, 0, 21.2);
+      const trim = new THREE.BoxGeometry(24, 6, 8);
+      trim.translate(0, 9.5, 11);
+      return [
+        { geometry: lens, color: blk },
+        { geometry: trim, color: red },
+      ];
+    }
+    case 'ev3_ultrasonic_sensor': {
+      const ringL = new THREE.CylinderGeometry(8.2, 8.2, 2.2, 20);
+      ringL.rotateX(Math.PI / 2);
+      ringL.translate(-14, 0, 19.6);
+      const ringR = ringL.clone();
+      ringR.translate(28, 0, 0);
+      const innerL = new THREE.CylinderGeometry(5.8, 5.8, 2.8, 16);
+      innerL.rotateX(Math.PI / 2);
+      innerL.translate(-14, 0, 19.7);
+      const innerR = innerL.clone();
+      innerR.translate(28, 0, 0);
+      return [
+        { geometry: mergeNormalized([ringL, ringR]), color: red },
+        { geometry: mergeNormalized([innerL, innerR]), color: blk },
+      ];
+    }
+    case 'ev3_touch_sensor': {
+      const plunger = new THREE.BoxGeometry(10, 10, 8);
+      plunger.translate(0, 0, 21);
+      return [{ geometry: plunger, color: red }];
+    }
+    case 'ev3_gyro_sensor': {
+      const cap = new THREE.BoxGeometry(18, 18, 2.5);
+      cap.translate(0, 0, 12.2);
+      const arrow = new THREE.BoxGeometry(10, 3, 1.2);
+      arrow.translate(0, 0, 13.6);
+      return [
+        { geometry: cap, color: dbg },
+        { geometry: arrow, color: red },
+      ];
+    }
+
+    default:
+      return [];
+  }
+}
+
+export function getPartAccentMeshes(partTypeId: string): PartAccentMesh[] {
+  const cached = accentMeshCache.get(partTypeId);
+  if (cached) return cached;
+  const meshes = buildAccentMeshesForPart(partTypeId);
+  accentMeshCache.set(partTypeId, meshes);
+  return meshes;
 }

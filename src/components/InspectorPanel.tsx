@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import {
   COLOR_BY_HEX,
   getAvailableColorsForPart,
+  isHalfThicknessPart,
   isMotorPart,
   PARTS_CATALOG,
   PARTS_LIST,
@@ -405,7 +406,7 @@ export function InspectorPanel() {
                           true,
                         )
                       }
-                      title="向きを180°反転"
+                      title="反転位置に配置"
                       className="p-1 rounded border border-neutral-300 hover:bg-neutral-100 text-neutral-700 cursor-pointer"
                     >
                       <FlipHorizontal2 className="w-3.5 h-3.5" />
@@ -1709,22 +1710,71 @@ export function InspectorPanel() {
                             </div>
                           </div>
 
-                          {/* Axial Insertion / Slide Offset */}
-                          <SlideOffsetControl
-                            label="軸挿入 / スライド"
-                            valueMm={item.pc.slideOffset}
-                            minMm={-40}
-                            maxMm={40}
-                            disabled={!itemCanSlide}
-                            accentClass="accent-red-600"
-                            onCommitStart={() => pushHistorySnapshot()}
-                            onChange={(mm) =>
-                              updateParentConnection(item.ownerId, { slideOffset: mm })
-                            }
-                            onQuickCommit={(mm) =>
-                              updateParentConnection(item.ownerId, { slideOffset: mm }, true)
-                            }
-                          />
+                          {/* Axial Insertion / Slide Offset (always enabled for axles so users can position them freely or snapped) */}
+                          {(() => {
+                            const ownerPart = parts[item.ownerId];
+                            const ownerDef = ownerPart ? PARTS_CATALOG[ownerPart.partTypeId] : undefined;
+                            const parentP = parts[item.pc.parentInstanceId];
+                            const parentD = parentP ? PARTS_CATALOG[parentP.partTypeId] : undefined;
+                            const ownerConnD = ownerDef?.connectors.find((c) => c.id === item.pc.myConnectorId);
+                            const parentConnD = parentD?.connectors.find((c) => c.id === item.pc.parentConnectorId);
+                            const hasAxle = ownerConnD?.type === 'AXLE' || parentConnD?.type === 'AXLE';
+                            const axleD = ownerConnD?.type === 'AXLE' ? ownerDef : parentConnD?.type === 'AXLE' ? parentD : undefined;
+                            const slideMax = Math.max(40, Math.round((axleD?.lengthStuds ?? 5) * 8));
+                            const halfThick = isHalfThicknessPart(ownerDef) || isHalfThicknessPart(parentD);
+                            const axleMode = item.pc.axleSlideMode ?? 'snapped';
+                            return (
+                              <div className="space-y-1.5">
+                                {hasAxle && (
+                                  <div className="grid grid-cols-2 gap-1 bg-neutral-100 p-0.5 rounded border border-neutral-200">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateParentConnection(item.ownerId, { axleSlideMode: 'snapped' }, true)
+                                      }
+                                      className={`py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                                        axleMode === 'snapped'
+                                          ? 'bg-neutral-900 text-white'
+                                          : 'text-neutral-600 hover:text-neutral-950'
+                                      }`}
+                                    >
+                                      スナップ固定
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateParentConnection(item.ownerId, { axleSlideMode: 'free' }, true)
+                                      }
+                                      className={`py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                                        axleMode === 'free'
+                                          ? 'bg-red-600 text-white'
+                                          : 'text-neutral-600 hover:text-neutral-950'
+                                      }`}
+                                    >
+                                      自由位置固定
+                                    </button>
+                                  </div>
+                                )}
+                                <SlideOffsetControl
+                                  label="軸挿入 / スライド"
+                                  valueMm={item.pc.slideOffset}
+                                  minMm={-slideMax}
+                                  maxMm={slideMax}
+                                  defaultStepMm={halfThick ? 2 : 4}
+                                  freeMode={hasAxle && axleMode === 'free'}
+                                  disabled={!itemCanSlide && !hasAxle}
+                                  accentClass="accent-red-600"
+                                  onCommitStart={() => pushHistorySnapshot()}
+                                  onChange={(mm) =>
+                                    updateParentConnection(item.ownerId, { slideOffset: mm })
+                                  }
+                                  onQuickCommit={(mm) =>
+                                    updateParentConnection(item.ownerId, { slideOffset: mm }, true)
+                                  }
+                                />
+                              </div>
+                            );
+                          })()}
 
                           {/* Selected Part's Connector ID for this joint */}
                           <div>
@@ -1752,25 +1802,21 @@ export function InspectorPanel() {
                             </select>
                           </div>
 
-                          {/* Flipped Toggle */}
-                          <label className="flex items-center justify-between text-xs text-neutral-800 pt-1 cursor-pointer">
-                            <span className="flex items-center gap-1.5">
-                              <FlipHorizontal2 className="w-3.5 h-3.5 text-neutral-500" />
-                              向きを反転 (180°)
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={Boolean(item.pc.flipped)}
-                              onChange={(e) =>
-                                updateParentConnection(
-                                  item.ownerId,
-                                  { flipped: e.target.checked },
-                                  true,
-                                )
-                              }
-                              className="accent-red-600"
-                            />
-                          </label>
+                          {/* Flipped placement action button */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateParentConnection(
+                                item.ownerId,
+                                { flipped: !item.pc.flipped },
+                                true,
+                              )
+                            }
+                            className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded text-xs font-medium bg-neutral-100 hover:bg-neutral-200 text-neutral-900 border border-neutral-300 cursor-pointer"
+                          >
+                            <FlipHorizontal2 className="w-3.5 h-3.5 text-neutral-600" />
+                            <span>反転位置に配置</span>
+                          </button>
                         </div>
                       )}
 
@@ -1864,6 +1910,17 @@ export function InspectorPanel() {
                       {def.motorSpec.label} (推奨 {def.motorSpec.defaultRpm} RPM)
                     </span>
                   </div>
+                )}
+
+                {(isSelectedMotor || def.mindstormsHub) && (
+                  <button
+                    type="button"
+                    onClick={() => useCadStore.getState().setMotorControlPanelOpen(true)}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[11px] font-semibold bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer"
+                  >
+                    <Cpu className="w-3.5 h-3.5 text-red-400" />
+                    <span>モーター操作 / マインドストームプログラムを開く</span>
+                  </button>
                 )}
 
                 {isSelectedMotor && !canDrive && (

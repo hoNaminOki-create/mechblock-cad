@@ -226,6 +226,7 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
     key: string;
     result: { position: [number, number, number]; hasCollision: boolean };
   } | null>(null);
+  const frameEvalKeyRef = useRef<string>('');
   const evaluateAtCursorRef = useRef<() => SnapTarget | null>(() => null);
 
   const excludedIds = useMemo(() => {
@@ -794,6 +795,29 @@ export function GhostPartMesh({ solvedScene }: GhostPartMeshProps) {
   evaluateAtCursorRef.current = evaluateAtCurrentCursor;
 
   useFrame(() => {
+    if (!isActive) return;
+    const c = cursorNdcRef.current;
+    const key = [
+      c.inside ? 1 : 0,
+      c.x.toFixed(4),
+      c.y.toFixed(4),
+      camera.position.x.toFixed(2),
+      camera.position.y.toFixed(2),
+      camera.position.z.toFixed(2),
+      camera.quaternion.x.toFixed(4),
+      camera.quaternion.y.toFixed(4),
+      camera.quaternion.z.toFixed(4),
+      camera.quaternion.w.toFixed(4),
+      ghostPartTypeId,
+      placeAngleOffset.toFixed(4),
+      placeSlideOffset.toFixed(2),
+      placeFlipped ? 1 : 0,
+      placeConnectorIndex,
+      movingInstanceId ?? '',
+      Object.keys(parts).length,
+    ].join('|');
+    if (key === frameEvalKeyRef.current) return;
+    frameEvalKeyRef.current = key;
     evaluateAtCursorRef.current();
   });
 
