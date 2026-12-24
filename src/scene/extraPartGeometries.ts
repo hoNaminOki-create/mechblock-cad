@@ -773,8 +773,46 @@ export function createElectronicsExtraGeometry(
 ): THREE.BufferGeometry {
   switch (kind) {
     case 'actuator_bracket': {
-      const base = new THREE.BoxGeometry(24 - insetMm * 2, 16 - insetMm * 2, 14 - insetMm * 2);
-      return base;
+      // Authentic LEGO 61904 U-shaped linear actuator trunnion holder
+      if (insetMm > 0) {
+        return new THREE.BoxGeometry(24 - insetMm * 2, 16 - insetMm * 2, 14 - insetMm * 2);
+      }
+      const uShape = createRoundedRectShape(23.6, 8.0, 2.4);
+      const backHole = new THREE.Path();
+      backHole.absarc(0, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+      uShape.holes.push(backHole);
+      const base = new THREE.ExtrudeGeometry(uShape, {
+        depth: 10.6,
+        bevelEnabled: true,
+        bevelThickness: 0.2,
+        bevelSize: 0.14,
+        bevelSegments: 2,
+        curveSegments: 18,
+      });
+      base.translate(0, -STUD_PITCH, -5.3);
+
+      const armShape = createRoundedRectShape(7.6, 15.6, 3.6);
+      const pivHole = new THREE.Path();
+      pivHole.absarc(0, 4.0, HOLE_RADIUS, 0, Math.PI * 2, true);
+      armShape.holes.push(pivHole);
+      const armL = new THREE.ExtrudeGeometry(armShape, {
+        depth: 7.4,
+        bevelEnabled: true,
+        bevelThickness: 0.18,
+        bevelSize: 0.12,
+        bevelSegments: 2,
+        curveSegments: 20,
+      });
+      armL.translate(-STUD_PITCH, -4.0, -3.7);
+      const armR = armL.clone();
+      armR.translate(2 * STUD_PITCH, 0, 0);
+
+      // Curved saddle cradling the actuator cylinder
+      const saddle = new THREE.CylinderGeometry(6.8, 6.8, 7.6, 20, 1, false, Math.PI, Math.PI);
+      saddle.rotateZ(Math.PI / 2);
+      saddle.rotateX(Math.PI);
+      saddle.translate(0, -5.5, 0);
+      return mergeNormalized([base, armL, armR, saddle]);
     }
     case 'pneumatic_tee': {
       const main = new THREE.CylinderGeometry(2.5 - insetMm * 0.4, 2.5 - insetMm * 0.4, 14 - insetMm, 12);
@@ -938,16 +976,103 @@ export function createElectronicsExtraGeometry(
         collar.translate(w / 2 + 1.0, 0, 0);
         parts.push(rearBody, midBezel, collar);
       } else {
-        // Authentic EV3 Large Motor: L-shaped shell + tall cylindrical perpendicular rotating pod
-        const rearBody = new THREE.BoxGeometry(46, 26, 26);
-        rearBody.translate(-11, 0, 0);
-        const topCowling = new THREE.BoxGeometry(34, 6, 22);
-        topCowling.translate(-8, 12, 0);
-        const neck = new THREE.BoxGeometry(16, 24, 30);
-        neck.translate(12, 0, 0);
-        const sidePod = makeAxleCollar(12.2, d + 4.0);
-        sidePod.translate(2.5 * STUD_PITCH, 0, 0);
-        parts.push(rearBody, topCowling, neck, sidePod);
+        // Ultra-detailed authentic LEGO EV3 Large Motor (45502 / 95658)
+        const partsWhite: THREE.BufferGeometry[] = [];
+        // Rounded beveled rear upper motor housing (white cowling)
+        const upperShellShape = createRoundedRectShape(26.5, 21.5, 4.2);
+        const upperShell = new THREE.ExtrudeGeometry(upperShellShape, {
+          depth: 41.0,
+          bevelEnabled: true,
+          bevelThickness: 0.8,
+          bevelSize: 0.5,
+          bevelSegments: 2,
+          curveSegments: 18,
+        });
+        upperShell.rotateY(Math.PI / 2);
+        upperShell.translate(-32.5, 3.8, 0);
+        partsWhite.push(upperShell);
+
+        // Top stepped cooling/grip ribs
+        for (let i = 0; i < 3; i++) {
+          const rib = new THREE.BoxGeometry(26.0, 1.4, 2.0);
+          rib.translate(-12.5, 14.3, -6.0 + i * 6.0);
+          partsWhite.push(rib);
+        }
+
+        // Sloped side cheeks transitioning rear motor shell into cylindrical gearhead turret
+        const neckShape = new THREE.Shape();
+        neckShape.moveTo(0, -10.5);
+        neckShape.lineTo(14.5, -13.5);
+        neckShape.lineTo(14.5, 13.5);
+        neckShape.lineTo(0, 14.5);
+        neckShape.closePath();
+        const neck = new THREE.ExtrudeGeometry(neckShape, {
+          depth: 29.0,
+          bevelEnabled: true,
+          bevelThickness: 0.5,
+          bevelSize: 0.35,
+          bevelSegments: 2,
+          curveSegments: 12,
+        });
+        neck.translate(5.5, 0, -14.5);
+        partsWhite.push(neck);
+
+        // Tall rounded cylindrical front gearhead turret framing the red rotating hub
+        const turretOuter = makeAxleCollar(14.8, 39.2);
+        turretOuter.translate(2.5 * STUD_PITCH, 0, 0);
+        partsWhite.push(turretOuter);
+
+        // Upper rounded protective brow over the rotary pod
+        const brow = new THREE.CylinderGeometry(15.2, 15.2, 24.0, 28, 1, false, -Math.PI * 0.15, Math.PI * 1.3);
+        brow.rotateX(Math.PI / 2);
+        brow.rotateZ(Math.PI * 0.5);
+        brow.translate(2.5 * STUD_PITCH, 0.2, 0);
+        partsWhite.push(brow);
+
+        // Twin rear mounting flange ears (with punched Z pin holes)
+        const rearEarShape = createRoundedRectShape(11.0, 24.0, 3.6);
+        for (const hy of [-STUD_PITCH, STUD_PITCH]) {
+          const h = new THREE.Path();
+          h.absarc(-1.0, hy, HOLE_RADIUS, 0, Math.PI * 2, true);
+          rearEarShape.holes.push(h);
+        }
+        const rearFlange = new THREE.ExtrudeGeometry(rearEarShape, {
+          depth: 7.4,
+          bevelEnabled: true,
+          bevelThickness: 0.2,
+          bevelSize: 0.15,
+          bevelSegments: 2,
+          curveSegments: 16,
+        });
+        rearFlange.translate(-4 * STUD_PITCH + 1.0, 0, -3.7);
+        partsWhite.push(rearFlange);
+
+        // Front dual-hole lower mounting foot (authentic EV3 2x3 foot along Y at x = +16, y = -16)
+        const footShape = createRoundedRectShape(8.0, 24.0, 3.2);
+        for (const fz of [-STUD_PITCH, STUD_PITCH]) {
+          const fh = new THREE.Path();
+          fh.absarc(0, fz, HOLE_RADIUS, 0, Math.PI * 2, true);
+          footShape.holes.push(fh);
+        }
+        const frontFoot = new THREE.ExtrudeGeometry(footShape, {
+          depth: 7.6,
+          bevelEnabled: true,
+          bevelThickness: 0.2,
+          bevelSize: 0.14,
+          bevelSegments: 2,
+          curveSegments: 18,
+        });
+        frontFoot.rotateX(Math.PI / 2);
+        frontFoot.translate(2 * STUD_PITCH, -2 * STUD_PITCH + 3.8, 0);
+        partsWhite.push(frontFoot);
+
+        // Recessed side mounting bosses matching mount_0 / mount_1
+        for (const c of def.connectors) {
+          if (c.id === 'mount_0' || c.id === 'mount_1') {
+            partsWhite.push(createHoleBoss(c.localPosition[0], c.localPosition[1], 27.6, HOLE_RADIUS, 3.35));
+          }
+        }
+        return mergeNormalized(partsWhite);
       }
       for (const c of def.connectors) {
         if (c.type === 'PIN_HOLE') {
@@ -1441,15 +1566,84 @@ function buildAccentMeshesForPart(partTypeId: string): PartAccentMesh[] {
       ];
     }
 
-    // EV3 Large & Medium Motors: White shell + DBG trim + Bright Red rotating hub
+    // EV3 Large & Medium Motors: White shell + DBG trim + Bright Red 4-hole rotating hub
     case 'motor_ev3_large': {
-      const dbgTrim = new THREE.BoxGeometry(46, 8, 26.8);
-      dbgTrim.translate(-11, -10, 0);
-      const hub = makeRotorHubGeometry(11.4, 42.6);
-      hub.translate(2.5 * STUD_PITCH, 0, 0);
+      // Lower Dark Bluish Gray chassis shell
+      const lowerShell = new THREE.ExtrudeGeometry(createRoundedRectShape(26.8, 10.5, 3.0), {
+        depth: 42.0,
+        bevelEnabled: true,
+        bevelThickness: 0.4,
+        bevelSize: 0.3,
+        bevelSegments: 2,
+        curveSegments: 16,
+      });
+      lowerShell.rotateY(Math.PI / 2);
+      lowerShell.translate(-32.8, -8.5, 0);
+
+      // Rear angled RJ12 cable port shroud
+      const portShroud = new THREE.BoxGeometry(11.5, 16.0, 20.5);
+      portShroud.translate(-31.5, -1.5, 0);
+
+      // Side dark gray accent stripes + gearhead lower collar
+      const collarTrim = new THREE.CylinderGeometry(14.9, 14.9, 16.0, 26);
+      collarTrim.rotateX(Math.PI / 2);
+      collarTrim.translate(2.5 * STUD_PITCH, -0.5, 0);
+      const dbgMerged = mergeNormalized([lowerShell, portShroud, collarTrim]);
+
+      // Black recessed RJ12 jack cavity & side detail panels
+      const rj12Port = new THREE.BoxGeometry(3.2, 8.2, 11.4);
+      rj12Port.translate(-37.2, -1.2, 0);
+      const sideRecessL = new THREE.BoxGeometry(20.0, 3.4, 1.2);
+      sideRecessL.translate(-12.0, 3.8, 13.8);
+      const sideRecessR = sideRecessL.clone();
+      sideRecessR.translate(0, 0, -27.6);
+      const blkMerged = mergeNormalized([rj12Port, sideRecessL, sideRecessR]);
+
+      // Authentic EV3 Red dual-sided rotary hub: central cross-axle + 4 radial pin holes at r=8mm
+      const hubShape = new THREE.Shape();
+      hubShape.absarc(0, 0, 12.1, 0, Math.PI * 2, false);
+      hubShape.holes.push(createCrossAxlePath(0));
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2;
+        const pinH = new THREE.Path();
+        pinH.absarc(Math.cos(ang) * STUD_PITCH, Math.sin(ang) * STUD_PITCH, HOLE_RADIUS, 0, Math.PI * 2, true);
+        hubShape.holes.push(pinH);
+      }
+      const hubWheel = new THREE.ExtrudeGeometry(hubShape, {
+        depth: 42.4,
+        bevelEnabled: true,
+        bevelThickness: 0.25,
+        bevelSize: 0.2,
+        bevelSegments: 2,
+        curveSegments: 28,
+      });
+      hubWheel.translate(2.5 * STUD_PITCH, 0, -21.2);
+
+      // Black zero-position alignment tick rotating with the red hub
+      const zeroMark = new THREE.BoxGeometry(1.6, 3.2, 43.4);
+      zeroMark.translate(2.5 * STUD_PITCH, 10.6, 0);
+
       return [
-        { geometry: dbgTrim, color: dbg },
-        { geometry: hub, color: red, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, 0], rotorAxis: [0, 0, 1] },
+        { geometry: dbgMerged, color: dbg, roughness: 0.36, metalness: 0.04 },
+        { geometry: blkMerged, color: blk, roughness: 0.42, metalness: 0.08 },
+        {
+          geometry: hubWheel,
+          color: red,
+          roughness: 0.32,
+          metalness: 0.04,
+          isRotor: true,
+          rotorOrigin: [2.5 * STUD_PITCH, 0, 0],
+          rotorAxis: [0, 0, 1],
+        },
+        {
+          geometry: zeroMark,
+          color: blk,
+          roughness: 0.4,
+          metalness: 0.05,
+          isRotor: true,
+          rotorOrigin: [2.5 * STUD_PITCH, 0, 0],
+          rotorAxis: [0, 0, 1],
+        },
       ];
     }
     case 'motor_ev3_medium': {
@@ -1604,6 +1798,54 @@ function buildAccentMeshesForPart(partTypeId: string): PartAccentMesh[] {
       return [
         { geometry: cap, color: dbg },
         { geometry: arrow, color: red },
+      ];
+    }
+
+    // Linear Actuators (DBG telescoping piston rod, front fork clevis, and clutch collar)
+    case 'linear_actuator_large':
+    case 'linear_actuator_long':
+    case 'linear_actuator_mini': {
+      const lenStuds = partTypeId === 'linear_actuator_long' ? 14 : partTypeId === 'linear_actuator_mini' ? 7 : 11;
+      const tipX = ((lenStuds - 1) / 2) * STUD_PITCH;
+      const baseX = -tipX;
+      const driveX = partTypeId === 'linear_actuator_mini' ? -2 * STUD_PITCH : baseX + 1.5 * STUD_PITCH;
+      const barrelEndX = baseX + (lenStuds * STUD_PITCH) * 0.62;
+      const rodLen = Math.max(8.0, tipX - barrelEndX + 2.0);
+      const rod = new THREE.CylinderGeometry(2.35, 2.35, rodLen, 20);
+      rod.rotateZ(Math.PI / 2);
+      rod.translate((barrelEndX + tipX) * 0.5 - 1.0, 0, 0);
+
+      // Front clevis/fork tip housing with through pin hole at tipX
+      const clevisShape = createStadiumShape(2.2, 3.6);
+      const tipHole = new THREE.Path();
+      tipHole.absarc(2.2, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+      clevisShape.holes.push(tipHole);
+      const clevis = new THREE.ExtrudeGeometry(clevisShape, {
+        depth: 7.4,
+        bevelEnabled: true,
+        bevelThickness: 0.16,
+        bevelSize: 0.12,
+        bevelSegments: 2,
+        curveSegments: 18,
+      });
+      clevis.translate(tipX - 2.2, 0, -3.7);
+
+      // Rear trunnion axle collar ring
+      const collar = new THREE.CylinderGeometry(5.6, 5.6, 3.6, 22);
+      collar.rotateZ(Math.PI / 2);
+      collar.translate(driveX + 2.8, 0, 0);
+
+      const frontSeal = new THREE.CylinderGeometry(4.3, 4.3, 2.2, 22);
+      frontSeal.rotateZ(Math.PI / 2);
+      frontSeal.translate(barrelEndX - 0.5, 0, 0);
+
+      const clutchBand = new THREE.CylinderGeometry(4.9, 4.9, 1.4, 22);
+      clutchBand.rotateZ(Math.PI / 2);
+      clutchBand.translate(driveX + 6.0, 0, 0);
+
+      return [
+        { geometry: mergeNormalized([rod, clevis, collar, frontSeal]), color: dbg, roughness: 0.36, metalness: 0.08 },
+        { geometry: clutchBand, color: blk, roughness: 0.45, metalness: 0.1 },
       ];
     }
 

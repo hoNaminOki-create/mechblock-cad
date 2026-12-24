@@ -49,6 +49,13 @@ export type PartCategory =
   | 'electronics'
   | 'slider';
 
+export interface CustomGridCell {
+  x: number;
+  y: number;
+  kind: 'PIN_HOLE' | 'AXLE_HOLE' | 'SOLID';
+  axis?: 'Z' | 'Y' | 'X';
+}
+
 export interface PartDefinition {
   id: string;
   name: string;
@@ -112,6 +119,7 @@ export interface PartDefinition {
     roundHole?: boolean;
     pinCount?: number;
     holeCount?: number;
+    gridCells?: CustomGridCell[];
   };
 }
 

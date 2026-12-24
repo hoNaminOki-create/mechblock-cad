@@ -1,5 +1,6 @@
 import type { PartDefinition } from '../../types/cad';
 import {
+  antiStudConn,
   axleHole,
   createPartsFromSpecs,
   gearTeethConn,
@@ -19,7 +20,7 @@ const GEAR_SPECS: ParametricPartSpec[] = [
   { kind: 'gear', teeth: 40, id: 'gear_40T', name: '平歯車 40歯（40T）', catalogNumber: 198, designId: '3649', elementId: '4285634', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 12, doubleBevel: true, id: 'double_bevel_12T', name: 'ダブルベベルギア 12歯（12T）', catalogNumber: 199, designId: '32270', elementId: '4177431', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 20, doubleBevel: true, id: 'double_bevel_20T', name: 'ダブルベベルギア 20歯（20T）', catalogNumber: 200, designId: '32269', elementId: '4177430', subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 28, doubleBevel: true, id: 'gear_28T', name: 'ダブルベベルギア 28歯（28T）', catalogNumber: 201, designId: '46372', elementId: '6093977', subcategory: SUB_GEAR },
+  { kind: 'gear', teeth: 28, doubleBevel: true, id: 'gear_28T', name: 'ダブルベベルギア 28歯（28T）', catalogNumber: 201, designId: '46372', elementId: '6259270', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 36, doubleBevel: true, id: 'double_bevel_36T', name: 'ダブルベベルギア 36歯（36T）', catalogNumber: 202, designId: '32498', elementId: '4211566', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 12, bevel: true, id: 'bevel_12T', name: 'シングルベベルギア 12歯（12T）', catalogNumber: 203, designId: '6589', elementId: '4565452', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 20, bevel: true, id: 'bevel_20T', name: 'シングルベベルギア 20歯（20T）', catalogNumber: 204, designId: '32198', elementId: '4514554', subcategory: SUB_GEAR },
@@ -27,7 +28,7 @@ const GEAR_SPECS: ParametricPartSpec[] = [
   { kind: 'gear', teeth: 20, clutch: true, id: 'gear_clutch_20T', name: 'クラッチギア 20歯（20T・丸穴）', catalogNumber: 206, designId: '35185', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 24, clutch: true, whiteClutch: true, id: 'gear_clutch_24T', name: 'クラッチギア 24歯（24T・白クラッチ内蔵）', catalogNumber: 207, designId: '60c01', subcategory: SUB_GEAR },
   // #210 - #212 custom (worm 2L, worm 1L, knob wheel)
-  { kind: 'gear', teeth: 24, crown: true, id: 'crown_24T', name: 'クラウンギア 24歯（24T）', catalogNumber: 216, subcategory: SUB_GEAR },
+  { kind: 'gear', teeth: 24, crown: true, id: 'crown_24T', name: 'クラウンギア 24歯（24T）', catalogNumber: 216, designId: '3650', subcategory: SUB_GEAR },
 ];
 
 function makeGearRack(
@@ -35,12 +36,13 @@ function makeGearRack(
   name: string,
   lengthStuds: number,
   catalogNumber: number,
+  designId?: string,
 ): PartDefinition {
   const connectors = [];
   const halfSpan = (lengthStuds - 1) / 2;
-  for (let i = 0; i < lengthStuds; i += 2) {
+  for (let i = 0; i < lengthStuds; i++) {
     connectors.push(
-      pinHole(`hole_${i}`, `マウント穴 #${i + 1}`, [(i - halfSpan) * STUD_PITCH, -2.0, 0]),
+      antiStudConn(`anti_stud_${i}`, `裏面接続 #${i + 1}`, [(i - halfSpan) * STUD_PITCH, -4.0, 0]),
     );
   }
   return {
@@ -49,6 +51,7 @@ function makeGearRack(
     category: 'gear',
     lengthStuds,
     catalogNumber,
+    ...(designId ? { designId } : {}),
     subcategory: SUB_GEAR,
     connectors,
     geometrySpec: { kind: 'gear_rack' },
@@ -103,10 +106,11 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
   },
   {
     id: 'gear_worm_1L',
-    name: 'ウォームギア 1L（小型）',
+    name: 'ウォームギア 1L（小型・27938）',
     category: 'gear',
     lengthStuds: 1,
     catalogNumber: 211,
+    designId: '27938',
     subcategory: SUB_GEAR,
     connectors: [
       axleHole('center', '中心アクスル穴', [0, 0, 0]),
@@ -137,10 +141,10 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
   },
 
   // #217 - #223 Racks & Housing
-  makeGearRack('gear_rack_4L', 'ラックギア 1 x 4', 4, 217),
-  makeGearRack('gear_rack_7L', 'ラックギア 1 x 7（ハウジング付き）', 7, 218),
-  makeGearRack('gear_rack_13L', 'ラックギア 1 x 13（ピン穴付き）', 13, 220),
-  makeGearRack('gear_rack_14L', 'ラックギア 1 x 14（ピン穴付き）', 14, 221),
+  makeGearRack('gear_rack_4L', 'ラックギア 1 x 4（3743）', 4, 217, '3743'),
+  makeGearRack('gear_rack_7L', 'ラックギア 1 x 7', 7, 218),
+  makeGearRack('gear_rack_13L', 'ラックギア 1 x 13', 13, 220),
+  makeGearRack('gear_rack_14L', 'ラックギア 1 x 14', 14, 221),
   {
     id: 'gear_banana_35T',
     name: 'カーブラックギア（11 x 11 円弧状）',

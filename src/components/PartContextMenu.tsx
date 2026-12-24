@@ -5,6 +5,7 @@ import {
   GitCommitHorizontal,
   Move,
   PlayCircle,
+  RefreshCw,
   Sliders,
   Trash2,
   Unlink,
@@ -26,6 +27,7 @@ export function PartContextMenu() {
   const updatePartDriver = useCadStore((s) => s.updatePartDriver);
   const togglePartGrounded = useCadStore((s) => s.togglePartGrounded);
   const startMovingPart = useCadStore((s) => s.startMovingPart);
+  const requestOpenPartReplace = useCadStore((s) => s.requestOpenPartReplace);
   const duplicateSelectedPart = useCadStore((s) => s.duplicateSelectedPart);
   const deletePart = useCadStore((s) => s.deletePart);
 
@@ -181,6 +183,15 @@ export function PartContextMenu() {
             <span>移動してスナップ</span>
           </span>
           <span className="text-[10px] text-neutral-500 font-mono">M</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => requestOpenPartReplace(part.instanceId)}
+          className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-neutral-100 text-left cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-neutral-800" />
+          <span>パーツを置き換え...</span>
         </button>
 
         <button

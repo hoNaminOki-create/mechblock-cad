@@ -64,10 +64,20 @@ function inferAutoJointType(
   fastenerType: ConnectorType,
   holeType: ConnectorType,
   _fastenerLengthMm?: number,
+  fastenerDef?: PartDefinition,
+  holeDef?: PartDefinition,
 ): JointType {
-  if (fastenerType === 'AXLE' && holeType === 'AXLE_HOLE') return 'rigid';
+  if (fastenerType === 'AXLE' && holeType === 'AXLE_HOLE') {
+    if (
+      fastenerDef?.geometrySpec?.kind === 'worm_gear' ||
+      holeDef?.geometrySpec?.kind === 'worm_gear'
+    ) {
+      return 'slider';
+    }
+    return 'rigid';
+  }
   if (fastenerType === 'AXLE' && holeType === 'PIN_HOLE') {
-    return 'slider';
+    return 'cylindrical';
   }
   if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') return 'revolute';
   return 'revolute';
@@ -207,6 +217,34 @@ export function autoJoinNearbyFasteners(
               const axial = Math.abs(diff.dot(axA));
               diff.addScaledVector(axA, -diff.dot(axA));
               if (axial <= AXIAL_TOL_MM && diff.length() <= 1.2) {
+                const primaryChildId =
+                  partA.parentConnection?.parentInstanceId === otherId
+                    ? targetId
+                    : partB.parentConnection?.parentInstanceId === targetId
+                      ? otherId
+                      : null;
+                const primaryPc =
+                  primaryChildId === targetId
+                    ? partA.parentConnection
+                    : primaryChildId === otherId
+                      ? partB.parentConnection
+                      : null;
+                let isNonCoaxialLock = false;
+                if (primaryChildId && primaryPc) {
+                  const primarySolved = solvedScene[primaryChildId]?.connectors[primaryPc.myConnectorId];
+                  if (primarySolved) {
+                    const pPrimary = new THREE.Vector3(...primarySolved.worldPosition);
+                    const axPrimary = new THREE.Vector3(...primarySolved.worldAxis).normalize();
+                    if (Math.abs(axA.dot(axPrimary)) < 0.98) {
+                      isNonCoaxialLock = true;
+                    } else {
+                      const offset = pA.clone().sub(pPrimary);
+                      offset.addScaledVector(axPrimary, -offset.dot(axPrimary));
+                      isNonCoaxialLock = offset.length() > 1.5;
+                    }
+                  }
+                }
+                if (!isNonCoaxialLock) continue;
                 if (partA.parentConnection?.parentInstanceId === otherId && partA.parentConnection.jointType !== 'rigid') {
                   partA.parentConnection.jointType = 'rigid';
                   joinedCount += 1;
@@ -290,7 +328,13 @@ export function autoJoinNearbyFasteners(
       const fastenerDef = catalog[fastenerPart.partTypeId];
       const holeDef = catalog[holePart.partTypeId];
       const fastenerConnDef = fastenerDef?.connectors.find((c) => c.id === fastenerConnId);
-      const jointType = inferAutoJointType(fastenerType, holeType, fastenerConnDef?.length);
+      const jointType = inferAutoJointType(
+        fastenerType,
+        holeType,
+        fastenerConnDef?.length,
+        fastenerDef,
+        holeDef,
+      );
 
       if (!sameTree && !holeTreeGrounded && !holePart.grounded) {
         const rel = computeRelativeConnectionParams(

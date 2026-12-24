@@ -3202,14 +3202,15 @@ export function solveMultiJoint(
 }
 
 /**
- * Checks whether an axle connected via `slider` or `cylindrical` joint to a round `PIN_HOLE`
- * has slid completely outside the thickness of the hole part (should auto-detach).
+ * Checks whether a pin or axle connected to a `PIN_HOLE` or `AXLE_HOLE` has slid or separated
+ * outside the physical engagement span of the hole (should auto-detach).
  */
-export function isAxleOutOfPinHole(
+export function isFastenerOutOfHole(
   parentPart: PlacedPart,
   childPart: PlacedPart,
   catalog: Record<string, PartDefinition>,
   solvedScene: SolvedScene,
+  options?: { checkAnyJointType?: boolean },
 ): boolean {
   const pc = childPart.parentConnection;
   if (!pc || pc.parentInstanceId !== parentPart.instanceId) return false;
@@ -3221,35 +3222,86 @@ export function isAxleOutOfPinHole(
   const cConn = childDef.connectors.find((c) => c.id === pc.myConnectorId);
   if (!pConn || !cConn) return false;
 
-  const isAxleInPinHole =
-    (pConn.type === 'AXLE' && cConn.type === 'PIN_HOLE') ||
-    (pConn.type === 'PIN_HOLE' && cConn.type === 'AXLE');
-  if (!isAxleInPinHole) return false;
+  const isFastenerHolePair =
+    ((pConn.type === 'AXLE' || pConn.type === 'PIN') &&
+      (cConn.type === 'PIN_HOLE' || cConn.type === 'AXLE_HOLE')) ||
+    ((cConn.type === 'AXLE' || cConn.type === 'PIN') &&
+      (pConn.type === 'PIN_HOLE' || pConn.type === 'AXLE_HOLE'));
+  if (!isFastenerHolePair) return false;
+
+  const fastenerIsParent = pConn.type === 'AXLE' || pConn.type === 'PIN';
+  const fastenerPart = fastenerIsParent ? parentPart : childPart;
+  const fastenerDef = fastenerIsParent ? parentDef : childDef;
+  const holeDef = fastenerIsParent ? childDef : parentDef;
+  const holeConnId = fastenerIsParent ? cConn.id : pConn.id;
+  const fastenerConnDef = fastenerIsParent ? pConn : cConn;
+
+  const fastenerSolved = solvedScene[fastenerPart.instanceId];
+  const holePartSolved = solvedScene[fastenerIsParent ? childPart.instanceId : parentPart.instanceId];
+  const holeConnSolved = holePartSolved?.connectors[holeConnId];
+  if (!fastenerSolved || !holeConnSolved) return false;
+
+  const fastenerInv = fastenerSolved.worldMatrix.clone().invert();
+  const holeLocal = new THREE.Vector3(...holeConnSolved.worldPosition).applyMatrix4(fastenerInv);
+  const fastenerLocalAxis = new THREE.Vector3(...fastenerConnDef.localDirection).normalize();
+  const connOriginLocal = new THREE.Vector3(...fastenerConnDef.localPosition);
+  const relHole = holeLocal.clone().sub(connOriginLocal);
+  const sAlong = relHole.dot(fastenerLocalAxis);
+  const radialVec = relHole.clone().addScaledVector(fastenerLocalAxis, -sAlong);
+  const radialDist = radialVec.length();
+
+  // Always detach if radially separated well outside the hole bore
+  if (radialDist > 4.0) return true;
 
   const jt = getEffectiveJointType(childPart, childDef, pConn, cConn);
-  if (jt !== 'slider' && jt !== 'cylindrical') return false;
+  if (!options?.checkAnyJointType && jt !== 'slider' && jt !== 'cylindrical') {
+    return false;
+  }
 
-  const axleIsParent = pConn.type === 'AXLE';
-  const axlePart = axleIsParent ? parentPart : childPart;
-  const axleDef = axleIsParent ? parentDef : childDef;
-  const holeDef = axleIsParent ? childDef : parentDef;
-  const holeConnId = axleIsParent ? cConn.id : pConn.id;
-  const axleConnDef = axleIsParent ? pConn : cConn;
+  // Compute physical fastener shaft span [shaftMin, shaftMax] along fastenerLocalAxis relative to origin (0)
+  const sHole = holeLocal.dot(fastenerLocalAxis);
+  let shaftMin: number;
+  let shaftMax: number;
 
-  const axleSolved = solvedScene[axlePart.instanceId];
-  const holePartSolved = solvedScene[axleIsParent ? childPart.instanceId : parentPart.instanceId];
-  const holeConnSolved = holePartSolved?.connectors[holeConnId];
-  if (!axleSolved || !holeConnSolved) return false;
+  if (fastenerDef.category === 'axle' || fastenerDef.category === 'pin') {
+    // Straight axles and pins span their full length along local Z
+    const halfLen = (fastenerDef.lengthStuds * 8.0) / 2;
+    const isCoaxialStraight =
+      Math.abs(connOriginLocal.x) < 0.5 &&
+      Math.abs(connOriginLocal.y) < 0.5 &&
+      Math.abs(fastenerLocalAxis.z) > 0.9;
+    if (isCoaxialStraight) {
+      shaftMin = -halfLen;
+      shaftMax = halfLen;
+    } else {
+      const segHalf = (fastenerConnDef.length ?? 8.0) / 2;
+      const baseS = connOriginLocal.dot(fastenerLocalAxis);
+      shaftMin = baseS - segHalf;
+      shaftMax = baseS + segHalf;
+    }
+  } else {
+    const segHalf = (fastenerConnDef.length ?? 8.0) / 2;
+    const baseS = connOriginLocal.dot(fastenerLocalAxis);
+    shaftMin = baseS - segHalf;
+    shaftMax = baseS + segHalf;
+  }
 
-  const axleInv = axleSolved.worldMatrix.clone().invert();
-  const holeLocal = new THREE.Vector3(...holeConnSolved.worldPosition).applyMatrix4(axleInv);
-  const axleLocalAxis = new THREE.Vector3(...axleConnDef.localDirection).normalize();
-  const sHole = holeLocal.dot(axleLocalAxis);
-
-  const halfLen = (axleDef.lengthStuds * 8.0) / 2;
   const holeHalfThick = isHalfThicknessPart(holeDef) ? 1.9 : 3.8;
   const margin = 0.5;
-  return sHole + holeHalfThick < -halfLen - margin || sHole - holeHalfThick > halfLen + margin;
+  return sHole + holeHalfThick < shaftMin - margin || sHole - holeHalfThick > shaftMax + margin;
+}
+
+/**
+ * Checks whether an axle connected via `slider` or `cylindrical` joint to a round `PIN_HOLE`
+ * has slid completely outside the thickness of the hole part (should auto-detach).
+ */
+export function isAxleOutOfPinHole(
+  parentPart: PlacedPart,
+  childPart: PlacedPart,
+  catalog: Record<string, PartDefinition>,
+  solvedScene: SolvedScene,
+): boolean {
+  return isFastenerOutOfHole(parentPart, childPart, catalog, solvedScene);
 }
 
 /**

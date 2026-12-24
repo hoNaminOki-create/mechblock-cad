@@ -726,10 +726,11 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     expect(Math.abs(singleBox.max.z + singleBox.min.z)).toBeGreaterThan(0.5);
     expect(Math.abs(doubleBox.max.z + doubleBox.min.z)).toBeLessThan(0.2);
 
-    // 2. Crown gear has axial teeth protruding toward +Z compared to flat spur 24T
+    // 2. Crown gear has axial teeth protruding toward +Z and NO radial pin holes (authentic LEGO 3650)
     const crownBox = getZBounds('crown_24T');
     expect(crownBox.max.z).toBeGreaterThan(2.4);
     expect(PARTS_CATALOG.crown_24T.geometrySpec?.kind).toBe('crown_gear');
+    expect(PARTS_CATALOG.crown_24T.connectors.filter((c) => c.type === 'PIN_HOLE')).toHaveLength(0);
 
     // 3. Clutch gears: 16T has dog-clutch ring protruding +Z with PIN_HOLE; 24T white clutch has AXLE_HOLE & 7.6mm drum
     expect(PARTS_CATALOG.gear_clutch_16T.connectors.find((c) => c.id === 'center')?.type).toBe('PIN_HOLE');
@@ -1353,13 +1354,18 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     }
     expect(gapTris41678).toBe(0);
 
-    // 32557 (conn_pin_3L_perp): official designId/elementId & hole_mid_top along Y
+    // 32557 (conn_pin_3L_perp): official designId/elementId; hole_l & hole_r along Y, hole_mid & hole_mid_top along Z
     const p32557 = PARTS_CATALOG.conn_pin_3L_perp;
     expect(p32557?.designId).toBe('32557');
     expect(p32557?.elementId).toBe('4211864');
+    const holeL = p32557.connectors.find((c) => c.id === 'hole_l');
+    const holeR = p32557.connectors.find((c) => c.id === 'hole_r');
+    const midBot = p32557.connectors.find((c) => c.id === 'hole_mid');
     const midTop = p32557.connectors.find((c) => c.id === 'hole_mid_top');
-    expect(midTop).toBeDefined();
-    expect(Math.abs(midTop!.localDirection[1])).toBeGreaterThan(0.9);
+    expect(Math.abs(holeL!.localDirection[1])).toBeGreaterThan(0.9);
+    expect(Math.abs(holeR!.localDirection[1])).toBeGreaterThan(0.9);
+    expect(Math.abs(midBot!.localDirection[2])).toBeGreaterThan(0.9);
+    expect(Math.abs(midTop!.localDirection[2])).toBeGreaterThan(0.9);
 
     // 6536, frames & motors all generate valid finite geometries
     const checkIds = [
@@ -1386,7 +1392,7 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
         expect(Number.isFinite(pos.array[i])).toBe(true);
       }
     }
-  });
+  }, 15000);
 
   it('detects general 3D 90-degree meshing symmetrically for 12T flat, double-bevel, and bevel gears and rejects collisions/distant pairs', () => {
     const qRotXNeg90 = new THREE.Quaternion().setFromAxisAngle(

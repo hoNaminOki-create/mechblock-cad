@@ -57,6 +57,8 @@ export function LeftSidebar() {
   const activePartTypeId = useCadStore((s) => s.activePartTypeId);
   const toolMode = useCadStore((s) => s.toolMode);
   const activeColor = useCadStore((s) => s.activeColor);
+  const catalogVersion = useCadStore((s) => s.catalogVersion);
+  void catalogVersion;
 
   const setActiveColor = useCadStore((s) => s.setActiveColor);
   const startPlacingPart = useCadStore((s) => s.startPlacingPart);

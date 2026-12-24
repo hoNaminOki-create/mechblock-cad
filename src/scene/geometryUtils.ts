@@ -10,6 +10,7 @@ import type { PartDefinition } from '../types/cad';
 export function stripDegenerateTriangles(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const pos = g.attributes.position;
   if (!pos) return g;
+  const norm = g.attributes.normal;
   const idx = g.index;
   const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
   if (triCount === 0) return g;
@@ -40,6 +41,7 @@ export function stripDegenerateTriangles(g: THREE.BufferGeometry): THREE.BufferG
   if (!hasDegenerate) return g;
 
   const kept: number[] = [];
+  const keptNormals: number[] | null = norm ? [] : null;
   for (let i = 0; i < triCount; i++) {
     const i0 = idx ? idx.getX(i * 3) : i * 3;
     const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
@@ -52,17 +54,35 @@ export function stripDegenerateTriangles(g: THREE.BufferGeometry): THREE.BufferG
     cross.crossVectors(ab, ac);
     if (cross.lengthSq() > 1e-12) {
       kept.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      if (norm && keptNormals) {
+        keptNormals.push(
+          norm.getX(i0), norm.getY(i0), norm.getZ(i0),
+          norm.getX(i1), norm.getY(i1), norm.getZ(i1),
+          norm.getX(i2), norm.getY(i2), norm.getZ(i2),
+        );
+      }
     }
   }
 
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
-  out.computeVertexNormals();
+  if (keptNormals) {
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(keptNormals, 3));
+  } else {
+    out.computeVertexNormals();
+  }
   return out;
 }
 
 export function normalizeForMerge(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const nonIndexed = g.index ? g.toNonIndexed() : g.clone();
+  const src = g.clone();
+  if (!src.attributes.normal) {
+    src.computeVertexNormals();
+  }
+  const nonIndexed = src.index ? src.toNonIndexed() : src;
+  if (nonIndexed !== src) {
+    src.dispose();
+  }
   if (nonIndexed.attributes.uv) {
     nonIndexed.deleteAttribute('uv');
   }
@@ -70,7 +90,9 @@ export function normalizeForMerge(g: THREE.BufferGeometry): THREE.BufferGeometry
   if (cleaned !== nonIndexed) {
     nonIndexed.dispose();
   }
-  cleaned.computeVertexNormals();
+  if (!cleaned.attributes.normal) {
+    cleaned.computeVertexNormals();
+  }
   return cleaned;
 }
 

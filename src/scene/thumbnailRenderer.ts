@@ -82,7 +82,7 @@ function ensureRenderer(): boolean {
 function getEdgesGeometry(partTypeId: string, geom: THREE.BufferGeometry): THREE.EdgesGeometry {
   const cached = edgesCache.get(partTypeId);
   if (cached) return cached;
-  const edges = new THREE.EdgesGeometry(geom, 28);
+  const edges = new THREE.EdgesGeometry(geom, 35);
   edgesCache.set(partTypeId, edges);
   return edges;
 }
@@ -99,7 +99,11 @@ function getMaterial(color: string, isRubber: boolean): THREE.Material {
         roughness: 0.94,
         metalness: 0.02,
       })
-    : new THREE.MeshLambertMaterial({ color: resolvedColor });
+    : new THREE.MeshStandardMaterial({
+        color: resolvedColor,
+        roughness: 0.34,
+        metalness: 0.04,
+      });
   materialCache.set(key, mat);
   return mat;
 }

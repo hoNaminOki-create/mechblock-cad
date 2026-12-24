@@ -4,6 +4,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { LeftSidebar } from './components/LeftSidebar';
 import { MotionTimeline } from './components/MotionTimeline';
 import { MotorControlPanel } from './components/MotorControlPanel';
+import { PartBuilderModal } from './components/PartBuilderModal';
 import { PartContextMenu } from './components/PartContextMenu';
 import { RenderModal } from './components/RenderModal';
 import { StatusBar } from './components/StatusBar';
@@ -224,6 +225,7 @@ export function App() {
       <PartContextMenu />
       <MotorControlPanel />
       <RenderModal />
+      {import.meta.env.DEV && <PartBuilderModal />}
     </div>
   );
 }

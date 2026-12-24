@@ -50,6 +50,7 @@ import type {
 } from '../types/cad';
 import { AngleDial } from './AngleDial';
 import { JointDialog } from './JointDialog';
+import { JointModeSelector } from './JointModeSelector';
 import { SlideOffsetControl } from './SlideOffsetControl';
 
 const RAD_TO_DEG = 180 / Math.PI;
@@ -79,18 +80,11 @@ type UnifiedJointItem =
       sc: SecondaryConstraint;
     };
 
-const JOINT_OPTIONS: { id: JointType; label: string }[] = [
-  { id: 'rigid', label: '剛性 (Rigid)' },
-  { id: 'revolute', label: '回転 (Revolute)' },
-  { id: 'slider', label: 'スライダ (Slider)' },
-  { id: 'cylindrical', label: '円柱 (Cylindrical)' },
-];
-
 const JOINT_SHORT_LABEL: Record<JointType, string> = {
   rigid: '剛性',
   revolute: '回転',
   slider: 'スライダ',
-  cylindrical: '円柱',
+  cylindrical: '回転+スライダ',
 };
 
 export function InspectorPanel() {
@@ -124,6 +118,10 @@ export function InspectorPanel() {
   const startMovingPart = useCadStore((s) => s.startMovingPart);
   const duplicateSelectedPart = useCadStore((s) => s.duplicateSelectedPart);
   const replacePartType = useCadStore((s) => s.replacePartType);
+  const replaceSelectedPartsType = useCadStore((s) => s.replaceSelectedPartsType);
+  const partReplaceRequestSeq = useCadStore((s) => s.partReplaceRequestSeq);
+  const catalogVersion = useCadStore((s) => s.catalogVersion);
+  void catalogVersion;
   const openJointToolForPart = useCadStore((s) => s.openJointToolForPart);
   const togglePlay = useCadStore((s) => s.togglePlay);
   const resetMotion = useCadStore((s) => s.resetMotion);
@@ -138,8 +136,13 @@ export function InspectorPanel() {
   const [activeTab, setActiveTab] = useState<InspectorTab>('basic');
   const [expandedJointKey, setExpandedJointKey] = useState<string | null>(null);
   const [swapTargetId, setSwapTargetId] = useState<string>('');
+  const [swapSearch, setSwapSearch] = useState<string>('');
+  const [swapSameCategoryOnly, setSwapSameCategoryOnly] = useState<boolean>(true);
   const [transformOpen, setTransformOpen] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
+  const [multiSwapOpen, setMultiSwapOpen] = useState(false);
+  const [multiSwapSearch, setMultiSwapSearch] = useState('');
+  const [multiSwapTargetId, setMultiSwapTargetId] = useState('');
 
   const getConnectorLabel = (partId: string, connectorId: string) => {
     const p = parts[partId];
@@ -150,9 +153,17 @@ export function InspectorPanel() {
   useEffect(() => {
     setExpandedJointKey(null);
     setSwapTargetId('');
+    setSwapSearch('');
     setTransformOpen(false);
     setSwapOpen(false);
   }, [selectedInstanceId]);
+
+  useEffect(() => {
+    if (partReplaceRequestSeq > 0) {
+      setActiveTab('basic');
+      setSwapOpen(true);
+    }
+  }, [partReplaceRequestSeq]);
 
   if (!rightPanelOpen) {
     return null;
@@ -320,12 +331,6 @@ export function InspectorPanel() {
                 parentConnDef,
                 childConnDef,
               );
-              const crossLocked = isAxleCrossLocked(
-                parentConnDef?.type,
-                childConnDef?.type,
-                parentConnDef,
-                childConnDef,
-              );
               const jointType = sanitizeJointTypeForConnectors(
                 item.pc.jointType ?? 'revolute',
                 parentConnDef?.type,
@@ -367,50 +372,35 @@ export function InspectorPanel() {
                     </span>{' '}
                     ({getConnectorLabel(item.ownerId, item.pc.myConnectorId)})
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      value={jointType}
-                      disabled={allowedTypes.length <= 1}
-                      onChange={(e) =>
-                        updateParentConnection(
-                          item.ownerId,
-                          { jointType: e.target.value as JointType },
-                          true,
-                        )
-                      }
-                      title={
-                        crossLocked
-                          ? '十字軸×十字穴は剛性/スライダのみ'
-                          : allowedTypes.length <= 1
-                            ? 'このコネクタ種別は固定のみ'
-                            : undefined
-                      }
-                      className="flex-1 px-1.5 py-1 rounded border border-neutral-300 bg-white text-[11px] text-neutral-900 disabled:opacity-60"
-                    >
-                      {JOINT_OPTIONS.map((opt) => (
-                        <option
-                          key={opt.id}
-                          value={opt.id}
-                          disabled={!allowedTypes.includes(opt.id)}
-                        >
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateParentConnection(
-                          item.ownerId,
-                          { flipped: !item.pc.flipped },
-                          true,
-                        )
-                      }
-                      title="反転位置に配置"
-                      className="p-1 rounded border border-neutral-300 hover:bg-neutral-100 text-neutral-700 cursor-pointer"
-                    >
-                      <FlipHorizontal2 className="w-3.5 h-3.5" />
-                    </button>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex-1 min-w-0">
+                        <JointModeSelector
+                          compact
+                          value={jointType}
+                          allowedJointTypes={allowedTypes}
+                          connA={parentConnDef}
+                          connB={childConnDef}
+                          onChange={(next) =>
+                            updateParentConnection(item.ownerId, { jointType: next }, true)
+                          }
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateParentConnection(
+                            item.ownerId,
+                            { flipped: !item.pc.flipped },
+                            true,
+                          )
+                        }
+                        title="反転位置に配置"
+                        className="p-1.5 rounded border border-neutral-300 hover:bg-neutral-100 text-neutral-700 cursor-pointer shrink-0 self-start"
+                      >
+                        <FlipHorizontal2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                   {canRotatePair && (
                     <div className="flex items-center justify-between gap-1 pt-0.5">
@@ -664,6 +654,73 @@ export function InspectorPanel() {
           </div>
         </div>
 
+        {/* Batch Part Replacement */}
+        {(() => {
+          const q = multiSwapSearch.trim().toLowerCase();
+          const options = PARTS_LIST.filter((p) => {
+            if (!q) return true;
+            return (
+              p.name.toLowerCase().includes(q) ||
+              p.id.toLowerCase().includes(q) ||
+              (p.designId ?? '').toLowerCase().includes(q) ||
+              (p.elementId ?? '').toLowerCase().includes(q)
+            );
+          }).slice(0, 120);
+          const effectiveId = options.some((o) => o.id === multiSwapTargetId)
+            ? multiSwapTargetId
+            : (options[0]?.id ?? '');
+          return (
+            <div className="rounded-lg bg-neutral-50 border border-neutral-200 overflow-hidden text-xs">
+              <button
+                type="button"
+                onClick={() => setMultiSwapOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-2.5 py-2 text-[11px] font-semibold text-neutral-800 hover:bg-neutral-100 cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  {multiSwapOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
+                  )}
+                  <span>選択パーツを一括置き換え</span>
+                </span>
+              </button>
+              {multiSwapOpen && (
+                <div className="px-2.5 pb-2.5 pt-2 border-t border-neutral-200 space-y-1.5">
+                  <input
+                    type="text"
+                    value={multiSwapSearch}
+                    onChange={(e) => setMultiSwapSearch(e.target.value)}
+                    placeholder="パーツ名・番号で絞り込み..."
+                    className="w-full px-2 py-1 rounded bg-white border border-neutral-300 text-[11px]"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={effectiveId}
+                      onChange={(e) => setMultiSwapTargetId(e.target.value)}
+                      className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-neutral-300 text-[11px]"
+                    >
+                      {options.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!effectiveId}
+                      onClick={() => replaceSelectedPartsType(effectiveId)}
+                      className="px-2.5 py-1 rounded bg-neutral-900 hover:bg-red-600 disabled:opacity-40 text-white text-[11px] font-medium shrink-0 cursor-pointer"
+                    >
+                      置換
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         <div className="flex-1 min-h-0 flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs text-neutral-600">
             <span>選択中パーツ</span>
@@ -902,11 +959,9 @@ export function InspectorPanel() {
   }
 
   const effectiveExpandedKey =
-    expandedJointKey === '__none__'
-      ? null
-      : expandedJointKey && unifiedJoints.some((j) => j.key === expandedJointKey)
-        ? expandedJointKey
-        : (unifiedJoints[0]?.key ?? null);
+    expandedJointKey && unifiedJoints.some((j) => j.key === expandedJointKey)
+      ? expandedJointKey
+      : null;
 
   const driveTargetId = resolveCoaxialDriveTarget(
     selected.instanceId,
@@ -1355,39 +1410,28 @@ export function InspectorPanel() {
                 );
               })()}
 
-            {/* In-Place Part Swap (Fasteners & Gears) */}
+            {/* Universal In-Place Part Replacement (ALL parts) */}
             {(() => {
-              const isFastener = def.category === 'pin' || def.category === 'axle';
-              const isSwappableGear =
-                def.category === 'gear' &&
-                (def.geometrySpec?.kind === 'spur_gear' ||
-                  def.geometrySpec?.kind === 'bevel_gear');
-              if (!isFastener && !isSwappableGear) return null;
+              const q = swapSearch.trim().toLowerCase();
+              const isSearchingSwap = q.length > 0;
+              const swapOptions = PARTS_LIST.filter((p) => {
+                if (p.id === def.id) return false;
+                if (!isSearchingSwap && swapSameCategoryOnly && p.category !== def.category) {
+                  return false;
+                }
+                if (!isSearchingSwap) return true;
+                return (
+                  p.name.toLowerCase().includes(q) ||
+                  p.id.toLowerCase().includes(q) ||
+                  (p.designId ?? '').toLowerCase().includes(q) ||
+                  (p.elementId ?? '').toLowerCase().includes(q) ||
+                  (p.subcategory ?? '').toLowerCase().includes(q)
+                );
+              }).slice(0, 150);
 
-              const swapOptions = isFastener
-                ? PARTS_LIST.filter(
-                    (p) =>
-                      p.id !== def.id &&
-                      (p.category === 'pin' || p.category === 'axle') &&
-                      p.geometrySpec?.kind !== 'pin_double_block' &&
-                      p.geometrySpec?.kind !== 'flex_axle',
-                  )
-                : PARTS_LIST.filter(
-                    (p) =>
-                      p.id !== def.id &&
-                      p.category === 'gear' &&
-                      (p.geometrySpec?.kind === 'spur_gear' ||
-                        p.geometrySpec?.kind === 'bevel_gear'),
-                  );
-              if (swapOptions.length === 0) return null;
-
-              const preferredDefault =
-                isFastener && def.id !== 'pin_2L_axle_smooth'
-                  ? swapOptions.find((o) => o.id === 'pin_2L_axle_smooth')?.id ?? swapOptions[0].id
-                  : swapOptions[0].id;
               const effectiveSwapId = swapOptions.some((o) => o.id === swapTargetId)
                 ? swapTargetId
-                : preferredDefault;
+                : (swapOptions[0]?.id ?? '');
 
               return (
                 <div className="rounded-lg bg-neutral-50 border border-neutral-200 overflow-hidden text-xs">
@@ -1402,30 +1446,76 @@ export function InspectorPanel() {
                       ) : (
                         <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
                       )}
-                      <span>パーツ入替</span>
+                      <span>パーツの置き換え</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-neutral-500">
+                      {swapOptions.length}候補
                     </span>
                   </button>
                   {swapOpen && (
-                  <div className="px-2.5 pb-2.5 pt-2 border-t border-neutral-200 flex items-center gap-1.5">
-                    <select
-                      value={effectiveSwapId}
-                      onChange={(e) => setSwapTargetId(e.target.value)}
-                      className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-neutral-300 text-xs text-neutral-900"
-                    >
-                      {swapOptions.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => replacePartType(selected.instanceId, effectiveSwapId)}
-                      className="px-2.5 py-1 rounded bg-neutral-900 hover:bg-red-600 text-white text-xs font-medium shrink-0 cursor-pointer transition-colors"
-                    >
-                      入替
-                    </button>
-                  </div>
+                    <div className="px-2.5 pb-2.5 pt-2 border-t border-neutral-200 space-y-1.5">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={swapSearch}
+                          onChange={(e) => setSwapSearch(e.target.value)}
+                          placeholder="名前・番号で検索..."
+                          className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-neutral-300 text-[11px] text-neutral-900"
+                        />
+                        <div className="inline-flex rounded border border-neutral-300 bg-white overflow-hidden shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setSwapSameCategoryOnly(true)}
+                            className={`px-1.5 py-1 text-[10px] font-medium cursor-pointer ${
+                              swapSameCategoryOnly
+                                ? 'bg-neutral-900 text-white'
+                                : 'text-neutral-600 hover:bg-neutral-100'
+                            }`}
+                          >
+                            同種
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSwapSameCategoryOnly(false)}
+                            className={`px-1.5 py-1 text-[10px] font-medium cursor-pointer ${
+                              !swapSameCategoryOnly
+                                ? 'bg-neutral-900 text-white'
+                                : 'text-neutral-600 hover:bg-neutral-100'
+                            }`}
+                          >
+                            全て
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={effectiveSwapId}
+                          onChange={(e) => setSwapTargetId(e.target.value)}
+                          className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-neutral-300 text-xs text-neutral-900"
+                        >
+                          {swapOptions.length === 0 ? (
+                            <option value="">候補がありません</option>
+                          ) : (
+                            swapOptions.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.name}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!effectiveSwapId}
+                          onClick={() => replacePartType(selected.instanceId, effectiveSwapId)}
+                          className="px-2.5 py-1 rounded bg-neutral-900 hover:bg-red-600 disabled:opacity-40 text-white text-xs font-medium shrink-0 cursor-pointer transition-colors"
+                        >
+                          置換
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-neutral-500">
+                        互換性のある接続は自動維持し、非互換の接続は現在の位置で解除します。
+                      </p>
+                    </div>
                   )}
                 </div>
               );
@@ -1550,7 +1640,7 @@ export function InspectorPanel() {
                         <button
                           type="button"
                           onClick={() =>
-                            setExpandedJointKey(isExpanded ? '__none__' : item.key)
+                            setExpandedJointKey(isExpanded ? null : item.key)
                           }
                           className="flex-1 min-w-0 flex items-start gap-1.5 text-left cursor-pointer"
                         >
@@ -1612,29 +1702,18 @@ export function InspectorPanel() {
                         <div className="px-3 pb-3 pt-2.5 border-t border-neutral-200 bg-white space-y-3">
                           <div>
                             <label className="block text-[11px] text-neutral-600 font-medium mb-1">
-                              ジョイント種別
+                              ジョイント種別（両立可）
                             </label>
-                            <select
+                            <JointModeSelector
+                              compact
                               value={itemJointType}
-                              disabled={itemAllowedTypes.length <= 1}
-                              onChange={(e) =>
-                                updateParentConnection(
-                                  item.ownerId,
-                                  { jointType: e.target.value as JointType },
-                                  true,
-                                )
+                              allowedJointTypes={itemAllowedTypes}
+                              connA={treeParentConnDef}
+                              connB={treeChildConnDef}
+                              onChange={(next) =>
+                                updateParentConnection(item.ownerId, { jointType: next }, true)
                               }
-                              className="w-full px-2 py-1 text-xs bg-white border border-neutral-300 rounded text-neutral-900 disabled:opacity-60"
-                            >
-                              {JOINT_OPTIONS.map((opt) => {
-                                const disabledOpt = !itemAllowedTypes.includes(opt.id);
-                                return (
-                                  <option key={opt.id} value={opt.id} disabled={disabledOpt}>
-                                    {opt.label}
-                                  </option>
-                                );
-                              })}
-                            </select>
+                            />
                             {itemConstraintHint && (
                               <p className="mt-1 text-[10px] text-neutral-500 font-medium">
                                 {itemConstraintHint}

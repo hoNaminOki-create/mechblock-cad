@@ -301,8 +301,8 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
     if (toolMode !== 'select' || movingInstanceId) return;
 
     if (e.button === 0) {
-      // Allow Shift+Left drag (Studio pan) and Alt+Left drag to pass through for camera panning
-      if (e.altKey || e.nativeEvent.altKey || (e.shiftKey && !e.ctrlKey && !e.metaKey)) return;
+      // Allow Alt/Option+Left drag to pass through for camera panning
+      if (e.altKey || e.nativeEvent.altKey) return;
       e.stopPropagation();
       closeContextMenu();
       if (e.ctrlKey || e.metaKey) {
@@ -404,7 +404,7 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
     }
 
     if (e.button === 2) {
-      // Do NOT stopPropagation so right-drag orbit / Shift+right-drag pan work over parts
+      // Do NOT stopPropagation so right-drag orbit works over parts
       const startX = e.clientX;
       const startY = e.clientY;
 
@@ -494,8 +494,10 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
             emissiveIntensity={emissiveIntensity}
           />
         ) : (
-          <meshLambertMaterial
+          <meshStandardMaterial
             color={isColliding ? '#f87171' : displayColor}
+            roughness={0.34}
+            metalness={0.04}
             transparent={isBeingMoved}
             opacity={isBeingMoved ? 0.2 : 1}
             emissive={emissiveColor}
@@ -504,7 +506,7 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
         )}
         {showEdges && !isBeingMoved && (
           <Edges
-            threshold={isRubber ? 42 : 28}
+            threshold={isRubber ? 45 : 35}
             color={
               isColliding
                 ? '#fecaca'

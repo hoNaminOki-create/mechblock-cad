@@ -3,10 +3,7 @@ import {
   Check,
   FlipHorizontal2,
   Link2,
-  Lock,
-  MoveVertical,
   Play,
-  RotateCw,
   Square,
   X,
 } from 'lucide-react';
@@ -20,16 +17,9 @@ import {
 } from '../engine/kinematicsSolver';
 import { getRootInstanceId } from '../solver/sceneGraph';
 import { hasGroundedInComponent, useCadStore } from '../store/useCadStore';
-import type { JointType } from '../types/cad';
 import { AngleDial } from './AngleDial';
+import { JointModeSelector } from './JointModeSelector';
 import { SlideOffsetControl } from './SlideOffsetControl';
-
-const JOINT_TYPES: { id: JointType; label: string; icon: typeof Lock; desc: string }[] = [
-  { id: 'rigid', label: '剛性 (Rigid)', icon: Lock, desc: '全自由度を完全固定' },
-  { id: 'revolute', label: '回転 (Revolute)', icon: RotateCw, desc: '軸周りのみ回転可能' },
-  { id: 'slider', label: 'スライダ (Slider)', icon: MoveVertical, desc: '軸方向のみ直動可能' },
-  { id: 'cylindrical', label: '円柱 (Cylindrical)', icon: RotateCw, desc: '回転 + 軸スライド' },
-];
 
 export function JointDialog() {
   const toolMode = useCadStore((s) => s.toolMode);
@@ -178,7 +168,7 @@ export function JointDialog() {
             <strong>
               {comp1Def
                 ? `${comp1Def.name} (${comp1Conn?.label ?? jointDraft.component1?.connectorId})`
-                : '3D上のコネクタを選択'}
+                : '3D上のジョイントキャプチャを選択'}
             </strong>
           </span>
           {jointDraft.component1 && (
@@ -233,33 +223,16 @@ export function JointDialog() {
         </div>
       </div>
 
-      {/* Motion Type */}
+      {/* Motion Type (Composable: Rotation + Slider can both be active) */}
       <div>
-        <div className="text-[11px] font-medium text-neutral-600 mb-1.5">モーションタイプ</div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {JOINT_TYPES.map((jt) => {
-            const Icon = jt.icon;
-            const active = effectiveJointType === jt.id;
-            const disabledOpt = !allowedJointTypes.includes(jt.id);
-            return (
-              <button
-                key={jt.id}
-                type="button"
-                disabled={disabledOpt}
-                title={disabledOpt ? (constraintReason ?? 'このコネクタ種別では選択できません') : jt.desc}
-                onClick={() => updateJointDraft({ jointType: jt.id })}
-                className={`flex items-center gap-1.5 px-2 py-1.5 rounded border text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
-                  active
-                    ? 'bg-red-600 text-white border-red-600'
-                    : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:bg-neutral-100'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{jt.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <div className="text-[11px] font-medium text-neutral-600 mb-1.5">モーションタイプ（両立する方式は同時選択）</div>
+        <JointModeSelector
+          value={effectiveJointType}
+          allowedJointTypes={allowedJointTypes}
+          connA={comp1Conn}
+          connB={comp2Conn}
+          onChange={(next) => updateJointDraft({ jointType: next })}
+        />
         {constraintReason && (
           <p className="mt-1 text-[10px] text-neutral-500">{constraintReason}</p>
         )}

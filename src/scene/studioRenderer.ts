@@ -182,7 +182,7 @@ function buildStudioRig(
     if (showEdges) {
       let edgeGeo = edgeGeoCache.get(part.partTypeId);
       if (!edgeGeo) {
-        edgeGeo = new THREE.EdgesGeometry(geom, 28);
+        edgeGeo = new THREE.EdgesGeometry(geom, 35);
         edgeGeoCache.set(part.partTypeId, edgeGeo);
         disposables.push(edgeGeo);
       }

@@ -11,8 +11,12 @@ import {
   computeAssembly,
   findBestMultiPinAngleOffset,
   isAxleOutOfPinHole,
+  isFastenerOutOfHole,
   snapSlideOffsetMm,
 } from '../kinematicsSolver';
+import { buildPartDefinitionFromGrid } from '../../parts/loadCustomParts';
+import { mergeNormalized } from '../../scene/geometryUtils';
+import { useCadStore } from '../../store/useCadStore';
 import {
   createInitialMindstormsProgram,
   stepMindstormsProgram,
@@ -79,25 +83,33 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(worm.connectors.find((c) => c.type === 'GEAR')?.gearParams?.pitchRadius).toBeCloseTo(4.0, 3);
   });
 
-  it('frames have authentic perpendicular hole axes (Z/Y/X)', () => {
-    const f7x11 = PARTS_CATALOG.frame_7x11;
-    expect(f7x11.connectors.some((c) => Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
-    expect(f7x11.connectors.some((c) => Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
-    expect(f7x11.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+  it('frames have authentic hole axes matching official LEGO molds', () => {
+    // 64179 (5x7) & 64178 (5x11): Z long rails + X short/crossbar rails
+    expect(PARTS_CATALOG.frame_5x7.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    expect(PARTS_CATALOG.frame_5x7.connectors.some((c) => Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
+    expect(PARTS_CATALOG.frame_5x11.connectors.some((c) => Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
 
-    const f11x15 = PARTS_CATALOG.frame_11x15;
-    expect(f11x15.connectors.some((c) => Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
-    expect(f11x15.connectors.some((c) => Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
+    // 39794 (7x11), 39790 (11x15), 79766 (7x15): all perimeter holes run along Z
+    for (const fid of ['frame_7x11', 'frame_11x15', 'frame_7x15'] as const) {
+      const f = PARTS_CATALOG[fid];
+      expect(f.connectors.length).toBeGreaterThan(0);
+      expect(f.connectors.every((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    }
 
+    // 4526 (3x13): Z perimeter + 1 internal X crossbar hole
     const f3x13 = PARTS_CATALOG.frame_3x13;
-    expect(f3x13.connectors.some((c) => Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
+    expect(f3x13.connectors.filter((c) => Math.abs(c.localDirection[0]) > 0.9)).toHaveLength(1);
+    expect(f3x13.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
 
+    // 67491 (3x19): Z perimeter + 2 internal X crossbar holes
     const f3x19 = PARTS_CATALOG.frame_3x19;
-    expect(f3x19.connectors.filter((c) => Math.abs(c.localDirection[0]) > 0.9).length).toBeGreaterThanOrEqual(4);
+    expect(f3x19.connectors.filter((c) => Math.abs(c.localDirection[0]) > 0.9)).toHaveLength(2);
+    expect(f3x19.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
 
-    const f7x15 = PARTS_CATALOG.frame_7x15;
-    expect(f7x15.connectors.some((c) => Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
-    expect(f7x15.connectors.filter((c) => Math.abs(c.localDirection[0]) > 0.9).length).toBeGreaterThan(10);
+    // 14720 (3x5 H): Z side legs + Y central perpendicular hole
+    const fH = PARTS_CATALOG.frame_3x5_H;
+    expect(fH.connectors.some((c) => Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
+    expect(fH.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
   });
 
   it('registers Mindstorms parts and provides multi-color accent meshes with rotating rotors', () => {
@@ -295,5 +307,139 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(t1.nextState.displayText).toBe('SWING FWD');
     expect(t1.portCommands.A?.speedRpm).toBe(60);
     expect(t1.portCommands.A?.enabled).toBe(true);
+  });
+
+  it('deduplicates 4211888 in PARTS_LIST while keeping legacy pin_double_65098 lookup', () => {
+    const double4211888 = PARTS_LIST.filter(
+      (p) => p.elementId === '4211888' || p.designId === '32138' || p.designId === '65098',
+    );
+    expect(double4211888).toHaveLength(1);
+    expect(double4211888[0].id).toBe('pin_double_32138');
+    expect(PARTS_CATALOG.pin_double_65098).toBeDefined();
+  });
+
+  it('removes holes from gear racks and fixes 28T double bevel elementId & crown 24T', () => {
+    for (const rackId of ['gear_rack_4L', 'gear_rack_7L', 'gear_rack_13L', 'gear_rack_14L'] as const) {
+      const rack = PARTS_CATALOG[rackId];
+      expect(rack.connectors.filter((c) => c.type === 'PIN_HOLE')).toHaveLength(0);
+      expect(rack.connectors.filter((c) => c.type === 'ANTI_STUD').length).toBeGreaterThan(0);
+      const geom = getPartGeometry(rackId);
+      expect(geom.attributes.position.count).toBeGreaterThan(0);
+    }
+    expect(PARTS_CATALOG.gear_28T.elementId).toBe('6259270');
+    expect(PARTS_CATALOG.crown_24T.designId).toBe('3650');
+    expect(PARTS_CATALOG.crown_24T.connectors.filter((c) => c.type === 'PIN_HOLE')).toHaveLength(0);
+  });
+
+  it('defaults axle+worm gear to slider and axle+pin_hole to cylindrical (rotation+slider)', () => {
+    useCadStore.getState().clearScene();
+    useCadStore.getState().addRootPart('axle_5L', '#1B2A34', [0, 0, 0]);
+    const axleId = Object.keys(useCadStore.getState().parts)[0];
+
+    useCadStore.getState().attachPartToConnector(axleId, 'axle_2', 'gear_worm', '#6C6E68');
+    const wormPart = Object.values(useCadStore.getState().parts).find((p) => p.partTypeId === 'gear_worm');
+    expect(wormPart?.parentConnection?.jointType).toBe('slider');
+
+    useCadStore.getState().attachPartToConnector(axleId, 'axle_4', 'beam_3L', '#A0A5A9');
+    const beamPart = Object.values(useCadStore.getState().parts).find((p) => p.partTypeId === 'beam_3L');
+    expect(beamPart?.parentConnection?.jointType).toBe('cylindrical');
+  });
+
+  it('leaves both joint captures unselected by default in openJointToolForPart', () => {
+    useCadStore.getState().clearScene();
+    useCadStore.getState().addRootPart('beam_5L', '#A0A5A9', [0, 0, 0]);
+    const id = Object.keys(useCadStore.getState().parts)[0];
+    useCadStore.getState().openJointToolForPart(id);
+    const { jointDraft } = useCadStore.getState();
+    expect(jointDraft.component1).toBeNull();
+    expect(jointDraft.component2).toBeNull();
+  });
+
+  it('auto-detaches a PIN when it slides completely out of a PIN_HOLE', () => {
+    useCadStore.getState().clearScene();
+    useCadStore.getState().addRootPart('beam_5L', '#A0A5A9', [0, 0, 0]);
+    const beamId = Object.keys(useCadStore.getState().parts)[0];
+    useCadStore.getState().attachPartToConnector(beamId, 'hole_2', 'pin_2L', '#1B2A34');
+    const pinId = Object.keys(useCadStore.getState().parts).find((k) => k !== beamId)!;
+
+    const before = useCadStore.getState();
+    expect(isFastenerOutOfHole(before.parts[beamId], before.parts[pinId], PARTS_CATALOG, before.computedAssembly.solvedScene, { checkAnyJointType: true })).toBe(false);
+
+    useCadStore.getState().updateParentConnection(pinId, { slideOffset: 40 }, false);
+    const after = useCadStore.getState();
+    expect(after.parts[pinId].parentConnection).toBeNull();
+  });
+
+  it('replaces any part universally while preserving compatible joints and detaching incompatible ones', () => {
+    useCadStore.getState().clearScene();
+    useCadStore.getState().addRootPart('beam_5L', '#C91A09', [0, 0, 0]);
+    const beamId = Object.keys(useCadStore.getState().parts)[0];
+    useCadStore.getState().attachPartToConnector(beamId, 'hole_0', 'pin_2L', '#1B2A34');
+    const pinId = Object.keys(useCadStore.getState().parts).find((k) => k !== beamId)!;
+
+    // Replace beam_5L with beam_7L: pin stays attached!
+    useCadStore.getState().replacePartType(beamId, 'beam_7L');
+    expect(useCadStore.getState().parts[beamId].partTypeId).toBe('beam_7L');
+    expect(useCadStore.getState().parts[pinId].parentConnection?.parentInstanceId).toBe(beamId);
+
+    // Replace beam_7L with axle_3L (incompatible with PIN): gracefully detaches pin instead of failing!
+    useCadStore.getState().replacePartType(beamId, 'axle_3L');
+    expect(useCadStore.getState().parts[beamId].partTypeId).toBe('axle_3L');
+    expect(useCadStore.getState().parts[pinId].parentConnection).toBeNull();
+  });
+
+  it('orders linear actuators last in electronics and upgrades EV3 Large Motor with 4-hole red rotor', () => {
+    const elecIds = PARTS_LIST.filter((p) => p.category === 'electronics').map((p) => p.id);
+    const tail4 = elecIds.slice(-4);
+    expect(tail4).toEqual([
+      'linear_actuator_large',
+      'linear_actuator_long',
+      'linear_actuator_mini',
+      'linear_actuator_bracket',
+    ]);
+
+    const ev3 = PARTS_CATALOG.motor_ev3_large;
+    expect(ev3.designId).toBe('95658');
+    expect(ev3.connectors.some((c) => c.id === 'mount_front_0')).toBe(true);
+    const ev3Accents = getPartAccentMeshes('motor_ev3_large');
+    expect(ev3Accents.some((a) => a.color === '#6C6E68')).toBe(true);
+    expect(ev3Accents.some((a) => a.color === '#1B2A34')).toBe(true);
+    expect(ev3Accents.some((a) => a.color === '#C91A09' && a.isRotor)).toBe(true);
+  });
+
+  it('builds valid custom_grid part geometry and preserves smooth vertex normals in mergeNormalized', () => {
+    const customDef = buildPartDefinitionFromGrid({
+      id: 'test_grid_l',
+      name: 'テストグリッドL',
+      category: 'beam',
+      cells: [
+        { x: 0, y: 0, kind: 'PIN_HOLE', axis: 'Z' },
+        { x: 1, y: 0, kind: 'AXLE_HOLE', axis: 'Z' },
+        { x: 0, y: 1, kind: 'PIN_HOLE', axis: 'Y' },
+      ],
+    });
+    expect(customDef.connectors).toHaveLength(3);
+    expect(customDef.geometrySpec?.kind).toBe('custom_grid');
+
+    // Verify curved CylinderGeometry keeps smooth (averaged) radial normals across mergeNormalized
+    const cyl = new THREE.CylinderGeometry(5, 5, 10, 16, 1, true);
+    const merged = mergeNormalized([cyl]);
+    const pos = merged.attributes.position;
+    const norm = merged.attributes.normal;
+    let maxNormalDiffAtSharedPos = 0;
+    const seen = new Map<string, THREE.Vector3>();
+    for (let i = 0; i < pos.count; i++) {
+      const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+      const n = new THREE.Vector3(norm.getX(i), norm.getY(i), norm.getZ(i));
+      const prev = seen.get(key);
+      if (prev) {
+        maxNormalDiffAtSharedPos = Math.max(maxNormalDiffAtSharedPos, prev.distanceTo(n));
+      } else {
+        seen.set(key, n);
+      }
+    }
+    expect(maxNormalDiffAtSharedPos).toBeLessThan(0.01);
+    cyl.dispose();
+    merged.dispose();
   });
 });

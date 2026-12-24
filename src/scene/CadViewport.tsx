@@ -187,11 +187,9 @@ function CameraPanController({
     const panOffset = new THREE.Vector3();
 
     const onPointerDown = (e: PointerEvent) => {
-      // Studio-style Shift + Left-drag OR Shift + Right-drag OR Alt + Left-drag pans the viewport
-      const isShiftLeft = e.button === 0 && e.shiftKey && !e.ctrlKey && !e.metaKey;
-      const isShiftRight = e.button === 2 && e.shiftKey;
+      // Option/Alt + Left-drag only pans the viewport (Shift + drag pan removed)
       const isAltLeft = e.button === 0 && e.altKey;
-      if (!isShiftLeft && !isShiftRight && !isAltLeft) return;
+      if (!isAltLeft) return;
 
       e.preventDefault();
       e.stopPropagation();
@@ -1161,7 +1159,7 @@ export function CadViewport() {
         <button
           type="button"
           onClick={() => setViewportNavMode((m) => (m === 'pan' ? 'select' : 'pan'))}
-          title="パンモード (Shift+左ドラッグ / 中ボタンドラッグでも画面移動可)"
+          title="パンモード (Option+左ドラッグ / 中ボタンドラッグでも画面移動可)"
           className={`p-1 rounded cursor-pointer transition-colors ${
             viewportNavMode === 'pan'
               ? 'bg-red-600 text-white'

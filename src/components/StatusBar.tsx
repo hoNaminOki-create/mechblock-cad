@@ -53,12 +53,12 @@ export function StatusBar() {
             {movingInstanceId
               ? '移動: ←→↑↓・Q/E 回転 | Tab 穴 | F 反転 | Esc 取消'
               : toolMode === 'joint'
-                ? 'ジョイント: 2つのコネクタをクリック'
+                ? 'ジョイント: 2つのジョイントキャプチャ（緑丸）をクリック'
                 : toolMode === 'place'
                   ? '配置: クリック配置 | 右クリック/Esc 終了'
                   : toolMode === 'mate'
                     ? '2点合致: 2つの穴をクリック'
-                    : '左クリック: 選択 / 右ドラッグ: 回転 / Shift+右ドラッグ: 移動 / Space: 再生'}
+                    : '左クリック: 選択 / 右ドラッグ: 回転 / Option+左ドラッグ: 移動 / Space: 再生'}
           </span>
         )}
       </div>

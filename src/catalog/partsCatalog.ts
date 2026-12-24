@@ -13,6 +13,7 @@ import { PANELS_PARTS } from './sections/panels';
 import { PNEUMATICS_ELECTRONICS_AND_SPECIAL_PARTS } from './sections/pneumaticsElectronicsAndSpecial';
 import { SUSPENSION_AND_ENGINE_PARTS } from './sections/suspensionAndEngine';
 import { WHEELS_AND_TIRES_PARTS } from './sections/wheelsAndTires';
+import { loadCustomParts } from '../parts/loadCustomParts';
 
 export { STUD_PITCH };
 export const BEAM_THICKNESS = 7.6;
@@ -102,6 +103,7 @@ const GEAR_SPECIFIC_COLORS: Record<string, string[]> = {
   gear_clutch_16T: ['RED', 'DBG', 'LBG', 'AZR'],
   gear_clutch_20T: ['RED', 'DBG', 'LBG', 'AZR'],
   gear_clutch_24T: ['WHT', 'LBG'],
+  gear_28T: ['LBG', 'BLK', 'DBG'],
   knob_wheel: ['BLK', 'YEL', 'RED', 'LBG'],
   gear_banana_35T: ['YEL', 'BLK'],
   driving_ring_2L: ['RED', 'LBG', 'DBG', 'ORG'],
@@ -295,7 +297,7 @@ export function isHalfThicknessPart(def?: PartDefinition): boolean {
   );
 }
 
-export const PARTS_LIST: PartDefinition[] = [
+const BUILTIN_PARTS_LIST: PartDefinition[] = [
   ...BEAMS_AND_FRAMES_PARTS,
   ...BRICKS_AND_FASTENERS_PARTS,
   ...CONNECTORS_PARTS,
@@ -308,6 +310,17 @@ export const PARTS_LIST: PartDefinition[] = [
   .map(ensurePartJointOriginMatrices)
   .map(assignAuthenticColors);
 
+const CUSTOM_PARTS_LIST: PartDefinition[] = loadCustomParts()
+  .map(ensurePartJointOriginMatrices)
+  .map(assignAuthenticColors);
+
+const customIdSet = new Set(CUSTOM_PARTS_LIST.map((p) => p.id));
+
+export const PARTS_LIST: PartDefinition[] = [
+  ...BUILTIN_PARTS_LIST.filter((p) => !customIdSet.has(p.id)),
+  ...CUSTOM_PARTS_LIST,
+];
+
 const LEGACY_COMPAT_SPECS: ParametricPartSpec[] = [
   { kind: 'bent_beam', id: 'beam_2x3_L', name: 'L字ビーム 2×3L (端アクスル穴)', armAStuds: 3, armBStuds: 2, angleDeg: 90, axleHoleIndices: [3] },
   { kind: 'bent_beam', id: 'beam_4x4_L', name: 'L字ビーム 4×4L', armAStuds: 4, armBStuds: 4, angleDeg: 90 },
@@ -318,6 +331,7 @@ const LEGACY_COMPAT_SPECS: ParametricPartSpec[] = [
   { kind: 'straight_beam', lengthStuds: 5, flipFlop: true, id: 'beam_flipflop_5L', name: 'リフトアーム 1 x 5 交互穴 (Legacy)', catalogNumber: 17 },
   { kind: 'gear', teeth: 12, id: 'gear_12T_flat', name: '平歯車 12歯 (Legacy)', catalogNumber: 473, designId: '69778', elementId: '6327549' },
   { kind: 'gear', teeth: 20, id: 'gear_20T_flat', name: '平歯車 20歯 (Legacy)', catalogNumber: 474, designId: '69779', elementId: '6327550' },
+  { kind: 'pin', id: 'pin_double_65098', name: 'テクニック ピン 3L ダブル - 強化版 (65098 / Legacy)', lengthStuds: 3, variant: 'double_axle_65098', friction: true, catalogNumber: 461, designId: '65098', elementId: '6315899', subcategory: 'ピン（コネクターペグ）' },
 ];
 
 const LEGACY_COMPAT_DEFS: PartDefinition[] = [
@@ -390,3 +404,15 @@ export const PARTS_CATALOG: Record<string, PartDefinition> = {
   ...Object.fromEntries(LEGACY_COMPAT_PARTS.map((part) => [part.id, part])),
   ...Object.fromEntries(PARTS_LIST.map((part) => [part.id, part])),
 };
+
+export function registerRuntimeCustomPart(rawDef: PartDefinition): PartDefinition {
+  const def = assignAuthenticColors(ensurePartJointOriginMatrices(rawDef));
+  PARTS_CATALOG[def.id] = def;
+  const existingIdx = PARTS_LIST.findIndex((p) => p.id === def.id);
+  if (existingIdx >= 0) {
+    PARTS_LIST[existingIdx] = def;
+  } else {
+    PARTS_LIST.push(def);
+  }
+  return def;
+}

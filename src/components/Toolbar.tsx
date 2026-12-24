@@ -9,6 +9,7 @@ import {
   FilePlus2,
   FolderOpen,
   GitCommitHorizontal,
+  Grid3X3,
   Link2,
   Magnet,
   MousePointer2,
@@ -48,10 +49,12 @@ export function Toolbar() {
   const leftPanelOpen = useCadStore((s) => s.leftPanelOpen);
   const rightPanelOpen = useCadStore((s) => s.rightPanelOpen);
   const motorControlPanelOpen = useCadStore((s) => s.motorControlPanelOpen);
+  const partBuilderModalOpen = useCadStore((s) => s.partBuilderModalOpen);
 
   const setToolMode = useCadStore((s) => s.setToolMode);
   const setRenderModalOpen = useCadStore((s) => s.setRenderModalOpen);
   const setMotorControlPanelOpen = useCadStore((s) => s.setMotorControlPanelOpen);
+  const setPartBuilderModalOpen = useCadStore((s) => s.setPartBuilderModalOpen);
   const toggleLeftPanel = useCadStore((s) => s.toggleLeftPanel);
   const toggleRightPanel = useCadStore((s) => s.toggleRightPanel);
   const toggleInterference = useCadStore((s) => s.toggleInterference);
@@ -70,7 +73,7 @@ export function Toolbar() {
   const importProjectJson = useCadStore((s) => s.importProjectJson);
 
   const modes: { id: ToolMode; label: string; icon: typeof MousePointer2; hint: string }[] = [
-    { id: 'select', label: '選択', icon: MousePointer2, hint: '選択 / Shift+左ドラッグ: 画面移動 / Ctrl(⌘)+クリック: 複数選択' },
+    { id: 'select', label: '選択', icon: MousePointer2, hint: '選択 / Option+左ドラッグ: 画面移動 / Ctrl(⌘)+クリック: 複数選択' },
     { id: 'place', label: '配置', icon: PlusCircle, hint: 'ゴーストを近づけてスナップ配置' },
     { id: 'joint', label: 'Joint', icon: GitCommitHorizontal, hint: '単一/複数ジョイント接続 (J)' },
     { id: 'mate', label: '合致', icon: Link2, hint: '2つの穴を選択して角度自動解決' },
@@ -382,6 +385,22 @@ export function Toolbar() {
             </div>
           )}
         </div>
+
+        {import.meta.env.DEV && (
+          <button
+            type="button"
+            onClick={() => setPartBuilderModalOpen(!partBuilderModalOpen)}
+            title="2Dグリッド・パーツビルダー（開発用）"
+            className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer ${
+              partBuilderModalOpen
+                ? 'bg-amber-600 text-white border-amber-500'
+                : 'bg-neutral-900 text-amber-300 border-neutral-800 hover:text-white hover:bg-neutral-800'
+            }`}
+          >
+            <Grid3X3 className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">パーツ作成</span>
+          </button>
+        )}
 
         <button
           type="button"
