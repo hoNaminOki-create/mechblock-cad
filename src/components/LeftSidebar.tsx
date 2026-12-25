@@ -29,6 +29,7 @@ const CATEGORY_SECTIONS: { id: PartCategory; label: string }[] = [
   { id: 'beam', label: 'ビーム' },
   { id: 'frame', label: 'フレーム' },
   { id: 'brick', label: 'ブロック' },
+  { id: 'system', label: '通常パーツ' },
   { id: 'axle', label: 'アクスル' },
   { id: 'pin', label: 'ピン/ブッシュ' },
   { id: 'connector', label: 'コネクタ' },

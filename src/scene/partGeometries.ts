@@ -890,15 +890,16 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
           new THREE.Vector2(0, 4.0 - insetMm),
         ]
       : [
-          new THREE.Vector2(0, -4.0 + insetMm),
-          new THREE.Vector2(shaftR - 0.3, -4.0 + insetMm),
-          new THREE.Vector2(shaftR, -3.2),
+          // 1L beam pin side (-8.0 to -0.5) + stop collar (-0.5 to +0.5) + plate stud (+0.5 to +2.3)
+          new THREE.Vector2(0, -8.0 + insetMm),
+          new THREE.Vector2(shaftR - 0.3, -8.0 + insetMm),
+          new THREE.Vector2(shaftR, -7.2),
           new THREE.Vector2(shaftR, -0.5),
           new THREE.Vector2(3.0 - insetMm, -0.5),
           new THREE.Vector2(3.0 - insetMm, 0.5),
           new THREE.Vector2(Math.max(1.5, 2.4 - insetMm), 0.5),
-          new THREE.Vector2(Math.max(1.5, 2.4 - insetMm), Math.max(1.2, 2.6 - insetMm)),
-          new THREE.Vector2(0, Math.max(1.2, 2.6 - insetMm)),
+          new THREE.Vector2(Math.max(1.5, 2.4 - insetMm), Math.max(1.2, 2.3 - insetMm)),
+          new THREE.Vector2(0, Math.max(1.2, 2.3 - insetMm)),
         ];
     const g = new THREE.LatheGeometry(pts, insetMm > 0 ? 12 : 24);
     g.rotateX(Math.PI / 2);
@@ -1771,11 +1772,14 @@ function createCrossBlock32557Geometry(insetMm: number): THREE.BufferGeometry {
 
 function createPoleReverser6553Geometry(insetMm: number): THREE.BufferGeometry {
   // Authentic LEGO 6553 / 4107765 (Technic Connector Axle with Axle 1.5 / Pole Reverser Handle):
-  // - Smooth 1L rounded collar (r=3.85mm, depth=7.8mm along Z) with punched Z-axis AXLE_HOLE at (0,0,0)
-  // - 1.5L (12mm) cross-profile axle shaft extending along +Y from collar edge
+  // Total length = 3.0L (24.0mm): y in [-3.85, +20.15]
+  // - Round hub collar (r=3.85mm, depth=7.6mm along Z) with punched Z-axis AXLE_HOLE at (0,0,0)
+  // - Middle rectangular ribbed neck block spanning y in [3.0, 9.6]
+  // - Cross axle shaft extending along +Y from y=9.35 to y=20.15
   const rOuter = Math.max(2.2, 3.85 - insetMm);
-  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+  const depth = Math.max(2.2, 7.6 - insetMm * 2);
 
+  const parts: THREE.BufferGeometry[] = [];
   const collarShape = new THREE.Shape();
   collarShape.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
   const collar = createExtrudedWithCounterbores(
@@ -1785,13 +1789,56 @@ function createPoleReverser6553Geometry(insetMm: number): THREE.BufferGeometry {
     depth,
     { insetMm, curveSegments: insetMm > 0 ? 10 : 28 },
   );
+  parts.push(collar);
 
-  // 1.5L axle stem pointing along +Y (connector axle_stem at [0, 8, 0] with length 12mm spans y in [2, 14])
-  const stem = createAxleMeshRaw(1.5, insetMm);
+  if (insetMm > 0) {
+    const neck = new THREE.BoxGeometry(
+      Math.max(2.0, 7.6 - insetMm * 2),
+      6.6,
+      depth,
+    );
+    neck.translate(0, 6.3, 0);
+    parts.push(neck);
+  } else {
+    // Subtle outer rim flanges on front/back faces of the round axle hub
+    const rimRing = new THREE.RingGeometry(2.6, 3.9, 28);
+    for (const side of [-1, 1]) {
+      const f = rimRing.clone();
+      if (side < 0) f.rotateY(Math.PI);
+      f.translate(0, 0, side * 3.82);
+      parts.push(f);
+    }
+    // Recessed ribbed neck block (width 7.6mm along X, depth 7.6mm along Z, y in [3.0, 9.6])
+    const wallT = 1.25;
+    // Front & back Z-walls
+    for (const side of [-1, 1]) {
+      const zWall = new THREE.BoxGeometry(7.6, 6.6, wallT);
+      zWall.translate(0, 6.3, side * (3.8 - wallT / 2));
+      parts.push(zWall);
+    }
+    // Bottom & top Y-walls
+    const botWall = new THREE.BoxGeometry(7.6, 1.2, 7.6);
+    botWall.translate(0, 3.6, 0);
+    parts.push(botWall);
+    const topWall = new THREE.BoxGeometry(7.6, 1.2, 7.6);
+    topWall.translate(0, 9.0, 0);
+    parts.push(topWall);
+    // Center X-spine + cross rib inside recessed side pockets
+    const spine = new THREE.BoxGeometry(1.4, 6.6, 7.6);
+    spine.translate(0, 6.3, 0);
+    parts.push(spine);
+    const crossRib = new THREE.BoxGeometry(7.6, 1.1, 1.5);
+    crossRib.translate(0, 6.3, 0);
+    parts.push(crossRib);
+  }
+
+  // Cross axle stem pointing along +Y: length 1.35L = 10.8mm centered at y=14.75 -> [9.35, 20.15]
+  const stem = createAxleMeshRaw(1.35, insetMm);
   stem.rotateX(-Math.PI / 2);
-  stem.translate(0, STUD_PITCH, 0);
+  stem.translate(0, 14.75, 0);
+  parts.push(stem);
 
-  return mergeNormalized([collar, stem]);
+  return mergeNormalized(parts);
 }
 
 function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -3753,23 +3800,44 @@ function createCurvedSlope1x2Geometry(insetMm: number): THREE.BufferGeometry {
 }
 
 function createPlate1x2PinHoleGeometry(insetMm: number): THREE.BufferGeometry {
-  // Authentic LEGO 18677 (6168633): 1x2 plate + underside offset Z-axis pin-hole lug at (4, -4.8, 0)
-  const plate = new THREE.BoxGeometry(2 * STUD_PITCH - 0.2 - insetMm * 2, Math.max(1.6, 3.2 - insetMm), STUD_PITCH - 0.2 - insetMm * 2);
-  if (insetMm > 0) return plate;
-  const parts: THREE.BufferGeometry[] = [plate];
+  // Authentic LEGO 18677 (6168633): 1x2 plate + underside offset Z-axis pin-hole lug
+  // Total height excluding studs = 7.6mm (y in [-6.0, +1.6]), matching BEAM_THICKNESS exactly!
+  if (insetMm > 0) {
+    const plateCol = new THREE.BoxGeometry(
+      STUD_PITCH - insetMm * 2,
+      Math.max(1.2, 3.2 - insetMm),
+      Math.max(2.0, 7.6 - insetMm * 2),
+    );
+    plateCol.translate(-0.5 * STUD_PITCH, 0, 0);
+    const lugCol = new THREE.BoxGeometry(
+      Math.max(2.0, 7.8 - insetMm * 2),
+      Math.max(2.0, 7.6 - insetMm * 2),
+      Math.max(2.0, 7.6 - insetMm * 2),
+    );
+    lugCol.translate(0.5 * STUD_PITCH, -2.2, 0);
+    return mergeNormalized([plateCol, lugCol]);
+  }
+  const parts: THREE.BufferGeometry[] = [];
+  // Left half plate: x in [-7.9, +0.1], y in [-1.6, +1.6], z in [-3.8, +3.8]
+  const leftPlate = new THREE.BoxGeometry(STUD_PITCH, 3.2, 7.6);
+  leftPlate.translate(-0.5 * STUD_PITCH + 0.1, 0, 0);
+  parts.push(leftPlate);
+  // Two top studs on the plate at y = 1.6..3.3
   for (const sx of [-0.5 * STUD_PITCH, 0.5 * STUD_PITCH]) {
     const stud = new THREE.CylinderGeometry(2.4, 2.4, 1.7, 20);
     stud.translate(sx, 2.45, 0);
     parts.push(stud);
   }
+  // Right half pin-hole lug centered at (+4.0, -2.2, 0):
+  // Top flush at y = -2.2 + 3.8 = +1.6; bottom semicircle at y = -2.2 - 3.8 = -6.0 (total height = 7.6mm)
   const lugShape = new THREE.Shape();
-  lugShape.moveTo(-3.9, 3.2);
-  lugShape.lineTo(3.9, 3.2);
+  lugShape.moveTo(-3.9, 3.8);
+  lugShape.lineTo(3.9, 3.8);
   lugShape.lineTo(3.9, 0);
-  lugShape.absarc(0, 0, 3.9, 0, Math.PI, true);
+  lugShape.absarc(0, 0, 3.8, 0, Math.PI, true);
   lugShape.closePath();
   const lug = createExtrudedWithCounterbores(lugShape, [[0, 0]], [], 7.6, { insetMm: 0, curveSegments: 24 });
-  lug.translate(0.5 * STUD_PITCH, -4.8, 0);
+  lug.translate(0.5 * STUD_PITCH, -2.2, 0);
   parts.push(lug);
   return mergeNormalized(parts);
 }

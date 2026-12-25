@@ -7,13 +7,19 @@ import {
   PARTS_CATALOG,
 } from '../catalog/partsCatalog';
 import { computeAssembly } from '../engine/kinematicsSolver';
+import { applyMotionTimelineAtTime, type MotionTimelineTrack } from '../engine/motionTimeline';
 import type { PlacedPart, SolvedScene } from '../types/cad';
 import { getPartAccentMeshes, getPartGeometry } from './partGeometries';
 import { liveViewportCamera } from './viewportCameraRef';
 
 export type StudioBackdrop = 'studio_white' | 'studio_gray' | 'studio_dark' | 'transparent';
 export type StudioCameraAngle = 'current' | 'auto_iso' | 'front' | 'top' | 'side';
-export type StudioVideoAnimation = 'motion' | 'turntable' | 'motion_turntable';
+export type StudioVideoAnimation =
+  | 'motion'
+  | 'turntable'
+  | 'motion_turntable'
+  | 'timeline'
+  | 'timeline_turntable';
 
 export interface StudioImageOptions {
   width: number;
@@ -22,6 +28,7 @@ export interface StudioImageOptions {
   cameraAngle: StudioCameraAngle;
   showEdges: boolean;
   shadows: boolean;
+  exposure?: number;
 }
 
 export interface StudioVideoOptions {
@@ -34,6 +41,8 @@ export interface StudioVideoOptions {
   fps: number;
   showEdges: boolean;
   shadows: boolean;
+  exposure?: number;
+  timelineTracks?: MotionTimelineTrack[];
 }
 
 export interface StudioImageResult {
@@ -56,16 +65,16 @@ const BACKDROP_CONFIG: Record<
   { bgHex: string | null; floorHex: string; floorOpacity: number; rimColor: string }
 > = {
   studio_white: {
-    bgHex: '#f6f7f9',
-    floorHex: '#ffffff',
-    floorOpacity: 0.94,
-    rimColor: '#e2e8f0',
+    bgHex: '#eceff3',
+    floorHex: '#f2f4f7',
+    floorOpacity: 0.96,
+    rimColor: '#cbd5e1',
   },
   studio_gray: {
-    bgHex: '#e4e7ec',
-    floorHex: '#eef0f4',
-    floorOpacity: 0.9,
-    rimColor: '#f8fafc',
+    bgHex: '#d8dde4',
+    floorHex: '#e1e5eb',
+    floorOpacity: 0.94,
+    rimColor: '#e2e8f0',
   },
   studio_dark: {
     bgHex: '#121316',
@@ -104,6 +113,7 @@ function buildStudioRig(
   cameraAngle: StudioCameraAngle,
   showEdges: boolean,
   shadows: boolean,
+  exposure?: number,
 ): StudioRig {
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -114,7 +124,7 @@ function buildStudioRig(
   renderer.setSize(width, height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = backdrop === 'studio_dark' ? 1.15 : 1.06;
+  renderer.toneMappingExposure = exposure ?? (backdrop === 'studio_dark' ? 0.88 : 0.82);
   renderer.shadowMap.enabled = shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -131,6 +141,7 @@ function buildStudioRig(
   const envTarget = pmrem.fromScene(roomEnv, 0.04);
   roomEnv.dispose();
   scene.environment = envTarget.texture;
+  scene.environmentIntensity = backdrop === 'studio_dark' ? 0.35 : 0.42;
 
   const disposables: { dispose: () => void }[] = [];
   const edgeGeoCache = new Map<string, THREE.EdgesGeometry>();
@@ -151,11 +162,11 @@ function buildStudioRig(
     const rubber = isRubberPart(def);
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(part.color),
-      roughness: rubber ? 0.9 : 0.2,
-      metalness: rubber ? 0.02 : 0.04,
-      clearcoat: rubber ? 0 : 0.72,
-      clearcoatRoughness: rubber ? 0.9 : 0.16,
-      envMapIntensity: rubber ? 0.35 : 0.95,
+      roughness: rubber ? 0.92 : 0.28,
+      metalness: rubber ? 0.0 : 0.02,
+      clearcoat: rubber ? 0 : 0.38,
+      clearcoatRoughness: rubber ? 0.9 : 0.24,
+      envMapIntensity: rubber ? 0.2 : 0.45,
     });
     disposables.push(mat);
 
@@ -171,6 +182,7 @@ function buildStudioRig(
         color: acc.color,
         roughness: acc.roughness ?? 0.45,
         metalness: acc.metalness ?? 0.05,
+        envMapIntensity: 0.35,
       });
       disposables.push(accMat);
       const accMesh = new THREE.Mesh(acc.geometry, accMat);
@@ -217,11 +229,15 @@ function buildStudioRig(
   }
   const floorY = hasMeshes ? assemblyBox.min.y - 0.15 : -24;
 
-  // 3-point Studio Lighting
-  const hemi = new THREE.HemisphereLight('#ffffff', '#cbd5e1', backdrop === 'studio_dark' ? 0.55 : 0.8);
+  // Balanced 3-point Studio Lighting (prevents overexposure on white/LBG LEGO bricks)
+  const hemi = new THREE.HemisphereLight(
+    '#f8fafc',
+    '#94a3b8',
+    backdrop === 'studio_dark' ? 0.22 : 0.28,
+  );
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight('#fffdf8', 1.45);
+  const keyLight = new THREE.DirectionalLight('#fffaf2', 1.15);
   const shadowSpan = Math.max(85, sphereRadius * 2.2);
   keyLight.position.set(
     assemblyCenter.x + shadowSpan * 0.85,
@@ -231,8 +247,8 @@ function buildStudioRig(
   keyLight.target.position.copy(assemblyCenter);
   keyLight.castShadow = shadows;
   keyLight.shadow.mapSize.set(2048, 2048);
-  keyLight.shadow.bias = -0.0004;
-  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.bias = -0.0003;
+  keyLight.shadow.normalBias = 0.025;
   keyLight.shadow.camera.left = -shadowSpan;
   keyLight.shadow.camera.right = shadowSpan;
   keyLight.shadow.camera.top = shadowSpan;
@@ -242,7 +258,7 @@ function buildStudioRig(
   scene.add(keyLight);
   scene.add(keyLight.target);
 
-  const fillLight = new THREE.DirectionalLight('#eef2ff', 0.55);
+  const fillLight = new THREE.DirectionalLight('#e2e8f0', 0.28);
   fillLight.position.set(
     assemblyCenter.x - shadowSpan * 1.1,
     assemblyCenter.y + shadowSpan * 0.6,
@@ -250,7 +266,7 @@ function buildStudioRig(
   );
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight(cfg.rimColor, 0.75);
+  const rimLight = new THREE.DirectionalLight(cfg.rimColor, 0.35);
   rimLight.position.set(
     assemblyCenter.x - shadowSpan * 0.5,
     assemblyCenter.y + shadowSpan * 0.9,
@@ -350,6 +366,7 @@ export async function renderStudioImage(
     options.cameraAngle,
     options.showEdges,
     options.shadows,
+    options.exposure,
   );
   try {
     rig.renderer.render(rig.scene, rig.camera);
@@ -410,6 +427,7 @@ export async function renderStudioVideo(
     options.cameraAngle,
     options.showEdges,
     options.shadows,
+    options.exposure,
   );
 
   const canvas = rig.renderer.domElement;
@@ -449,8 +467,22 @@ export async function renderStudioVideo(
       const progress = frame / totalFrames;
       const timeSec = (frame / options.fps);
 
-      if (options.animationMode === 'motion' || options.animationMode === 'motion_turntable') {
-        const solved = computeAssembly(parts, PARTS_CATALOG, {
+      const isTimeline =
+        options.animationMode === 'timeline' || options.animationMode === 'timeline_turntable';
+      const isTurntable =
+        options.animationMode === 'turntable' ||
+        options.animationMode === 'motion_turntable' ||
+        options.animationMode === 'timeline_turntable';
+
+      if (
+        isTimeline ||
+        options.animationMode === 'motion' ||
+        options.animationMode === 'motion_turntable'
+      ) {
+        const frameParts = isTimeline
+          ? applyMotionTimelineAtTime(parts, options.timelineTracks ?? [], timeSec, PARTS_CATALOG)
+          : parts;
+        const solved = computeAssembly(frameParts, PARTS_CATALOG, {
           timeSec,
           seedBranches: true,
         }).solvedScene;
@@ -462,10 +494,7 @@ export async function renderStudioVideo(
         }
       }
 
-      if (
-        options.animationMode === 'turntable' ||
-        options.animationMode === 'motion_turntable'
-      ) {
+      if (isTurntable) {
         const orbitAngle = progress * Math.PI * 2;
         const rotatedOffset = rig.baseCameraOffset.clone().applyAxisAngle(upAxis, orbitAngle);
         rig.camera.position.copy(rig.baseTarget).add(rotatedOffset);

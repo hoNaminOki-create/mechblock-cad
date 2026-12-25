@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Download, Film, Image as ImageIcon, Loader2, X } from 'lucide-react';
+import { Camera, Download, Film, Image as ImageIcon, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { formatPartCode, PARTS_CATALOG } from '../catalog/partsCatalog';
+import type {
+  MotionTimelineTrack,
+  MotionTrackEasing,
+  MotionTrackProperty,
+} from '../engine/motionTimeline';
 import {
   renderStudioImage,
   renderStudioVideo,
@@ -47,6 +53,8 @@ export function RenderModal() {
   const [animationMode, setAnimationMode] = useState<StudioVideoAnimation>('motion_turntable');
   const [durationSec, setDurationSec] = useState<number>(5);
   const [fps, setFps] = useState<number>(30);
+  const [exposure, setExposure] = useState<number>(0.82);
+  const [timelineTracks, setTimelineTracks] = useState<MotionTimelineTrack[]>([]);
 
   const [isRendering, setIsRendering] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -77,6 +85,35 @@ export function RenderModal() {
   const effectiveBackdrop: Exclude<StudioBackdrop, 'transparent'> =
     backdrop === 'transparent' ? 'studio_white' : backdrop;
 
+  const movableParts = Object.values(parts).filter((p) => p.parentConnection !== null);
+  const showTimelineEditor =
+    tab === 'video' &&
+    (animationMode === 'timeline' || animationMode === 'timeline_turntable');
+
+  const handleAddTrack = () => {
+    const first = movableParts[0];
+    if (!first) return;
+    const newTrack: MotionTimelineTrack = {
+      id: `track_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      instanceId: first.instanceId,
+      property: 'rotation_deg',
+      startSec: 0,
+      endSec: durationSec,
+      fromValue: 0,
+      toValue: 360,
+      easing: 'ease_in_out',
+    };
+    setTimelineTracks((prev) => [...prev, newTrack]);
+  };
+
+  const handleUpdateTrack = (id: string, patch: Partial<MotionTimelineTrack>) => {
+    setTimelineTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  };
+
+  const handleRemoveTrack = (id: string) => {
+    setTimelineTracks((prev) => prev.filter((t) => t.id !== id));
+  };
+
   const handleRenderImage = async () => {
     setErrorMsg(null);
     setIsRendering(true);
@@ -88,6 +125,7 @@ export function RenderModal() {
         cameraAngle,
         showEdges,
         shadows,
+        exposure,
       });
       setImagePreviewUrl(result.dataUrl);
     } catch (err) {
@@ -117,6 +155,8 @@ export function RenderModal() {
           fps,
           showEdges,
           shadows,
+          exposure,
+          timelineTracks,
         },
         (p) => setProgress(p),
         ac.signal,
@@ -264,6 +304,8 @@ export function RenderModal() {
                     <option value="motion_turntable">機構モーション + 360°回転</option>
                     <option value="motion">機構モーションのみ</option>
                     <option value="turntable">360°ターンテーブル回転</option>
+                    <option value="timeline">タイムライン指定 (回転・スライダ)</option>
+                    <option value="timeline_turntable">タイムライン + 360°回転</option>
                   </select>
                 </label>
 
@@ -279,7 +321,9 @@ export function RenderModal() {
                       <option value={3}>3秒</option>
                       <option value={5}>5秒</option>
                       <option value={8}>8秒</option>
+                      <option value={10}>10秒</option>
                       <option value={12}>12秒</option>
+                      <option value={15}>15秒</option>
                     </select>
                   </label>
                   <label className="block space-y-1">
@@ -296,6 +340,202 @@ export function RenderModal() {
                   </label>
                 </div>
               </>
+            )}
+
+            {/* Exposure / Brightness Control */}
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-neutral-800">明るさ (露出)</span>
+                <span className="font-mono text-[11px] text-neutral-600">{exposure.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={1.3}
+                step={0.05}
+                value={exposure}
+                disabled={isRendering}
+                onChange={(e) => setExposure(Number(e.target.value))}
+                className="w-full accent-red-600 cursor-pointer"
+              />
+            </label>
+
+            {/* Motion Timeline Editor */}
+            {showTimelineEditor && (
+              <div className="rounded-lg border border-neutral-300 bg-white p-2 space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-neutral-900">
+                    モーション・タイムライン
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isRendering || movableParts.length === 0}
+                    onClick={handleAddTrack}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-neutral-900 hover:bg-red-600 disabled:bg-neutral-300 text-white text-[10px] font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>トラック追加</span>
+                  </button>
+                </div>
+
+                {movableParts.length === 0 ? (
+                  <p className="text-[10px] text-neutral-500 leading-snug">
+                    ジョイント接続されたパーツがありません。先にパーツを接続してください。
+                  </p>
+                ) : timelineTracks.length === 0 ? (
+                  <p className="text-[10px] text-neutral-500 leading-snug">
+                    「トラック追加」で、どの秒数でどのパーツをどれだけ回転・スライドさせるか設定できます。
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                    {timelineTracks.map((track) => {
+                      const leftPct = Math.max(0, Math.min(100, (track.startSec / durationSec) * 100));
+                      const rightPct = Math.max(leftPct, Math.min(100, (track.endSec / durationSec) * 100));
+                      const unit = track.property === 'rotation_deg' ? '°' : 'mm';
+                      return (
+                        <div
+                          key={track.id}
+                          className="rounded border border-neutral-200 bg-neutral-50 p-1.5 space-y-1.5 text-[10px]"
+                        >
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={track.instanceId}
+                              disabled={isRendering}
+                              onChange={(e) => handleUpdateTrack(track.id, { instanceId: e.target.value })}
+                              className="flex-1 min-w-0 px-1 py-0.5 rounded bg-white border border-neutral-300 text-[10px]"
+                            >
+                              {movableParts.map((mp) => {
+                                const mpDef = PARTS_CATALOG[mp.partTypeId];
+                                return (
+                                  <option key={mp.instanceId} value={mp.instanceId}>
+                                    {mpDef ? `${mpDef.name} (${formatPartCode(mpDef, mp.color)})` : mp.instanceId}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={isRendering}
+                              onClick={() => handleRemoveTrack(track.id)}
+                              title="トラック削除"
+                              className="p-0.5 rounded hover:bg-red-100 text-neutral-500 hover:text-red-600 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1">
+                            <select
+                              value={track.property}
+                              disabled={isRendering}
+                              onChange={(e) => {
+                                const prop = e.target.value as MotionTrackProperty;
+                                handleUpdateTrack(track.id, {
+                                  property: prop,
+                                  fromValue: 0,
+                                  toValue: prop === 'rotation_deg' ? 360 : 16,
+                                });
+                              }}
+                              className="px-1 py-0.5 rounded bg-white border border-neutral-300"
+                            >
+                              <option value="rotation_deg">回転 (°)</option>
+                              <option value="slide_mm">スライダ (mm)</option>
+                            </select>
+                            <select
+                              value={track.easing}
+                              disabled={isRendering}
+                              onChange={(e) =>
+                                handleUpdateTrack(track.id, { easing: e.target.value as MotionTrackEasing })
+                              }
+                              className="px-1 py-0.5 rounded bg-white border border-neutral-300"
+                            >
+                              <option value="ease_in_out">スムーズ</option>
+                              <option value="linear">リニア</option>
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1">
+                            <label className="flex items-center gap-1">
+                              <span className="text-neutral-600 shrink-0">開始</span>
+                              <input
+                                type="number"
+                                step={0.1}
+                                min={0}
+                                max={durationSec}
+                                value={track.startSec}
+                                disabled={isRendering}
+                                onChange={(e) =>
+                                  handleUpdateTrack(track.id, {
+                                    startSec: Math.max(0, Math.min(durationSec, Number(e.target.value) || 0)),
+                                  })
+                                }
+                                className="w-full px-1 py-0.5 rounded bg-white border border-neutral-300 font-mono"
+                              />
+                              <span className="text-neutral-500">s</span>
+                            </label>
+                            <label className="flex items-center gap-1">
+                              <span className="text-neutral-600 shrink-0">終了</span>
+                              <input
+                                type="number"
+                                step={0.1}
+                                min={0}
+                                max={durationSec}
+                                value={track.endSec}
+                                disabled={isRendering}
+                                onChange={(e) =>
+                                  handleUpdateTrack(track.id, {
+                                    endSec: Math.max(0, Math.min(durationSec, Number(e.target.value) || 0)),
+                                  })
+                                }
+                                className="w-full px-1 py-0.5 rounded bg-white border border-neutral-300 font-mono"
+                              />
+                              <span className="text-neutral-500">s</span>
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1">
+                            <label className="flex items-center gap-1">
+                              <span className="text-neutral-600 shrink-0">前</span>
+                              <input
+                                type="number"
+                                step={track.property === 'rotation_deg' ? 15 : 4}
+                                value={track.fromValue}
+                                disabled={isRendering}
+                                onChange={(e) =>
+                                  handleUpdateTrack(track.id, { fromValue: Number(e.target.value) || 0 })
+                                }
+                                className="w-full px-1 py-0.5 rounded bg-white border border-neutral-300 font-mono"
+                              />
+                              <span className="text-neutral-500">{unit}</span>
+                            </label>
+                            <label className="flex items-center gap-1">
+                              <span className="text-neutral-600 shrink-0">後</span>
+                              <input
+                                type="number"
+                                step={track.property === 'rotation_deg' ? 15 : 4}
+                                value={track.toValue}
+                                disabled={isRendering}
+                                onChange={(e) =>
+                                  handleUpdateTrack(track.id, { toValue: Number(e.target.value) || 0 })
+                                }
+                                className="w-full px-1 py-0.5 rounded bg-white border border-neutral-300 font-mono"
+                              />
+                              <span className="text-neutral-500">{unit}</span>
+                            </label>
+                          </div>
+
+                          <div className="relative h-2 rounded-full bg-neutral-200 overflow-hidden">
+                            <div
+                              className="absolute top-0 bottom-0 bg-red-500 rounded-full"
+                              style={{ left: `${leftPct}%`, width: `${Math.max(2, rightPct - leftPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Shading Toggles */}

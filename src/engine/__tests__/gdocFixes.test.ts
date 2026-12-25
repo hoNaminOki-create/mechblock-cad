@@ -19,8 +19,10 @@ import {
   findBestMultiPinAngleOffset,
   isAxleOutOfPinHole,
   isFastenerOutOfHole,
+  isFrictionPinJoint,
   snapSlideOffsetMm,
 } from '../kinematicsSolver';
+import { applyMotionTimelineAtTime, evaluateTrackValue } from '../motionTimeline';
 import { buildPartDefinitionFromGrid } from '../../parts/loadCustomParts';
 import { mergeNormalized, stripOpenFaces } from '../../scene/geometryUtils';
 import { useCadStore } from '../../store/useCadStore';
@@ -618,5 +620,265 @@ describe('Google Doc part & spec fixes verification', () => {
     // Preserve legacy designId & elementId search
     expect(searchMatchesPart(PARTS_CATALOG.beam_2x4_L, '32140')).toBe(true);
     expect(searchMatchesPart(PARTS_CATALOG.beam_2x4_L, '4508664')).toBe(true);
+  });
+
+  it('18677 (6168633) matches beam height (7.6mm) excluding studs with hole_under at y = -2.2', () => {
+    const def = PARTS_CATALOG.plate_1x2_pin_hole_18677;
+    const hole = def.connectors.find((c) => c.id === 'hole_under');
+    expect(hole?.localPosition[1]).toBeCloseTo(-2.2, 3);
+
+    const geom = getPartGeometry('plate_1x2_pin_hole_18677');
+    const pos = geom.attributes.position;
+    let yMin = Infinity;
+    let yMaxNoStuds = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (y < yMin) yMin = y;
+      // Studs sit above y = 1.6mm
+      if (y <= 1.65 && y > yMaxNoStuds) yMaxNoStuds = y;
+    }
+    expect(Math.abs((yMaxNoStuds - yMin) - 7.6)).toBeLessThan(0.2);
+  });
+
+  it('pin_half & pin_half_smooth have 1L beam pin side (-8mm) and plate stud side (+0.5..+2.3mm)', () => {
+    for (const id of ['pin_half', 'pin_half_smooth'] as const) {
+      const def = PARTS_CATALOG[id];
+      const pinA = def.connectors.find((c) => c.id === 'pin_a');
+      const studB = def.connectors.find((c) => c.id === 'stud_b');
+      expect(pinA?.length).toBeCloseTo(8, 2);
+      expect(studB?.type).toBe('STUD');
+      expect(studB?.localPosition[2]).toBeCloseTo(0.5, 2);
+
+      const geom = getPartGeometry(id);
+      geom.computeBoundingBox();
+      const bb = geom.boundingBox!;
+      expect(bb.min.z).toBeCloseTo(-8.0, 1);
+      expect(bb.max.z).toBeCloseTo(2.3, 1);
+    }
+    expect(PARTS_CATALOG.pin_half.friction).toBe(true);
+    expect(PARTS_CATALOG.pin_half_smooth.friction).toBe(false);
+    expect(PARTS_CATALOG.pin_3L_axle_2L.friction).toBe(true);
+    expect(PARTS_CATALOG.pin_3L_axle_1L.friction).toBe(true);
+  });
+
+  it('conn_pole_reverser_6553 (4107765) is 3L (24.0mm) long with axle_stem at y = +16mm', () => {
+    const def = PARTS_CATALOG.conn_pole_reverser_6553;
+    expect(def.lengthStuds).toBe(3);
+    expect(def.connectors.find((c) => c.id === 'axle_stem')?.localPosition).toEqual([0, 16, 0]);
+
+    const geom = getPartGeometry('conn_pole_reverser_6553');
+    geom.computeBoundingBox();
+    const bb = geom.boundingBox!;
+    const ySpan = bb.max.y - bb.min.y;
+    expect(Math.abs(ySpan - 24.0)).toBeLessThan(0.2);
+  });
+
+  it('groups pure System parts under system (通常パーツ) with no Technic connectors', () => {
+    const systemIds = [
+      'plate_1x2',
+      'plate_1x3',
+      'plate_round_1x1',
+      'slope_cheese_1x1',
+      'slope_curved_1x2',
+    ] as const;
+    const technicTypes = new Set(['PIN_HOLE', 'AXLE_HOLE', 'PIN', 'AXLE', 'GEAR', 'SLIDER_RAIL', 'SLIDER_CARRIAGE', 'WHEEL_RIM', 'TIRE_BORE']);
+    for (const id of systemIds) {
+      const def = PARTS_CATALOG[id];
+      expect(def.category).toBe('system');
+      expect(def.connectors.some((c) => technicTypes.has(c.type))).toBe(false);
+    }
+    expect(PARTS_CATALOG.plate_1x2_pin_hole_18677.category).toBe('brick');
+    expect(PARTS_CATALOG.beacon_light_58176.category).toBe('brick');
+  });
+
+  it('blocks power/rotation transmission across friction pin joints while allowing smooth pins', () => {
+    const pinFric = PARTS_CATALOG.pin_2L;
+    const pinSmooth = PARTS_CATALOG.pin_2L_smooth;
+    const gear8 = PARTS_CATALOG.gear_8T;
+    const beam = PARTS_CATALOG.beam_5L;
+    expect(
+      isFrictionPinJoint(
+        pinFric,
+        pinFric.connectors.find((c) => c.id === 'pin_a'),
+        beam,
+        beam.connectors.find((c) => c.id === 'hole_0'),
+      ),
+    ).toBe(true);
+    expect(
+      isFrictionPinJoint(
+        pinSmooth,
+        pinSmooth.connectors.find((c) => c.id === 'pin_a'),
+        beam,
+        beam.connectors.find((c) => c.id === 'hole_0'),
+      ),
+    ).toBe(false);
+
+    const buildScene = (pinTypeId: 'pin_2L' | 'pin_2L_smooth'): Record<string, PlacedPart> => ({
+      beam: {
+        instanceId: 'beam',
+        partTypeId: 'beam_5L',
+        color: '#A0A5A9',
+        grounded: true,
+        rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      ax1: {
+        instanceId: 'ax1',
+        partTypeId: 'axle_3L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'beam',
+          parentConnectorId: 'hole_1',
+          myConnectorId: 'axle_1',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+        driver: { enabled: true, rpm: 60, direction: 1, mode: 'continuous' },
+      },
+      g1: {
+        instanceId: 'g1',
+        partTypeId: 'gear_8T',
+        color: '#A0A5A9',
+        parentConnection: {
+          parentInstanceId: 'ax1',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      p2: {
+        instanceId: 'p2',
+        partTypeId: pinTypeId,
+        color: pinTypeId === 'pin_2L' ? '#1B2A34' : '#A0A5A9',
+        parentConnection: {
+          parentInstanceId: 'beam',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'pin_a',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      g2: {
+        instanceId: 'g2',
+        partTypeId: 'gear_8T',
+        color: '#6C6E68',
+        parentConnection: {
+          parentInstanceId: 'p2',
+          parentConnectorId: 'pin_b',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    });
+    expect(gear8).toBeDefined();
+
+    const fricRes = computeAssembly(buildScene('pin_2L'), PARTS_CATALOG, { timeSec: 0.25 });
+    expect(Math.abs(fricRes.activeAnglesRad.ax1)).toBeGreaterThan(0.5);
+    expect(Math.abs(fricRes.activeAnglesRad.p2 ?? 0)).toBeLessThan(1e-4);
+
+    const smoothRes = computeAssembly(buildScene('pin_2L_smooth'), PARTS_CATALOG, { timeSec: 0.25 });
+    expect(Math.abs(smoothRes.activeAnglesRad.ax1)).toBeGreaterThan(0.5);
+    expect(Math.abs(smoothRes.activeAnglesRad.p2 ?? 0)).toBeGreaterThan(0.5);
+  });
+
+  it('evaluates motion timeline tracks (linear & ease_in_out) and propagates gear rotation', () => {
+    const linTrack = {
+      id: 't1',
+      instanceId: 'ax1',
+      property: 'rotation_deg' as const,
+      startSec: 1,
+      endSec: 3,
+      fromValue: 0,
+      toValue: 180,
+      easing: 'linear' as const,
+    };
+    expect(evaluateTrackValue(linTrack, 0)).toBe(0);
+    expect(evaluateTrackValue(linTrack, 2)).toBeCloseTo(90, 5);
+    expect(evaluateTrackValue(linTrack, 5)).toBe(180);
+
+    const smoothTrack = { ...linTrack, easing: 'ease_in_out' as const };
+    expect(evaluateTrackValue(smoothTrack, 1.5)).toBeCloseTo(180 * (0.25 * 0.25 * (3 - 0.5)), 5);
+    expect(evaluateTrackValue(smoothTrack, 2)).toBeCloseTo(90, 5);
+
+    const scene: Record<string, PlacedPart> = {
+      beam: {
+        instanceId: 'beam',
+        partTypeId: 'beam_5L',
+        color: '#A0A5A9',
+        grounded: true,
+        rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      ax1: {
+        instanceId: 'ax1',
+        partTypeId: 'axle_3L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'beam',
+          parentConnectorId: 'hole_1',
+          myConnectorId: 'axle_1',
+          jointType: 'cylindrical',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      g1: {
+        instanceId: 'g1',
+        partTypeId: 'gear_8T',
+        color: '#A0A5A9',
+        parentConnection: {
+          parentInstanceId: 'ax1',
+          parentConnectorId: 'axle_2',
+          myConnectorId: 'center',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      g2: {
+        instanceId: 'g2',
+        partTypeId: 'gear_8T',
+        color: '#6C6E68',
+        rootTransform: { position: [0, 0, 8], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+    };
+    const applied = applyMotionTimelineAtTime(
+      scene,
+      [
+        linTrack,
+        {
+          id: 't2',
+          instanceId: 'ax1',
+          property: 'slide_mm',
+          startSec: 1,
+          endSec: 3,
+          fromValue: 0,
+          toValue: 8,
+          easing: 'linear',
+        },
+      ],
+      2,
+      PARTS_CATALOG,
+    );
+    expect(applied.ax1.parentConnection?.angleOffset).toBeCloseTo(Math.PI / 2, 4);
+    expect(applied.ax1.parentConnection?.slideOffset).toBeCloseTo(4, 4);
+    const qCur = new THREE.Quaternion(...applied.g2.rootTransform!.quaternion);
+    expect(qCur.angleTo(new THREE.Quaternion(0, 0, 0, 1))).toBeGreaterThan(0.5);
   });
 });

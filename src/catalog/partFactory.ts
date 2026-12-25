@@ -1153,12 +1153,16 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
 
     case 'pin': {
       const variant = spec.variant ?? 'standard';
+      const pinMeta = {
+        ...meta,
+        ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
+      };
       if (variant === 'half' || variant === 'three_quarter' || variant === 'pin_1_5L') {
         const isThreeQuarter = variant === 'three_quarter';
         const isPin15 = variant === 'pin_1_5L';
         const isExtendedPin = isThreeQuarter || isPin15;
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1166,16 +1170,18 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           connectors: [
             createConnectorFromStuds({
               id: 'pin_a',
-              label: isExtendedPin ? 'ピン側 (1L)' : 'ピン側 (0.5L)',
+              label: isExtendedPin ? 'ピン側 (1L)' : 'ピン側 (1L・ビーム用)',
               type: 'PIN',
-              posStuds: [0, 0, isExtendedPin ? -0.5 : -0.25],
-              lengthStuds: isExtendedPin ? 1 : 0.5,
+              posStuds: [0, 0, -0.5],
+              lengthStuds: 1,
             }),
             createConnectorFromStuds({
               id: isExtendedPin ? 'pin_b' : 'stud_b',
-              label: isThreeQuarter ? '3/4先端 (0.5L)' : isPin15 ? 'ハーフピン側 (0.5L)' : 'ポッチ側',
+              label: isThreeQuarter ? '3/4先端 (0.5L)' : isPin15 ? 'ハーフピン側 (0.5L)' : 'ポッチ側 (プレート用)',
               type: isExtendedPin ? 'PIN' : 'STUD',
-              posStuds: [0, 0, isExtendedPin ? 0.25 : 0.125],
+              posStuds: [0, 0, isExtendedPin ? 0.25 : 0.5 / 8],
+              direction: [0, 0, 1],
+              up: [0, 1, 0],
               lengthStuds: isExtendedPin ? 0.5 : undefined,
             }),
           ],
@@ -1184,12 +1190,11 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'axle_pin' || variant === 'rubber_axle') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
           lengthStuds: spec.lengthStuds,
-          ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
           connectors: [
             createConnectorFromStuds({
               id: 'pin_a',
@@ -1211,7 +1216,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'axle_mid_hole') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1245,7 +1250,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'axle_pin_3L_1a') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1278,7 +1283,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'axle_pin_3L_2a') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1311,7 +1316,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'pin_bar_holder' || variant === 'bar_3L' || variant === 'clip') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1338,12 +1343,11 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'double_axle_65098' || variant === 'double_axle_32138') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
           lengthStuds: spec.lengthStuds,
-          ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
           connectors: [
             createConnectorFromStuds({
               id: 'pin_a1',
@@ -1391,12 +1395,11 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'center_pin_hole') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
           lengthStuds: spec.lengthStuds,
-          ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
           connectors: [
             createConnectorFromStuds({
               id: 'pin_a',
@@ -1426,7 +1429,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'double_plate' || variant === 'double_3L_hole') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1462,7 +1465,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'towball_axle') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1487,7 +1490,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
       if (variant === 'towball') {
         return {
-          ...meta,
+          ...pinMeta,
           id: spec.id,
           name: spec.name,
           category: 'pin',
@@ -1560,12 +1563,11 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       }
 
       return {
-        ...meta,
+        ...pinMeta,
         id: spec.id,
         name: spec.name,
         category: 'pin',
         lengthStuds: spec.lengthStuds,
-        ...(spec.friction !== undefined ? { friction: spec.friction } : {}),
         connectors,
         geometrySpec: {
           kind: 'pin_standard',

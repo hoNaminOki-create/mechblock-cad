@@ -482,6 +482,22 @@ interface DofVar {
   instanceId: string;
 }
 
+/**
+ * Returns true when a joint connects a friction pin (`friction: true`) to a `PIN_HOLE`.
+ * Power/rotation is NOT transmitted across friction pin joints.
+ */
+export function isFrictionPinJoint(
+  partADef?: PartDefinition,
+  connA?: ConnectorDef,
+  partBDef?: PartDefinition,
+  connB?: ConnectorDef,
+): boolean {
+  if (!connA || !connB) return false;
+  if (connA.type === 'PIN' && connB.type === 'PIN_HOLE' && partADef?.friction === true) return true;
+  if (connB.type === 'PIN' && connA.type === 'PIN_HOLE' && partBDef?.friction === true) return true;
+  return false;
+}
+
 export function isAxleCrossLocked(
   typeA?: ConnectorType,
   typeB?: ConnectorType,
@@ -1337,6 +1353,7 @@ function propagateGearTrainDeltas(
       drivenDeltas,
       baseSolved,
       node.axis,
+      catalog,
     );
     const rotTarget = findCoaxialRotatableAncestor(
       node.instanceId,
@@ -1424,6 +1441,7 @@ function propagateGearTrainDeltas(
             drivenDeltas,
             baseSolved,
             coGear.axis,
+            catalog,
           );
           const coTarget = findCoaxialRotatableAncestor(
             coGear.instanceId,
@@ -1727,6 +1745,11 @@ function findCoaxialRotatableAncestor(
     const parentConnDef = parentDef?.connectors.find((c) => c.id === pc.parentConnectorId);
     const myConnDef = curDef?.connectors.find((c) => c.id === pc.myConnectorId);
 
+    // Friction pin joints do not transmit rotation/power from or to coaxial shafts/gears
+    if (isFrictionPinJoint(parentDef, parentConnDef, curDef, myConnDef)) {
+      return null;
+    }
+
     const parentConnSolved = baseSolved[pc.parentInstanceId]?.connectors[pc.parentConnectorId];
     if (!parentConnSolved) return null;
 
@@ -1972,6 +1995,7 @@ function getEffectiveGearDelta(
   drivenDeltas: Record<string, number>,
   baseSolved: SolvedScene,
   gearAxis: THREE.Vector3,
+  catalog?: Record<string, PartDefinition>,
 ): number {
   let total = 0;
   let curId: string | undefined = gearId;
@@ -1979,10 +2003,21 @@ function getEffectiveGearDelta(
 
   while (curId && !visited.has(curId)) {
     visited.add(curId);
+    const p: PlacedPart | undefined = parts[curId];
+    const pc: PlacedPart['parentConnection'] | undefined = p?.parentConnection;
+    if (pc && catalog) {
+      const curDef = catalog[p!.partTypeId];
+      const parentPart = parts[pc.parentInstanceId];
+      const parentDef = parentPart ? catalog[parentPart.partTypeId] : undefined;
+      const parentConnDef = parentDef?.connectors.find((c) => c.id === pc.parentConnectorId);
+      const myConnDef = curDef?.connectors.find((c) => c.id === pc.myConnectorId);
+      // Do not inherit upstream rotation across a friction pin joint
+      if (isFrictionPinJoint(parentDef, parentConnDef, curDef, myConnDef)) {
+        break;
+      }
+    }
     const delta = drivenDeltas[curId];
     if (delta !== undefined && delta !== 0) {
-      const p = parts[curId];
-      const pc = p?.parentConnection;
       if (pc) {
         const pivotAxisArr =
           baseSolved[pc.parentInstanceId]?.connectors[pc.parentConnectorId]?.worldAxis;
@@ -1995,7 +2030,7 @@ function getEffectiveGearDelta(
         }
       }
     }
-    curId = parts[curId]?.parentConnection?.parentInstanceId;
+    curId = pc?.parentInstanceId;
   }
 
   return total;
@@ -2114,7 +2149,10 @@ export function computeAssembly(
             myConnDef &&
             ((parentConnDef.type === 'PIN_HOLE' && (myConnDef.type === 'AXLE' || myConnDef.type === 'PIN')) ||
               (myConnDef.type === 'PIN_HOLE' && (parentConnDef.type === 'AXLE' || parentConnDef.type === 'PIN')));
-          if (jt === 'revolute' || jt === 'cylindrical' || isRoundHoleFastenerSlider) {
+          if (
+            !isFrictionPinJoint(parentDef, parentConnDef, def, myConnDef) &&
+            (jt === 'revolute' || jt === 'cylindrical' || isRoundHoleFastenerSlider)
+          ) {
             target = { instanceId: part.instanceId, axisSign: 1 };
           }
         }

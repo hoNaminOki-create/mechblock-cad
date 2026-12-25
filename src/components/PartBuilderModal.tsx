@@ -21,6 +21,7 @@ const CATEGORY_OPTIONS: { id: PartCategory; label: string }[] = [
   { id: 'frame', label: 'フレーム' },
   { id: 'connector', label: 'コネクタ' },
   { id: 'brick', label: 'ブロック' },
+  { id: 'system', label: '通常パーツ' },
   { id: 'panel', label: 'パネル' },
   { id: 'slider', label: '機構・特殊' },
 ];

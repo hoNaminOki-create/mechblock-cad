@@ -40,6 +40,7 @@ export type PartCategory =
   | 'beam'
   | 'frame'
   | 'brick'
+  | 'system'
   | 'axle'
   | 'pin'
   | 'connector'

@@ -291,6 +291,7 @@ function getAuthenticColorCodes(def: PartDefinition): string[] {
       }
       return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'LIM', 'GRN', 'AZR', 'DRD', 'DBL'];
     case 'brick':
+    case 'system':
       return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'TAN', 'GRN', 'RBR'];
     case 'frame':
       return ['LBG', 'DBG', 'BLK', 'YEL', 'RED', 'WHT'];
