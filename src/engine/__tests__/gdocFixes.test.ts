@@ -15,7 +15,7 @@ import {
   snapSlideOffsetMm,
 } from '../kinematicsSolver';
 import { buildPartDefinitionFromGrid } from '../../parts/loadCustomParts';
-import { mergeNormalized } from '../../scene/geometryUtils';
+import { mergeNormalized, stripOpenFaces } from '../../scene/geometryUtils';
 import { useCadStore } from '../../store/useCadStore';
 import {
   createInitialMindstormsProgram,
@@ -83,33 +83,52 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(worm.connectors.find((c) => c.type === 'GEAR')?.gearParams?.pitchRadius).toBeCloseTo(4.0, 3);
   });
 
-  it('frames have authentic hole axes matching official LEGO molds', () => {
-    // 64179 (5x7) & 64178 (5x11): Z long rails + X short/crossbar rails
-    expect(PARTS_CATALOG.frame_5x7.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
-    expect(PARTS_CATALOG.frame_5x7.connectors.some((c) => Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
-    expect(PARTS_CATALOG.frame_5x11.connectors.some((c) => Math.abs(c.localDirection[0]) > 0.9)).toBe(true);
+  it('frames have authentic alternating & sideways hole axes matching official LDraw molds', () => {
+    const countAxis = (id: string, axis: 0 | 1 | 2) =>
+      PARTS_CATALOG[id].connectors.filter((c) => Math.abs(c.localDirection[axis]) > 0.9).length;
 
-    // 39794 (7x11), 39790 (11x15), 79766 (7x15): all perimeter holes run along Z
-    for (const fid of ['frame_7x11', 'frame_11x15', 'frame_7x15'] as const) {
-      const f = PARTS_CATALOG[fid];
-      expect(f.connectors.length).toBeGreaterThan(0);
-      expect(f.connectors.every((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    // 64179 (5x7): 20 holes total — Z & Y alternating on long rails, 3 X holes on each short rail
+    expect(PARTS_CATALOG.frame_5x7.connectors).toHaveLength(20);
+    expect(countAxis('frame_5x7', 2)).toBe(8);
+    expect(countAxis('frame_5x7', 1)).toBe(6);
+    expect(countAxis('frame_5x7', 0)).toBe(6);
+
+    // 64178 (5x11): 28 holes total — Y outer ears + alternating Z/Y inner rails + X crossbars
+    expect(PARTS_CATALOG.frame_5x11.connectors).toHaveLength(28);
+    expect(countAxis('frame_5x11', 2)).toBe(8);
+    expect(countAxis('frame_5x11', 1)).toBe(14);
+    expect(countAxis('frame_5x11', 0)).toBe(6);
+
+    // 39794 (7x11) & 39790 (11x15): alternating Z/Y/X around entire perimeter
+    for (const fid of ['frame_7x11', 'frame_11x15'] as const) {
+      expect(countAxis(fid, 2)).toBeGreaterThan(0);
+      expect(countAxis(fid, 1)).toBeGreaterThan(0);
+      expect(countAxis(fid, 0)).toBeGreaterThan(0);
     }
 
-    // 4526 (3x13): Z perimeter + 1 internal X crossbar hole
-    const f3x13 = PARTS_CATALOG.frame_3x13;
-    expect(f3x13.connectors.filter((c) => Math.abs(c.localDirection[0]) > 0.9)).toHaveLength(1);
-    expect(f3x13.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    // 4526 (3x13) & 67491 (3x19): alternating Z/Y long rails, X short ends, Z internal crossbars
+    for (const [fid, barCount] of [
+      ['frame_3x13', 1],
+      ['frame_3x19', 2],
+    ] as const) {
+      expect(countAxis(fid, 1)).toBeGreaterThan(0);
+      expect(countAxis(fid, 0)).toBe(2);
+      const crossbarHoles = PARTS_CATALOG[fid].connectors.filter(
+        (c) => Math.abs(c.localPosition[1]) < 0.1 && Math.abs(c.localPosition[0]) < 30,
+      );
+      expect(crossbarHoles).toHaveLength(barCount);
+      expect(crossbarHoles.every((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    }
 
-    // 67491 (3x19): Z perimeter + 2 internal X crossbar holes
-    const f3x19 = PARTS_CATALOG.frame_3x19;
-    expect(f3x19.connectors.filter((c) => Math.abs(c.localDirection[0]) > 0.9)).toHaveLength(2);
-    expect(f3x19.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    // 79766 (7x15): 4 Z AXLE_HOLE corners + Z/Y/X perimeter PIN_HOLEs
+    const f7x15 = PARTS_CATALOG.frame_7x15;
+    expect(f7x15.connectors.filter((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[2]) > 0.9)).toHaveLength(4);
+    expect(countAxis('frame_7x15', 1)).toBe(6);
+    expect(countAxis('frame_7x15', 0)).toBe(6);
 
-    // 14720 (3x5 H): Z side legs + Y central perpendicular hole
-    const fH = PARTS_CATALOG.frame_3x5_H;
-    expect(fH.connectors.some((c) => Math.abs(c.localDirection[1]) > 0.9)).toBe(true);
-    expect(fH.connectors.some((c) => Math.abs(c.localDirection[2]) > 0.9)).toBe(true);
+    // 14720 (3x5 H): 6 Z holes on the two 3L end beams + 3 X holes on the center spine
+    expect(countAxis('frame_3x5_H', 2)).toBe(6);
+    expect(countAxis('frame_3x5_H', 0)).toBe(3);
   });
 
   it('registers Mindstorms parts and provides multi-color accent meshes with rotating rotors', () => {
@@ -388,15 +407,35 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(useCadStore.getState().parts[pinId].parentConnection).toBeNull();
   });
 
-  it('orders linear actuators last in electronics and upgrades EV3 Large Motor with 4-hole red rotor', () => {
+  it('orders linear actuators first in electronics with multi-color realism and upgrades NXT Servo Motor & EV3 Large Motor', () => {
     const elecIds = PARTS_LIST.filter((p) => p.category === 'electronics').map((p) => p.id);
-    const tail4 = elecIds.slice(-4);
-    expect(tail4).toEqual([
+    const laIdx = elecIds.indexOf('linear_actuator_large');
+    const pneuIdx = elecIds.indexOf('pneumatic_cylinder_1x5');
+    expect(laIdx).toBeGreaterThanOrEqual(0);
+    expect(laIdx).toBeLessThan(pneuIdx);
+    expect(elecIds.slice(0, 4)).toEqual([
       'linear_actuator_large',
       'linear_actuator_long',
       'linear_actuator_mini',
       'linear_actuator_bracket',
     ]);
+
+    const laAccents = getPartAccentMeshes('linear_actuator_large');
+    expect(laAccents.length).toBeGreaterThanOrEqual(3);
+    expect(laAccents.some((a) => a.color === '#C8CDD2')).toBe(true); // chrome rod
+    expect(laAccents.some((a) => a.color === '#6C6E68')).toBe(true); // DBG head/collar
+    expect(laAccents.some((a) => a.color === '#FE8A18')).toBe(true); // orange drive collar
+    expect(laAccents.some((a) => a.color === '#1B2A34')).toBe(true); // black seal
+
+    const nxt = PARTS_CATALOG.motor_nxt_servo;
+    expect(nxt.designId).toBe('53787');
+    for (const cid of ['output_axle', 'mount_top_0', 'mount_top_1', 'mount_top_2', 'mount_rear_0', 'mount_rear_1']) {
+      expect(nxt.connectors.some((c) => c.id === cid), `missing ${cid}`).toBe(true);
+    }
+    const nxtAccents = getPartAccentMeshes('motor_nxt_servo');
+    expect(nxtAccents.length).toBeGreaterThanOrEqual(3);
+    expect(nxtAccents.some((a) => a.color === '#FE8A18' && a.isRotor)).toBe(true);
+    expect(nxtAccents.some((a) => a.color === '#6C6E68')).toBe(true);
 
     const ev3 = PARTS_CATALOG.motor_ev3_large;
     expect(ev3.designId).toBe('95658');
@@ -405,6 +444,28 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(ev3Accents.some((a) => a.color === '#6C6E68')).toBe(true);
     expect(ev3Accents.some((a) => a.color === '#1B2A34')).toBe(true);
     expect(ev3Accents.some((a) => a.color === '#C91A09' && a.isRotor)).toBe(true);
+  });
+
+  it('builds counterbored seamless beam geometry and strips open interior faces', () => {
+    const beamGeom = getPartGeometry('beam_5L');
+    const bPos = beamGeom.attributes.position;
+    expect(bPos.count).toBeGreaterThan(200);
+    for (let i = 0; i < bPos.array.length; i++) {
+      expect(Number.isFinite(bPos.array[i])).toBe(true);
+    }
+
+    const box = new THREE.BoxGeometry(8, 8, 8);
+    const before = box.index ? box.index.count / 3 : box.attributes.position.count / 3;
+    const stripped = stripOpenFaces(
+      box,
+      { negX: true, posX: true },
+      { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -4, zMax: 4 },
+    );
+    const after = stripped.index ? stripped.index.count / 3 : stripped.attributes.position.count / 3;
+    expect(before).toBe(12);
+    expect(after).toBe(8);
+    box.dispose();
+    stripped.dispose();
   });
 
   it('builds valid custom_grid part geometry and preserves smooth vertex normals in mergeNormalized', () => {

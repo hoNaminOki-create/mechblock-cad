@@ -1193,24 +1193,93 @@ export function createElectronicsExtraGeometry(
       return mergeNormalized(parts);
     }
     case 'motor_nxt_servo': {
-      const w = 70;
-      const h = 34;
-      const d = 40;
+      // Authentic LEGO Mindstorms NXT Interactive Servo Motor (53787 / 54714-54717 / 54725)
       if (insetMm > 0) {
-        return new THREE.BoxGeometry(w - insetMm * 2 - 4, h - insetMm * 2, d - insetMm * 2);
+        const b = new THREE.BoxGeometry(66 - insetMm * 2, 34 - insetMm * 2, 36 - insetMm * 2);
+        b.translate(-6, 0, 0);
+        return b;
       }
-      const rearBody = new THREE.BoxGeometry(44, 28, 28);
-      rearBody.translate(-12, 0, 0);
-      const frontBlock = new THREE.BoxGeometry(24, 34, 38);
-      frontBlock.translate(18, 0, 0);
-      const pod = new THREE.CylinderGeometry(12.2, 12.2, 42, 22);
-      pod.rotateX(Math.PI / 2);
-      pod.translate(2.5 * STUD_PITCH, 0, 0);
-      const parts: THREE.BufferGeometry[] = [rearBody, frontBlock, pod];
-      for (const c of def.connectors) {
-        if (c.type !== 'PIN_HOLE') continue;
-        parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], d + 0.4, HOLE_RADIUS, 3.3));
+      const parts: THREE.BufferGeometry[] = [];
+
+      // Sculpted circular front rotary turret housing at x = +20 (2.5 studs)
+      const turretShape = new THREE.Shape();
+      turretShape.absarc(0, 0, 13.8, 0, Math.PI * 2, false);
+      const turretHole = new THREE.Path();
+      turretHole.absarc(0, 0, 10.6, 0, Math.PI * 2, true);
+      turretShape.holes.push(turretHole);
+      const turret = new THREE.ExtrudeGeometry(turretShape, {
+        depth: 33.6,
+        bevelEnabled: false,
+        curveSegments: 32,
+      });
+      turret.translate(2.5 * STUD_PITCH, 0, -16.8);
+      parts.push(turret);
+
+      // Upper & lower pierced mounting ear tabs flanking the turret at (20, +-16, 0)
+      for (const ey of [-2 * STUD_PITCH, 2 * STUD_PITCH]) {
+        const earShape = new THREE.Shape();
+        earShape.absarc(0, 0, 4.0, 0, Math.PI * 2, false);
+        const eHole = new THREE.Path();
+        eHole.absarc(0, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+        earShape.holes.push(eHole);
+        const ear = new THREE.ExtrudeGeometry(earShape, {
+          depth: 8.2,
+          bevelEnabled: false,
+          curveSegments: 24,
+        });
+        ear.translate(2.5 * STUD_PITCH, ey, -4.1);
+        parts.push(ear);
+        const neck = new THREE.BoxGeometry(7.2, 6.0, 8.2);
+        neck.translate(2.5 * STUD_PITCH, Math.sign(ey) * 13.5, 0);
+        parts.push(neck);
       }
+
+      // Rounded cylindrical upper motor housing (white shell) from x = -32 to x = +10
+      const upperCyl = new THREE.CylinderGeometry(12.6, 12.6, 40, 28);
+      upperCyl.rotateZ(Math.PI / 2);
+      upperCyl.translate(-10, 4.2, 0);
+      parts.push(upperCyl);
+
+      // Side taper cheeks blending barrel into turret
+      const midShellShape = createRoundedRectShape(38, 17.5, 3.0);
+      const midShell = new THREE.ExtrudeGeometry(midShellShape, {
+        depth: 25.2,
+        bevelEnabled: false,
+        curveSegments: 16,
+      });
+      midShell.translate(-5, 3.5, -12.6);
+      parts.push(midShell);
+
+      // Rear stepped housing block (x in [-38, -26]) with pierced Z-axis rear mounting holes
+      const rearShape = createRoundedRectShape(14.5, 24.5, 2.6);
+      for (const ry of [-STUD_PITCH, STUD_PITCH]) {
+        const h = new THREE.Path();
+        h.absarc(-1.5, ry, HOLE_RADIUS, 0, Math.PI * 2, true);
+        rearShape.holes.push(h);
+      }
+      const rearBlock = new THREE.ExtrudeGeometry(rearShape, {
+        depth: 27.6,
+        bevelEnabled: false,
+        curveSegments: 20,
+      });
+      rearBlock.translate(-30.5, 0, -13.8);
+      parts.push(rearBlock);
+
+      // Top 3-hole mounting flange bar along x in [-28, -4], y = +16 (mount_top_0/1/2)
+      const topBarShape = createRoundedRectShape(24.0, 8.0, 3.9);
+      for (const tx of [-STUD_PITCH, 0, STUD_PITCH]) {
+        const h = new THREE.Path();
+        h.absarc(tx, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+        topBarShape.holes.push(h);
+      }
+      const topBar = new THREE.ExtrudeGeometry(topBarShape, {
+        depth: 8.2,
+        bevelEnabled: false,
+        curveSegments: 24,
+      });
+      topBar.translate(-2 * STUD_PITCH, 2 * STUD_PITCH, -4.1);
+      parts.push(topBar);
+
       return mergeNormalized(parts);
     }
     case 'mindstorms_51515_hub': {
@@ -1464,6 +1533,7 @@ function makeRotorHubGeometry(
 
 function buildAccentMeshesForPart(partTypeId: string): PartAccentMesh[] {
   const dbg = '#6C6E68';
+  const lbg = '#A0A5A9';
   const blk = '#1B2A34';
   const org = '#FE8A18';
   const red = '#C91A09';
@@ -1658,15 +1728,94 @@ function buildAccentMeshesForPart(partTypeId: string): PartAccentMesh[] {
       ];
     }
 
-    // NXT Servo Motor: White/LBG body + DBG center + Bright Orange rotating hub
+    // NXT Servo Motor (53787): White shell + DBG structural belly & RJ12 shroud + Black socket/vents + LBG trim + Bright Orange dual-sided 3x3 4-hole hub
     case 'motor_nxt_servo': {
-      const dbgMid = new THREE.BoxGeometry(44, 14, 28.8);
-      dbgMid.translate(-12, -8, 0);
-      const hub = makeRotorHubGeometry(11.2, 42.8);
-      hub.translate(2.5 * STUD_PITCH, 0, 0);
+      // DBG lower structural belly chassis + frame trim rails
+      const dbgBelly = new THREE.ExtrudeGeometry(createRoundedRectShape(48, 12.5, 2.2), {
+        depth: 26.8,
+        bevelEnabled: false,
+        curveSegments: 14,
+      });
+      dbgBelly.translate(-12, -8.5, -13.4);
+
+      const dbgNeck = new THREE.CylinderGeometry(12.2, 12.2, 6.0, 28);
+      dbgNeck.rotateZ(Math.PI / 2);
+      dbgNeck.translate(9.5, -1.5, 0);
+
+      const dbgSideRailL = new THREE.BoxGeometry(26, 4.2, 2.2);
+      dbgSideRailL.translate(-16, -4.5, 13.8);
+      const dbgSideRailR = dbgSideRailL.clone();
+      dbgSideRailR.translate(0, 0, -27.6);
+
+      // Rear RJ12 cable port shroud (DBG)
+      const rjShroud = new THREE.ExtrudeGeometry(createRoundedRectShape(9.0, 15.0, 1.8), {
+        depth: 18.0,
+        bevelEnabled: false,
+        curveSegments: 12,
+      });
+      rjShroud.translate(-40.5, -4.5, -9.0);
+
+      // Black recessed RJ12 socket cavity, alignment tick & cooling vents
+      const rjCavity = new THREE.BoxGeometry(3.2, 10.0, 12.4);
+      rjCavity.translate(-44.6, -4.5, 0);
+      const ventParts: THREE.BufferGeometry[] = [rjCavity];
+      for (let i = 0; i < 3; i++) {
+        for (const sz of [-12.7, 12.7]) {
+          const vent = new THREE.BoxGeometry(1.6, 5.2, 0.8);
+          vent.translate(-22 + i * 5.0, 8.2, sz);
+          ventParts.push(vent);
+        }
+      }
+
+      // LBG subtle top/side accent trim plate on upper motor barrel
+      const lbgTrim = new THREE.BoxGeometry(28.0, 3.6, 17.5);
+      lbgTrim.translate(-11, 14.0, 0);
+
+      // Authentic dual-sided Bright Orange 3x3 circular NXT output hub (54725)
+      // Central cross-axle hole + 4 surrounding pin holes at (+-8, 0) & (0, +-8)
+      const hubShape = new THREE.Shape();
+      hubShape.absarc(0, 0, 11.4, 0, Math.PI * 2, false);
+      hubShape.holes.push(createCrossAxlePath(0));
+      for (const [hx, hy] of [
+        [-STUD_PITCH, 0],
+        [STUD_PITCH, 0],
+        [0, -STUD_PITCH],
+        [0, STUD_PITCH],
+      ]) {
+        const h = new THREE.Path();
+        h.absarc(hx, hy, 2.25, 0, Math.PI * 2, true);
+        hubShape.holes.push(h);
+      }
+      const hubCore = new THREE.ExtrudeGeometry(hubShape, {
+        depth: 39.2,
+        bevelEnabled: false,
+        curveSegments: 32,
+      });
+      hubCore.translate(2.5 * STUD_PITCH, 0, -19.6);
+
+      // Raised outer orange rim lips on both sides
+      const rimRing = new THREE.Shape();
+      rimRing.absarc(0, 0, 11.8, 0, Math.PI * 2, false);
+      const rimInner = new THREE.Path();
+      rimInner.absarc(0, 0, 9.6, 0, Math.PI * 2, true);
+      rimRing.holes.push(rimInner);
+      const rimF = new THREE.ExtrudeGeometry(rimRing, { depth: 1.6, bevelEnabled: false, curveSegments: 32 });
+      rimF.translate(2.5 * STUD_PITCH, 0, 18.8);
+      const rimB = rimF.clone();
+      rimB.translate(0, 0, -39.2);
+
+      // Black rotary zero-degree index tick on both hub faces
+      const tickF = new THREE.BoxGeometry(1.4, 3.2, 0.9);
+      tickF.translate(2.5 * STUD_PITCH, 10.6, 19.9);
+      const tickB = tickF.clone();
+      tickB.translate(0, 0, -39.8);
+
       return [
-        { geometry: dbgMid, color: dbg },
-        { geometry: hub, color: org, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, 0], rotorAxis: [0, 0, 1] },
+        { geometry: mergeNormalized([dbgBelly, dbgNeck, dbgSideRailL, dbgSideRailR, rjShroud]), color: dbg, roughness: 0.4, metalness: 0.06 },
+        { geometry: mergeNormalized(ventParts), color: blk, roughness: 0.55, metalness: 0.05 },
+        { geometry: lbgTrim, color: lbg, roughness: 0.36, metalness: 0.05 },
+        { geometry: mergeNormalized([hubCore, rimF, rimB]), color: org, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, 0], rotorAxis: [0, 0, 1], roughness: 0.32, metalness: 0.04 },
+        { geometry: mergeNormalized([tickF, tickB]), color: blk, isRotor: true, rotorOrigin: [2.5 * STUD_PITCH, 0, 0], rotorAxis: [0, 0, 1], roughness: 0.45, metalness: 0.05 },
       ];
     }
 
@@ -1801,7 +1950,11 @@ function buildAccentMeshesForPart(partTypeId: string): PartAccentMesh[] {
       ];
     }
 
-    // Linear Actuators (DBG telescoping piston rod, front fork clevis, and clutch collar)
+    // Linear Actuators: authentic multi-color LEGO 61927 / 46121 / 92693
+    // - Metallic silver chrome telescoping inner piston rod
+    // - Dark Bluish Gray front clevis fork, rear gearbox lower housing, trunnion collar & nose seal cap
+    // - Bright Orange rear drive axle collar / internal clutch indicator ring
+    // - Black recessed clutch band & wiper O-ring seal
     case 'linear_actuator_large':
     case 'linear_actuator_long':
     case 'linear_actuator_mini': {
@@ -1810,42 +1963,70 @@ function buildAccentMeshesForPart(partTypeId: string): PartAccentMesh[] {
       const baseX = -tipX;
       const driveX = partTypeId === 'linear_actuator_mini' ? -2 * STUD_PITCH : baseX + 1.5 * STUD_PITCH;
       const barrelEndX = baseX + (lenStuds * STUD_PITCH) * 0.62;
-      const rodLen = Math.max(8.0, tipX - barrelEndX + 2.0);
-      const rod = new THREE.CylinderGeometry(2.35, 2.35, rodLen, 20);
-      rod.rotateZ(Math.PI / 2);
-      rod.translate((barrelEndX + tipX) * 0.5 - 1.0, 0, 0);
+      const rodLen = Math.max(8.0, tipX - barrelEndX + 2.2);
 
-      // Front clevis/fork tip housing with through pin hole at tipX
-      const clevisShape = createStadiumShape(2.2, 3.6);
+      // Chrome metallic telescoping piston rod
+      const rod = new THREE.CylinderGeometry(2.45, 2.45, rodLen, 28);
+      rod.rotateZ(Math.PI / 2);
+      rod.translate((barrelEndX + tipX) * 0.5 - 0.9, 0, 0);
+
+      // DBG front clevis/fork tip housing with pierced Z-axis pin hole at tipX
+      const clevisShape = createStadiumShape(2.4, 3.8);
       const tipHole = new THREE.Path();
-      tipHole.absarc(2.2, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
+      tipHole.absarc(2.4, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
       clevisShape.holes.push(tipHole);
       const clevis = new THREE.ExtrudeGeometry(clevisShape, {
-        depth: 7.4,
-        bevelEnabled: true,
-        bevelThickness: 0.16,
-        bevelSize: 0.12,
-        bevelSegments: 2,
-        curveSegments: 18,
+        depth: 7.8,
+        bevelEnabled: false,
+        curveSegments: 24,
       });
-      clevis.translate(tipX - 2.2, 0, -3.7);
+      clevis.translate(tipX - 2.4, 0, -3.9);
 
-      // Rear trunnion axle collar ring
-      const collar = new THREE.CylinderGeometry(5.6, 5.6, 3.6, 22);
+      // DBG rear trunnion axle collar ring & lower gearbox side cheeks
+      const collar = new THREE.CylinderGeometry(5.55, 5.55, 3.8, 28);
       collar.rotateZ(Math.PI / 2);
-      collar.translate(driveX + 2.8, 0, 0);
+      collar.translate(driveX + 2.6, 0, 0);
 
-      const frontSeal = new THREE.CylinderGeometry(4.3, 4.3, 2.2, 22);
+      const cheekLen = Math.max(9.0, driveX - baseX + 5.0);
+      const rearLower = new THREE.BoxGeometry(cheekLen, 3.4, 10.2);
+      rearLower.translate(baseX + cheekLen * 0.5 - 1.5, -4.3, 0);
+
+      // DBG front barrel nose seal cap
+      const frontSeal = new THREE.CylinderGeometry(4.65, 4.95, 2.8, 28);
       frontSeal.rotateZ(Math.PI / 2);
-      frontSeal.translate(barrelEndX - 0.5, 0, 0);
+      frontSeal.translate(barrelEndX - 0.4, 0, 0);
 
-      const clutchBand = new THREE.CylinderGeometry(4.9, 4.9, 1.4, 22);
+      // Bright Orange rear drive axle collar / clutch indicator ring (authentic 92693c01 / Technic accent)
+      const orangeDriveCollar = new THREE.CylinderGeometry(4.85, 4.85, 2.4, 28);
+      orangeDriveCollar.rotateZ(Math.PI / 2);
+      orangeDriveCollar.translate(driveX + 0.6, 0, 0);
+      const orangeTipBand = new THREE.CylinderGeometry(4.92, 4.92, 1.1, 28);
+      orangeTipBand.rotateZ(Math.PI / 2);
+      orangeTipBand.translate(barrelEndX - 2.2, 0, 0);
+
+      // Black recessed clutch band, front wiper O-ring seal & drive input trim
+      const clutchBand = new THREE.CylinderGeometry(5.05, 5.05, 1.5, 28);
       clutchBand.rotateZ(Math.PI / 2);
-      clutchBand.translate(driveX + 6.0, 0, 0);
+      clutchBand.translate(driveX + 5.9, 0, 0);
+      const wiperSeal = new THREE.CylinderGeometry(3.25, 3.25, 1.1, 28);
+      wiperSeal.rotateZ(Math.PI / 2);
+      wiperSeal.translate(barrelEndX + 1.2, 0, 0);
+      const baseRing = new THREE.CylinderGeometry(3.6, 3.6, 8.2, 24);
+      baseRing.rotateX(Math.PI / 2);
+      const baseInner = new THREE.Path();
+      const baseCollarShape = new THREE.Shape();
+      baseCollarShape.absarc(0, 0, 3.7, 0, Math.PI * 2, false);
+      baseInner.absarc(0, 0, HOLE_RADIUS + 0.05, 0, Math.PI * 2, true);
+      baseCollarShape.holes.push(baseInner);
+      const baseCollar = new THREE.ExtrudeGeometry(baseCollarShape, { depth: 8.1, bevelEnabled: false, curveSegments: 24 });
+      baseCollar.translate(baseX, 0, -4.05);
+      baseRing.dispose();
 
       return [
-        { geometry: mergeNormalized([rod, clevis, collar, frontSeal]), color: dbg, roughness: 0.36, metalness: 0.08 },
-        { geometry: clutchBand, color: blk, roughness: 0.45, metalness: 0.1 },
+        { geometry: rod, color: '#C8CDD2', roughness: 0.22, metalness: 0.72 },
+        { geometry: mergeNormalized([clevis, collar, rearLower, frontSeal]), color: dbg, roughness: 0.36, metalness: 0.08 },
+        { geometry: mergeNormalized([orangeDriveCollar, orangeTipBand]), color: org, roughness: 0.34, metalness: 0.05 },
+        { geometry: mergeNormalized([clutchBand, wiperSeal, baseCollar]), color: blk, roughness: 0.48, metalness: 0.08 },
       ];
     }
 

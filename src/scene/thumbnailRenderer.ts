@@ -82,7 +82,7 @@ function ensureRenderer(): boolean {
 function getEdgesGeometry(partTypeId: string, geom: THREE.BufferGeometry): THREE.EdgesGeometry {
   const cached = edgesCache.get(partTypeId);
   if (cached) return cached;
-  const edges = new THREE.EdgesGeometry(geom, 35);
+  const edges = new THREE.EdgesGeometry(geom, 42);
   edgesCache.set(partTypeId, edges);
   return edges;
 }

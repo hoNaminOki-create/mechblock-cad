@@ -1,5 +1,5 @@
 import type { PartDefinition } from '../../types/cad';
-import { axleHole, pinHole, pinMale } from '../partFactory';
+import { axleHole, axleMale, pinHole, pinMale } from '../partFactory';
 
 const STUD_PITCH = 8.0;
 const SUB_CONN = 'コネクター（アクスル・アングル・垂直）';
@@ -92,7 +92,7 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   // #150 - #155 Angle Connectors #1-#6
   makeAngleConnector('conn_angle_1', 'テクニック 十字軸/ピン アングルコネクター #1（片側）', 0, 150, '32013', '4107085'),
   makeAngleConnector('conn_angle_2', 'テクニック 十字軸/ピン アングルコネクター #2（180度）', 180, 151, '32034', '4107767'),
-  makeAngleConnector('conn_angle_3', 'テクニック 十字軸/ピン アングルコネクター #3（157.5度）', 157.5, 152, '32016', '4107765'),
+  makeAngleConnector('conn_angle_3', 'テクニック 十字軸/ピン アングルコネクター #3（157.5度）', 157.5, 152, '32016', '4211550'),
   makeAngleConnector('conn_angle_4', 'テクニック 十字軸/ピン アングルコネクター #4（135度）', 135, 153, '32192', '4107766'),
   makeAngleConnector('conn_angle_5', 'テクニック 十字軸/ピン アングルコネクター #5（112.5度）', 112.5, 154, '32015', '4107764'),
   makeAngleConnector('conn_angle_6', 'テクニック 十字軸/ピン アングルコネクター #6（90度）', 90, 155, '32014', '4107763'),
@@ -221,7 +221,7 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
   // #171 - #178 Pin Connectors & Blocks
   {
     id: 'conn_pin_3L_perp',
-    name: 'ピンコネクター（3L・丸穴×3・垂直・32557）',
+    name: 'ピンコネクター 垂直 ダブル 3L（丸穴×4・32557）',
     category: 'connector',
     lengthStuds: 3,
     catalogNumber: 171,
@@ -229,12 +229,28 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
     elementId: '4211864',
     subcategory: SUB_CONN,
     connectors: [
-      pinHole('hole_l', '左直交ピン穴 (Y)', [-STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
+      // Authentic LEGO 32557 (32557.dat): upper vertical 2L beam with Z-axis holes (0,0) & (0,8); lower twin side-by-side X-axis holes at (0,-8,+-4)
       pinHole('hole_mid', '中央下ピン穴 (Z)', [0, 0, 0], [0, 0, 1], [0, 1, 0]),
       pinHole('hole_mid_top', '中央上ピン穴 (Z)', [0, STUD_PITCH, 0], [0, 0, 1], [0, 1, 0]),
-      pinHole('hole_r', '右直交ピン穴 (Y)', [STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
+      pinHole('hole_l', '下直交ピン穴 奥 (X)', [0, -STUD_PITCH, -0.5 * STUD_PITCH], [1, 0, 0], [0, 1, 0]),
+      pinHole('hole_r', '下直交ピン穴 手前 (X)', [0, -STUD_PITCH, 0.5 * STUD_PITCH], [1, 0, 0], [0, 1, 0]),
     ],
     geometrySpec: { kind: 'perp_connector', variant: 'pin_3L_32557' },
+  },
+  {
+    id: 'conn_pole_reverser_6553',
+    name: '十字軸 1.5L 垂直コネクター（ポールリバーサー・6553 / 4107765）',
+    category: 'connector',
+    lengthStuds: 2,
+    catalogNumber: 173,
+    designId: '6553',
+    elementId: '4107765',
+    subcategory: SUB_CONN,
+    connectors: [
+      axleHole('axle_hole', '垂直アクスル穴 (Z)', [0, 0, 0], [0, 0, 1], [0, 1, 0]),
+      axleMale('axle_stem', '十字軸 1.5L (+Y)', [0, STUD_PITCH, 0], [0, 1, 0], [0, 0, 1], 1.5 * STUD_PITCH),
+    ],
+    geometrySpec: { kind: 'perp_connector', variant: 'pole_reverser_6553' },
   },
   {
     id: 'conn_pin_plate_1x2_1hole',

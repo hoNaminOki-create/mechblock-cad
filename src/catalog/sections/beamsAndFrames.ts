@@ -133,11 +133,14 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
     elementId: '6055623',
     subcategory: SUB_FRAME,
     connectors: [
-      ...[-2, -1, 0, 1, 2].flatMap((y, yi) => [
-        pinHole(`hole_l_${yi}`, `左脚穴 #${yi + 1}`, [-STUD_PITCH, y * STUD_PITCH, 0]),
-        pinHole(`hole_r_${yi}`, `右脚穴 #${yi + 1}`, [STUD_PITCH, y * STUD_PITCH, 0]),
+      // Authentic LEGO 14720 (14720.dat): two 3L Z-holed end beams (y=+-2) + 3L X-holed central spine (x=0, y=-1..1)
+      ...[-1, 0, 1].flatMap((x, xi) => [
+        pinHole(`hole_t_${xi}`, `上ビーム穴 #${xi + 1}`, [x * STUD_PITCH, 2 * STUD_PITCH, 0]),
+        pinHole(`hole_b_${xi}`, `下ビーム穴 #${xi + 1}`, [x * STUD_PITCH, -2 * STUD_PITCH, 0]),
       ]),
-      pinHole('hole_mid', '中央垂直穴 (Y)', [0, 0, 0], [0, 1, 0], [0, 0, 1]),
+      ...[-1, 0, 1].map((y, yi) =>
+        pinHole(`hole_c_${yi}`, `中央垂直穴 #${yi + 1} (X)`, [0, y * STUD_PITCH, 0], [1, 0, 0], [0, 1, 0]),
+      ),
     ],
     geometrySpec: { kind: 'h_frame', rows: 5 },
   },

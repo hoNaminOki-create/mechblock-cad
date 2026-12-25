@@ -582,21 +582,27 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
     }
 
     case 'open_frame': {
+      // Rule: Always verify hole axes and layouts against official LEGO instructions & LDraw .dat files.
       const connectors: ConnectorDef[] = [];
       const halfX = (spec.cols - 1) / 2;
       const halfY = (spec.rows - 1) / 2;
       let idx = 0;
 
       if (spec.frameVariant === '5x7_64179') {
-        // Authentic LEGO 64179: 7 Z-holes on top & bottom rails + 3 perpendicular X-holes on each short side rail
+        // Authentic LEGO 64179 (64179.dat):
+        // - Top/bottom 7L rails: even cols (0,2,4,6) -> Z, odd cols (1,3,5) -> Y (sideways)
+        // - Left/right 5L short rails (r=1,2,3): all 3 -> X (sideways)
+        // Total: 20 pin holes
         for (const r of [0, spec.rows - 1]) {
           for (let c = 0; c < spec.cols; c++) {
+            const isY = c % 2 === 1;
             connectors.push(
               createConnectorFromStuds({
                 id: `hole_${idx++}`,
-                label: `枠穴 (${c + 1},${r + 1})`,
+                label: isY ? `枠横穴 (${c + 1},${r + 1})` : `枠穴 (${c + 1},${r + 1})`,
                 type: 'PIN_HOLE',
                 posStuds: [c - halfX, r - halfY, 0],
+                ...(isY ? { direction: [0, 1, 0], up: [0, 0, 1] } : {}),
               }),
             );
           }
@@ -616,15 +622,21 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           }
         }
       } else if (spec.frameVariant === '5x11_64178') {
-        // Authentic LEGO 64178 H-frame: two 11L Z-holed rails + two internal X-holed crossbars at x = +-3
+        // Authentic LEGO 64178 H-frame (64178.dat):
+        // - Top/bottom 11L rails: outer 2L ears (c<=1 || c>=9) -> Y; inner (2..8) alternate Z (2,4,6,8) & Y (3,5,7)
+        // - Two internal crossbars at x = +-3 (r=1,2,3): all 3 -> X
+        // Total: 28 pin holes
         for (const r of [0, spec.rows - 1]) {
           for (let c = 0; c < spec.cols; c++) {
+            const isOuterEar = c <= 1 || c >= spec.cols - 2;
+            const isY = isOuterEar || c % 2 === 1;
             connectors.push(
               createConnectorFromStuds({
                 id: `hole_${idx++}`,
-                label: `枠穴 (${c + 1},${r + 1})`,
+                label: isY ? `枠横穴 (${c + 1},${r + 1})` : `枠穴 (${c + 1},${r + 1})`,
                 type: 'PIN_HOLE',
                 posStuds: [c - halfX, r - halfY, 0],
+                ...(isY ? { direction: [0, 1, 0], up: [0, 0, 1] } : {}),
               }),
             );
           }
@@ -646,44 +658,107 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       } else if (
         spec.frameVariant === '7x11_39794' ||
         spec.id === 'frame_7x11' ||
-        spec.id === 'frame_11x15' ||
-        spec.frameVariant === '7x15_79766'
+        spec.id === 'frame_11x15'
       ) {
-        // Authentic LEGO 39794 / 39790 / 79766: all perimeter pin holes run parallel along Z
+        // Authentic LEGO 39794 (7x11) & 39790 (11x15): alternating Z/Y on top/bottom rails & Z/X on left/right rails
         for (const r of [0, spec.rows - 1]) {
           for (let c = 0; c < spec.cols; c++) {
+            const isY = c % 2 === 1;
             connectors.push(
               createConnectorFromStuds({
                 id: `hole_${idx++}`,
-                label: `枠穴 (${c + 1},${r + 1})`,
+                label: isY ? `枠横穴 (${c + 1},${r + 1})` : `枠穴 (${c + 1},${r + 1})`,
                 type: 'PIN_HOLE',
                 posStuds: [c - halfX, r - halfY, 0],
+                ...(isY ? { direction: [0, 1, 0], up: [0, 0, 1] } : {}),
               }),
             );
           }
         }
         for (const c of [0, spec.cols - 1]) {
           for (let r = 1; r < spec.rows - 1; r++) {
+            const isX = r % 2 === 1;
             connectors.push(
               createConnectorFromStuds({
                 id: `hole_${idx++}`,
-                label: `側面穴 (${c + 1},${r + 1})`,
+                label: isX ? `側面横穴 (${c + 1},${r + 1})` : `側面穴 (${c + 1},${r + 1})`,
                 type: 'PIN_HOLE',
                 posStuds: [c - halfX, r - halfY, 0],
+                ...(isX ? { direction: [1, 0, 0], up: [0, 1, 0] } : {}),
+              }),
+            );
+          }
+        }
+      } else if (spec.frameVariant === '7x15_79766') {
+        // Authentic LEGO 79766 (79766.dat):
+        // - Corners (c=0,14, r=0,6): Z AXLE_HOLE
+        // - Top/bottom rails: c=1,6,8,13 -> Z PIN_HOLE; c=2,7,12 -> Y PIN_HOLE; solid girder spans c=3..5, 9..11
+        // - Left/right short rails (r=1..5): odd r (1,3,5) -> X PIN_HOLE; even r (2,4) -> Z PIN_HOLE
+        const zPinCols = new Set([1, 6, 8, spec.cols - 2]);
+        const yPinCols = new Set([2, 7, spec.cols - 3]);
+        for (const r of [0, spec.rows - 1]) {
+          for (let c = 0; c < spec.cols; c++) {
+            if (c === 0 || c === spec.cols - 1) {
+              connectors.push(
+                createConnectorFromStuds({
+                  id: `hole_${idx++}`,
+                  label: `コーナー十字穴 (${c + 1},${r + 1})`,
+                  type: 'AXLE_HOLE',
+                  posStuds: [c - halfX, r - halfY, 0],
+                }),
+              );
+            } else if (zPinCols.has(c)) {
+              connectors.push(
+                createConnectorFromStuds({
+                  id: `hole_${idx++}`,
+                  label: `枠穴 (${c + 1},${r + 1})`,
+                  type: 'PIN_HOLE',
+                  posStuds: [c - halfX, r - halfY, 0],
+                }),
+              );
+            } else if (yPinCols.has(c)) {
+              connectors.push(
+                createConnectorFromStuds({
+                  id: `hole_${idx++}`,
+                  label: `枠横穴 (${c + 1},${r + 1})`,
+                  type: 'PIN_HOLE',
+                  posStuds: [c - halfX, r - halfY, 0],
+                  direction: [0, 1, 0],
+                  up: [0, 0, 1],
+                }),
+              );
+            }
+          }
+        }
+        for (const c of [0, spec.cols - 1]) {
+          for (let r = 1; r < spec.rows - 1; r++) {
+            const isX = r % 2 === 1;
+            connectors.push(
+              createConnectorFromStuds({
+                id: `hole_${idx++}`,
+                label: isX ? `側面横穴 (${c + 1},${r + 1})` : `側面穴 (${c + 1},${r + 1})`,
+                type: 'PIN_HOLE',
+                posStuds: [c - halfX, r - halfY, 0],
+                ...(isX ? { direction: [1, 0, 0], up: [0, 1, 0] } : {}),
               }),
             );
           }
         }
       } else if (spec.id === 'frame_3x13' || spec.frameVariant === '3x19_67491') {
-        // Authentic LEGO 4526 (3x13) & 67491 (3x19): all perimeter holes along Z + internal crossbars along X
+        // Authentic LEGO 4526 (3x13) & 67491 (3x19, 67491.dat):
+        // - Top/bottom rails: alternating Z (even c) & Y (odd c)
+        // - Short ends (r=1, c=0,cols-1): X (sideways)
+        // - Internal crossbars (x=0 for 3x13, x=+-3 for 3x19, y=0): Z
         for (const r of [0, spec.rows - 1]) {
           for (let c = 0; c < spec.cols; c++) {
+            const isY = c % 2 === 1;
             connectors.push(
               createConnectorFromStuds({
                 id: `hole_${idx++}`,
-                label: `枠穴 (${c + 1},${r + 1})`,
+                label: isY ? `枠横穴 (${c + 1},${r + 1})` : `枠穴 (${c + 1},${r + 1})`,
                 type: 'PIN_HOLE',
                 posStuds: [c - halfX, r - halfY, 0],
+                ...(isY ? { direction: [0, 1, 0], up: [0, 0, 1] } : {}),
               }),
             );
           }
@@ -693,9 +768,11 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
             connectors.push(
               createConnectorFromStuds({
                 id: `hole_${idx++}`,
-                label: `短辺穴 (${c + 1},${r + 1})`,
+                label: `端横穴 (${c + 1},${r + 1})`,
                 type: 'PIN_HOLE',
                 posStuds: [c - halfX, r - halfY, 0],
+                direction: [1, 0, 0],
+                up: [0, 1, 0],
               }),
             );
           }
@@ -705,11 +782,9 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           connectors.push(
             createConnectorFromStuds({
               id: `hole_${idx++}`,
-              label: `補強バー直交穴 (${cx},0)`,
+              label: `クロスバー穴 (${cx},0)`,
               type: 'PIN_HOLE',
               posStuds: [cx, 0, 0],
-              direction: [1, 0, 0],
-              up: [0, 1, 0],
             }),
           );
         }

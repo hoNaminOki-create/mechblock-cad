@@ -40,8 +40,11 @@ import {
   createWheelArchGeometry,
 } from './extraPartGeometries';
 export { getPartAccentMeshes, type PartAccentMesh } from './extraPartGeometries';
+// Rule: Always reference official LEGO building instructions & LDraw .dat definitions
+// when modeling or updating parts (single crisp outlines, counterbored pin holes, zero seams).
 import {
   createCrossAxlePath,
+  createExtrudedWithCounterbores,
   createHoleBoss,
   createRoundedRectPath,
   createRoundedRectShape,
@@ -50,6 +53,8 @@ import {
   mergeNormalized,
   punchPinHoles,
   stripDegenerateTriangles,
+  stripOpenFaces,
+  type OpenFaceDirs,
 } from './geometryUtils';
 
 const geometryCache = new Map<string, THREE.BufferGeometry>();
@@ -64,58 +69,36 @@ function createBeamGeometry(def: PartDefinition, insetMm: number): THREE.BufferG
   const halfSpan = ((lengthStuds - 1) * STUD_PITCH) / 2;
   const r = Math.max(1.2, BEAM_THICKNESS / 2 - insetMm);
   const centerOffset = (lengthStuds - 1) / 2;
-  const holeR = HOLE_RADIUS + insetMm * 0.6;
   const isAxleAt = (idx: number) => def.connectors[idx]?.type === 'AXLE_HOLE';
 
-  const punchBeamHole = (targetShape: THREE.Shape, idx: number, hx: number) => {
-    if (isAxleAt(idx) && insetMm === 0) {
-      targetShape.holes.push(createCrossAxlePath(0, hx, 0));
-    } else {
-      const hole = new THREE.Path();
-      hole.absarc(hx, 0, holeR, 0, Math.PI * 2, true);
-      targetShape.holes.push(hole);
-    }
-  };
-
-  if (insetMm > 0 || thin) {
-    const shape = createStadiumShape(halfSpan, r);
-    for (let i = 0; i < lengthStuds; i++) {
-      const hx = (i - centerOffset) * STUD_PITCH;
-      punchBeamHole(shape, i, hx);
-    }
-    const bevel = insetMm > 0 ? 0 : 0.16;
-    const targetDepth = Math.max(1.5, thickness - insetMm * 2);
-    const depth = targetDepth - bevel * 2;
-    const body = new THREE.ExtrudeGeometry(shape, {
-      depth,
-      bevelEnabled: insetMm === 0,
-      bevelThickness: bevel,
-      bevelSize: 0.14,
-      bevelSegments: 1,
-      curveSegments: insetMm > 0 ? 6 : 16,
-    });
-    body.translate(0, 0, -depth / 2);
-    return body;
-  }
-
-  // Single-piece seamless thick beam with smooth rounded ends and beveled edges (no overlapping web/rim/boss seams)
   const shape = createStadiumShape(halfSpan, r);
+  const pinCenters: [number, number][] = [];
+  const axleCenters: [number, number][] = [];
   for (let i = 0; i < lengthStuds; i++) {
     const hx = (i - centerOffset) * STUD_PITCH;
-    punchBeamHole(shape, i, hx);
+    if (isAxleAt(i)) axleCenters.push([hx, 0]);
+    else pinCenters.push([hx, 0]);
   }
-  const bevel = 0.2;
-  const depth = BEAM_THICKNESS - bevel * 2;
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: 0.14,
-    bevelSegments: 2,
-    curveSegments: 24,
+  const targetDepth = Math.max(1.5, thickness - insetMm * 2);
+  return createExtrudedWithCounterbores(shape, pinCenters, axleCenters, targetDepth, {
+    insetMm,
+    curveSegments: insetMm > 0 ? 6 : 24,
   });
-  body.translate(0, 0, -depth / 2);
-  return body;
+}
+
+function splitConnectorHoleCenters(def: PartDefinition): {
+  pinCenters: [number, number][];
+  axleCenters: [number, number][];
+} {
+  const pinCenters: [number, number][] = [];
+  const axleCenters: [number, number][] = [];
+  for (const c of def.connectors) {
+    if (c.type !== 'PIN_HOLE' && c.type !== 'AXLE_HOLE') continue;
+    if (Math.abs(c.localDirection[2]) <= 0.7) continue;
+    if (c.type === 'AXLE_HOLE') axleCenters.push([c.localPosition[0], c.localPosition[1]]);
+    else pinCenters.push([c.localPosition[0], c.localPosition[1]]);
+  }
+  return { pinCenters, axleCenters };
 }
 
 function createBentBeamGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -163,23 +146,13 @@ function createBentBeamGeometry(def: PartDefinition, insetMm: number): THREE.Buf
     shape.closePath();
   }
 
-  if (insetMm === 0) {
-    punchPinHoles(shape, def, insetMm);
-  }
-
-  const bevel = insetMm > 0 ? 0 : thin ? 0.15 : 0.2;
   const targetDepth = Math.max(1.5, thickness - insetMm * 2);
-  const depth = targetDepth - bevel * 2;
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: insetMm === 0,
-    bevelThickness: bevel,
-    bevelSize: 0.14,
-    bevelSegments: 2,
-    curveSegments: insetMm > 0 ? 8 : 20,
+  const { pinCenters, axleCenters } =
+    insetMm === 0 ? splitConnectorHoleCenters(def) : { pinCenters: [], axleCenters: [] };
+  return createExtrudedWithCounterbores(shape, pinCenters, axleCenters, targetDepth, {
+    insetMm,
+    curveSegments: insetMm > 0 ? 8 : 24,
   });
-  body.translate(0, 0, -depth / 2);
-  return body;
 }
 
 function createTBeamGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -199,22 +172,13 @@ function createTBeamGeometry(def: PartDefinition, insetMm: number): THREE.Buffer
   shape.absarc(-span, 0, r, -Math.PI / 2, Math.PI / 2, true);
   shape.closePath();
 
-  if (insetMm === 0) {
-    punchPinHoles(shape, def, insetMm);
-  }
-  const bevel = insetMm > 0 ? 0 : 0.2;
   const targetDepth = Math.max(2.0, BEAM_THICKNESS - insetMm * 2);
-  const depth = targetDepth - bevel * 2;
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: insetMm === 0,
-    bevelThickness: bevel,
-    bevelSize: 0.14,
-    bevelSegments: 2,
-    curveSegments: insetMm > 0 ? 8 : 20,
+  const { pinCenters, axleCenters } =
+    insetMm === 0 ? splitConnectorHoleCenters(def) : { pinCenters: [], axleCenters: [] };
+  return createExtrudedWithCounterbores(shape, pinCenters, axleCenters, targetDepth, {
+    insetMm,
+    curveSegments: insetMm > 0 ? 8 : 24,
   });
-  body.translate(0, 0, -depth / 2);
-  return body;
 }
 
 function createTriangleBeamGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -234,82 +198,16 @@ function createTriangleBeamGeometry(def: PartDefinition, insetMm: number): THREE
   shape.absarc(-bx, by, r, (3 * Math.PI) / 4, (3 * Math.PI) / 2, false);
   shape.closePath();
 
-  if (insetMm > 0) {
-    const body = new THREE.ExtrudeGeometry(shape, {
-      depth: Math.max(1.5, THIN_BEAM_THICKNESS - insetMm * 2),
-      bevelEnabled: false,
-      curveSegments: 6,
-    });
-    body.translate(0, 0, -(THIN_BEAM_THICKNESS - insetMm * 2) / 2);
-    return body;
-  }
-
-  punchPinHoles(shape, def, insetMm);
-  const bevel = 0.15;
-  const depth = THIN_BEAM_THICKNESS - bevel * 2;
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: 0.12,
-    bevelSegments: 1,
-    curveSegments: 14,
+  const targetDepth = Math.max(1.5, THIN_BEAM_THICKNESS - insetMm * 2);
+  const { pinCenters, axleCenters } =
+    insetMm === 0 ? splitConnectorHoleCenters(def) : { pinCenters: [], axleCenters: [] };
+  return createExtrudedWithCounterbores(shape, pinCenters, axleCenters, targetDepth, {
+    insetMm,
+    curveSegments: insetMm > 0 ? 6 : 20,
   });
-  body.translate(0, 0, -depth / 2);
-  return body;
 }
 
 // ---------- Frames & Holed Bricks ----------
-
-function buildFrameRailBar(
-  lengthStuds: number,
-  insetMm: number,
-  orientation: 'horizontalZ' | 'verticalX' | 'verticalZ',
-  roundedEnds = true,
-  internalFlush = false,
-): THREE.BufferGeometry {
-  const halfSpan = ((lengthStuds - 1) * STUD_PITCH) / 2;
-  const r = Math.max(1.2, BEAM_THICKNESS / 2 - insetMm);
-  const depth = Math.max(2.0, BEAM_THICKNESS - insetMm * 2);
-  const useBevel = insetMm === 0 && !internalFlush;
-  const bevel = useBevel ? 0.18 : 0;
-  const extrudeDepth = Math.max(1.4, depth - bevel * 2);
-
-  let shape: THREE.Shape;
-  if (roundedEnds) {
-    shape = createStadiumShape(halfSpan, r);
-  } else {
-    const w = lengthStuds * STUD_PITCH + (internalFlush ? 0.6 : -0.4) - insetMm * 2;
-    shape = createRoundedRectShape(w, r * 2, internalFlush ? 0.05 : 0.8);
-  }
-
-  if (insetMm === 0) {
-    for (let i = 0; i < lengthStuds; i++) {
-      const hx = (i - (lengthStuds - 1) / 2) * STUD_PITCH;
-      const hole = new THREE.Path();
-      hole.absarc(hx, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
-      shape.holes.push(hole);
-    }
-  }
-
-  const g = new THREE.ExtrudeGeometry(shape, {
-    depth: extrudeDepth,
-    bevelEnabled: useBevel,
-    bevelThickness: bevel,
-    bevelSize: 0.12,
-    bevelSegments: 2,
-    curveSegments: insetMm > 0 ? 6 : 20,
-  });
-  g.translate(0, 0, -extrudeDepth / 2);
-
-  if (orientation === 'verticalX') {
-    g.rotateZ(Math.PI / 2);
-    g.rotateY(Math.PI / 2);
-  } else if (orientation === 'verticalZ') {
-    g.rotateZ(Math.PI / 2);
-  }
-  return g;
-}
 
 function buildHoleSegmentCell(
   axis: 'X' | 'Y' | 'Z',
@@ -319,6 +217,8 @@ function buildHoleSegmentCell(
   roundRadius = BEAM_THICKNESS / 2,
   isAxleHole = false,
   thicknessMm = BEAM_THICKNESS,
+  openDirs?: OpenFaceDirs,
+  isSolid = false,
 ): THREE.BufferGeometry {
   const half = STUD_PITCH / 2;
   const r = Math.max(1.2, roundRadius - insetMm);
@@ -346,162 +246,304 @@ function buildHoleSegmentCell(
     shape.closePath();
   }
 
-  if (insetMm === 0) {
-    if (isAxleHole) {
-      shape.holes.push(createCrossAxlePath(0));
-    } else {
-      const hole = new THREE.Path();
-      hole.absarc(0, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
-      shape.holes.push(hole);
-    }
-  }
-
-  // Disable per-cell bevel so abutting segments form a seamless continuous beam surface
-  const g = new THREE.ExtrudeGeometry(shape, {
+  let g = createExtrudedWithCounterbores(
+    shape,
+    isSolid || isAxleHole || insetMm > 0 ? [] : [[0, 0]],
+    !isSolid && isAxleHole ? [[0, 0]] : [],
     depth,
-    bevelEnabled: false,
-    curveSegments: insetMm > 0 ? 6 : 20,
-  });
-  g.translate(0, 0, -depth / 2);
+    { insetMm, curveSegments: insetMm > 0 ? 6 : 24 },
+  );
 
+  // Strip interior cap faces BEFORE rotating when expressed in local cell coordinates, or AFTER in world cell frame
   if (axis === 'Y') {
     g.rotateX(Math.PI / 2);
   } else if (axis === 'X') {
     g.rotateY(Math.PI / 2);
   }
+
+  if (openDirs) {
+    const xBound = axis === 'X' ? depth / 2 : half;
+    const yBound = axis === 'Y' ? depth / 2 : r;
+    const zBound = axis === 'Z' ? depth / 2 : r;
+    const stripped = stripOpenFaces(g, openDirs, {
+      xMin: -xBound,
+      xMax: xBound,
+      yMin: -yBound,
+      yMax: yBound,
+      zMin: -zBound,
+      zMax: zBound,
+    });
+    if (stripped !== g) g.dispose();
+    g = stripped;
+  }
   return g;
+}
+
+function buildSeamlessFrameCell(
+  axis: 'X' | 'Y' | 'Z',
+  insetMm: number,
+  openDirs: OpenFaceDirs,
+  options?: {
+    isAxleHole?: boolean;
+    isSolid?: boolean;
+    cornerRound?: 'tl' | 'tr' | 'bl' | 'br';
+    earRound?: 'left' | 'right';
+  },
+): THREE.BufferGeometry {
+  const half = STUD_PITCH / 2;
+  const fullHalf = Math.max(1.2, BEAM_THICKNESS / 2 - insetMm);
+  const cellHalf = Math.max(1.2, half - insetMm);
+  const depth = Math.max(2.0, BEAM_THICKNESS - insetMm * 2);
+
+  if (options?.cornerRound && axis === 'Z' && insetMm === 0) {
+    // Smooth 1-stud outer corner block with counterbored Z hole
+    const c = options.cornerRound;
+    const r = fullHalf;
+    const s = new THREE.Shape();
+    if (c === 'tl') {
+      s.moveTo(-half, -half);
+      s.lineTo(half, -half);
+      s.lineTo(half, r);
+      s.lineTo(0, r);
+      s.absarc(0, 0, r, Math.PI / 2, Math.PI, false);
+      s.closePath();
+    } else if (c === 'tr') {
+      s.moveTo(-half, -half);
+      s.lineTo(half, -half);
+      s.lineTo(half, 0);
+      s.absarc(0, 0, r, 0, Math.PI / 2, false);
+      s.lineTo(-half, r);
+      s.closePath();
+    } else if (c === 'bl') {
+      s.moveTo(-half, 0);
+      s.lineTo(-half, half);
+      s.lineTo(half, half);
+      s.lineTo(half, -r);
+      s.lineTo(0, -r);
+      s.absarc(0, 0, r, -Math.PI / 2, -Math.PI, true);
+      s.closePath();
+    } else {
+      s.moveTo(-half, -r);
+      s.lineTo(0, -r);
+      s.absarc(0, 0, r, -Math.PI / 2, 0, false);
+      s.lineTo(half, half);
+      s.lineTo(-half, half);
+      s.closePath();
+    }
+    let g = createExtrudedWithCounterbores(
+      s,
+      options.isSolid || options.isAxleHole ? [] : [[0, 0]],
+      !options.isSolid && options.isAxleHole ? [[0, 0]] : [],
+      depth,
+      { insetMm, curveSegments: 24 },
+    );
+    const stripped = stripOpenFaces(g, openDirs, {
+      xMin: -half,
+      xMax: half,
+      yMin: -half,
+      yMax: half,
+      zMin: -depth / 2,
+      zMax: depth / 2,
+    });
+    if (stripped !== g) g.dispose();
+    return stripped;
+  }
+
+  // Standard square-profile 1x1x1 stud cell spanning [-half, half] along its rail so adjacent X/Y/Z cells match flush!
+  const shape = new THREE.Shape();
+  if (options?.earRound === 'left' && axis === 'Y') {
+    const r = Math.min(fullHalf, cellHalf);
+    shape.absarc(0, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
+    shape.lineTo(half, -r);
+    shape.lineTo(half, r);
+    shape.closePath();
+  } else if (options?.earRound === 'right' && axis === 'Y') {
+    const r = Math.min(fullHalf, cellHalf);
+    shape.moveTo(-half, -r);
+    shape.lineTo(0, -r);
+    shape.absarc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+    shape.lineTo(-half, r);
+    shape.closePath();
+  } else {
+    const hx = axis === 'X' ? fullHalf : cellHalf;
+    const hy = axis === 'Y' ? fullHalf : cellHalf;
+    shape.moveTo(-hx, -hy);
+    shape.lineTo(hx, -hy);
+    shape.lineTo(hx, hy);
+    shape.lineTo(-hx, hy);
+    shape.closePath();
+  }
+
+  const extrudeDepth = axis === 'X' ? cellHalf * 2 : axis === 'Y' ? cellHalf * 2 : depth;
+  let g = createExtrudedWithCounterbores(
+    shape,
+    options?.isSolid || options?.isAxleHole || insetMm > 0 ? [] : [[0, 0]],
+    !options?.isSolid && options?.isAxleHole ? [[0, 0]] : [],
+    extrudeDepth,
+    { insetMm, curveSegments: insetMm > 0 ? 6 : 24 },
+  );
+  if (axis === 'Y') {
+    g.rotateX(Math.PI / 2);
+  } else if (axis === 'X') {
+    g.rotateY(Math.PI / 2);
+  }
+  const stripped = stripOpenFaces(g, openDirs, {
+    xMin: -cellHalf,
+    xMax: cellHalf,
+    yMin: -cellHalf,
+    yMax: cellHalf,
+    zMin: -fullHalf,
+    zMax: fullHalf,
+  });
+  if (stripped !== g) g.dispose();
+  return stripped;
 }
 
 function createOpenFrameGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
   const cols = def.geometrySpec?.cols ?? 7;
   const rows = def.geometrySpec?.rows ?? 5;
   const variant = def.geometrySpec?.frameVariant;
-  const halfY = ((rows - 1) / 2) * STUD_PITCH;
+  const halfX = (cols - 1) / 2;
+  const halfY = (rows - 1) / 2;
 
-  if (variant === '5x7_64179') {
-    // Authentic LEGO 64179: 7L Z-holed top/bottom rails + 3L X-holed short side rails joining flush inside corners
-    const parts: THREE.BufferGeometry[] = [];
-    const topRail = buildFrameRailBar(cols, insetMm, 'horizontalZ', true);
-    topRail.translate(0, halfY, 0);
-    const botRail = topRail.clone();
-    botRail.translate(0, -2 * halfY, 0);
-    parts.push(topRail, botRail);
+  // Map every connector hole by integer grid cell (c, r)
+  type CellSpec = { c: number; r: number; axis: 'X' | 'Y' | 'Z'; isAxle?: boolean; isSolid?: boolean };
+  const cellMap = new Map<string, CellSpec>();
+  const keyOf = (c: number, r: number) => `${c},${r}`;
 
-    const shortX = ((cols - 1) / 2) * STUD_PITCH;
-    const leftRail = buildFrameRailBar(rows - 2, insetMm, 'verticalX', false, true);
-    leftRail.translate(-shortX, 0, 0);
-    const rightRail = leftRail.clone();
-    rightRail.translate(2 * shortX, 0, 0);
-    parts.push(leftRail, rightRail);
-
-    return mergeNormalized(parts);
+  for (const conn of def.connectors) {
+    if (conn.type !== 'PIN_HOLE' && conn.type !== 'AXLE_HOLE') continue;
+    const c = Math.round(conn.localPosition[0] / STUD_PITCH + halfX);
+    const r = Math.round(conn.localPosition[1] / STUD_PITCH + halfY);
+    const axis: 'X' | 'Y' | 'Z' =
+      Math.abs(conn.localDirection[0]) > 0.7 ? 'X' : Math.abs(conn.localDirection[1]) > 0.7 ? 'Y' : 'Z';
+    cellMap.set(keyOf(c, r), { c, r, axis, isAxle: conn.type === 'AXLE_HOLE' });
   }
 
-  if (variant === '5x11_64178') {
-    // Authentic LEGO 64178 H-frame: two 11L Z-holed long rails + two X-holed crossbars at x = +-3 studs
-    const parts: THREE.BufferGeometry[] = [];
-    const topRail = buildFrameRailBar(cols, insetMm, 'horizontalZ', true);
-    topRail.translate(0, halfY, 0);
-    const botRail = topRail.clone();
-    botRail.translate(0, -2 * halfY, 0);
-    parts.push(topRail, botRail);
-
-    const barL = buildFrameRailBar(rows - 2, insetMm, 'verticalX', false, true);
-    barL.translate(-3 * STUD_PITCH, 0, 0);
-    const barR = barL.clone();
-    barR.translate(6 * STUD_PITCH, 0, 0);
-    parts.push(barL, barR);
-
-    return mergeNormalized(parts);
-  }
-
-  // Seamless single-extrusion rectangular open frame (7x11, 11x15, 3x13, 3x19, 7x15) with Z-axis perimeter holes
-  const outerW = cols * STUD_PITCH - 0.4 - insetMm * 2;
-  const outerH = rows * STUD_PITCH - 0.4 - insetMm * 2;
-  const innerW = Math.max(8, (cols - 2) * STUD_PITCH + 0.2 + insetMm * 2);
-  const innerH = Math.max(8, (rows - 2) * STUD_PITCH + 0.2 + insetMm * 2);
-
-  const shape = createRoundedRectShape(outerW, outerH, 3.6);
-  shape.holes.push(createRoundedRectPath(innerW, innerH, 2.2));
-  if (insetMm === 0) {
-    for (const c of def.connectors) {
-      if (c.type !== 'PIN_HOLE' && c.type !== 'AXLE_HOLE') continue;
-      if (Math.abs(c.localDirection[2]) <= 0.9) continue;
-      const hole = new THREE.Path();
-      hole.absarc(c.localPosition[0], c.localPosition[1], HOLE_RADIUS, 0, Math.PI * 2, true);
-      shape.holes.push(hole);
+  // Add solid structural girder cells on 7x15 (79766) top/bottom rails where diagonal truss bars join
+  if (variant === '7x15_79766') {
+    for (const r of [0, rows - 1]) {
+      for (const c of [3, 4, 5, 9, 10, 11]) {
+        if (!cellMap.has(keyOf(c, r))) {
+          cellMap.set(keyOf(c, r), { c, r, axis: 'Z', isSolid: true });
+        }
+      }
     }
   }
 
-  const bevel = insetMm > 0 ? 0 : 0.2;
-  const totalZ = Math.max(2.0, BEAM_THICKNESS - insetMm * 2);
-  const depth = totalZ - bevel * 2;
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: insetMm === 0,
-    bevelThickness: bevel,
-    bevelSize: 0.14,
-    bevelSegments: 2,
-    curveSegments: insetMm > 0 ? 8 : 20,
-  });
-  body.translate(0, 0, -depth / 2);
+  const parts: THREE.BufferGeometry[] = [];
+  for (const cell of cellMap.values()) {
+    const hasL = cellMap.has(keyOf(cell.c - 1, cell.r));
+    const hasR = cellMap.has(keyOf(cell.c + 1, cell.r));
+    const hasD = cellMap.has(keyOf(cell.c, cell.r - 1));
+    const hasU = cellMap.has(keyOf(cell.c, cell.r + 1));
 
-  const parts: THREE.BufferGeometry[] = [body];
-  if (def.id === 'frame_3x13') {
-    const bar = buildFrameRailBar(1, insetMm, 'verticalX', false, true);
-    parts.push(bar);
-  } else if (variant === '3x19_67491') {
-    for (const cx of [-3 * STUD_PITCH, 3 * STUD_PITCH]) {
-      const bar = buildFrameRailBar(1, insetMm, 'verticalX', false, true);
-      bar.translate(cx, 0, 0);
-      parts.push(bar);
+    let cornerRound: 'tl' | 'tr' | 'bl' | 'br' | undefined;
+    let earRound: 'left' | 'right' | undefined;
+    if (variant === '5x11_64178') {
+      if (cell.c === 0) earRound = 'left';
+      else if (cell.c === cols - 1) earRound = 'right';
+    } else if (cell.axis === 'Z') {
+      if (cell.c === 0 && cell.r === rows - 1) cornerRound = 'tl';
+      else if (cell.c === cols - 1 && cell.r === rows - 1) cornerRound = 'tr';
+      else if (cell.c === 0 && cell.r === 0) cornerRound = 'bl';
+      else if (cell.c === cols - 1 && cell.r === 0) cornerRound = 'br';
     }
-  } else if (variant === '7x15_79766' && insetMm === 0) {
-    // 3 sleek girder truss struts inside 7x15 frame (authentic LEGO 79766)
+
+    const g = buildSeamlessFrameCell(
+      cell.axis,
+      insetMm,
+      { negX: hasL, posX: hasR, negY: hasD, posY: hasU },
+      {
+        isAxleHole: cell.isAxle,
+        isSolid: cell.isSolid,
+        cornerRound,
+        earRound,
+      },
+    );
+    g.translate((cell.c - halfX) * STUD_PITCH, (cell.r - halfY) * STUD_PITCH, 0);
+    parts.push(g);
+  }
+
+  // Add authentic 3 truss struts inside 7x15 girder frame (79766)
+  if (variant === '7x15_79766' && insetMm === 0) {
+    const innerH = (rows - 2) * STUD_PITCH + 0.8;
     for (const cx of [-3 * STUD_PITCH, 0, 3 * STUD_PITCH]) {
-      const truss = new THREE.CylinderGeometry(1.6, 1.6, innerH + 0.6, 12);
+      const truss = new THREE.BoxGeometry(3.2, innerH, 3.6);
       truss.translate(cx, 0, 0);
       parts.push(truss);
     }
+    for (const [dx, rot] of [
+      [-1.5 * STUD_PITCH, 0.56],
+      [1.5 * STUD_PITCH, -0.56],
+      [-4.5 * STUD_PITCH, -0.56],
+      [4.5 * STUD_PITCH, 0.56],
+    ]) {
+      const diag = new THREE.BoxGeometry(2.6, innerH * 1.16, 3.2);
+      diag.rotateZ(rot);
+      diag.translate(dx, 0, 0);
+      parts.push(diag);
+    }
   }
 
-  return parts.length === 1 ? body : mergeNormalized(parts);
+  return mergeNormalized(parts);
 }
 
 function createHFrameGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
-  const rows = def.geometrySpec?.rows ?? 5;
-  const parts: THREE.BufferGeometry[] = [];
-
-  // Two parallel rounded liftarm side legs at x = +-STUD_PITCH
-  const legL = buildFrameRailBar(rows, insetMm, 'verticalZ', true);
-  legL.translate(-STUD_PITCH, 0, 0);
-  const legR = legL.clone();
-  legR.translate(2 * STUD_PITCH, 0, 0);
-  parts.push(legL, legR);
-
-  // Authentic LEGO 14720 central perpendicular hollow barrel (Y-axis pin hole)
-  const rOuter = Math.max(2.3, 3.75 - insetMm);
-  const barDepth = Math.max(2.2, 7.6 - insetMm * 2);
-  const centerBarrel = buildHollowBarrelGeometry(
-    rOuter,
-    HOLE_RADIUS + insetMm * 0.4,
-    barDepth,
-    insetMm,
-    false,
-  );
-  centerBarrel.rotateX(-Math.PI / 2);
-  parts.push(centerBarrel);
-
-  // Side webs bridging the side legs (x = +-4.2) cleanly into the central barrel without blocking Y bore
-  const webH = Math.max(2.0, 7.2 - insetMm * 2);
-  const webD = Math.max(2.0, 6.2 - insetMm * 2);
-  const webL = new THREE.BoxGeometry(2.6, webH, webD);
-  webL.translate(-4.3, 0, 0);
-  const webR = webL.clone();
-  webR.translate(8.6, 0, 0);
-  parts.push(webL, webR);
-
+  // Authentic LEGO 14720 (Dog Bone H-shaped 3x5):
+  // Two 3L Z-holed end beams at y = +-2 studs + 3L X-holed central spine at x = 0, y = -1..1
   void def;
+  const parts: THREE.BufferGeometry[] = [];
+  for (const ry of [-2, 2]) {
+    for (const cx of [-1, 0, 1]) {
+      const hasSpine = cx === 0;
+      const g = buildSeamlessFrameCell(
+        'Z',
+        insetMm,
+        {
+          negX: cx > -1,
+          posX: cx < 1,
+          negY: ry === 2 && hasSpine,
+          posY: ry === -2 && hasSpine,
+        },
+        {
+          cornerRound:
+            cx === -1 && ry === 2
+              ? undefined
+              : undefined,
+        },
+      );
+      g.translate(cx * STUD_PITCH, ry * STUD_PITCH, 0);
+      parts.push(g);
+    }
+  }
+  for (const ry of [-1, 0, 1]) {
+    const g = buildSeamlessFrameCell(
+      'X',
+      insetMm,
+      { negY: true, posY: true },
+    );
+    g.translate(0, ry * STUD_PITCH, 0);
+    parts.push(g);
+  }
+  // Smooth end caps on the outer tips of the top & bottom 3L beams (x = +-1.5 studs)
+  if (insetMm === 0) {
+    for (const ry of [-2, 2]) {
+      for (const side of [-1, 1]) {
+        const capShape = new THREE.Shape();
+        const r = BEAM_THICKNESS / 2;
+        if (side > 0) {
+          capShape.absarc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+        } else {
+          capShape.absarc(0, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
+        }
+        capShape.closePath();
+        const cap = new THREE.ExtrudeGeometry(capShape, { depth: BEAM_THICKNESS, bevelEnabled: false, curveSegments: 20 });
+        cap.translate(side * 1.49 * STUD_PITCH, ry * STUD_PITCH, -BEAM_THICKNESS / 2);
+        parts.push(cap);
+      }
+    }
+  }
   return mergeNormalized(parts);
 }
 
@@ -526,30 +568,25 @@ function createHoledBrickGeometry(def: PartDefinition, insetMm: number): THREE.B
     holeLayout !== 'turntable_base';
   const holeCoords = punchZ ? punchPinHoles(shape, def, insetMm) : [];
 
-  const bevel = 0.18;
-  const depth = d - bevel * 2;
   const body = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: 0.12,
-    bevelSegments: 1,
-    curveSegments: 12,
+    depth: d,
+    bevelEnabled: false,
+    curveSegments: 16,
   });
-  body.translate(0, 0, -depth / 2);
+  body.translate(0, 0, -d / 2);
 
   const parts: THREE.BufferGeometry[] = [body];
   const halfX = (n - 1) / 2;
   const halfZ = (widthStuds - 1) / 2;
   for (let r = 0; r < widthStuds; r++) {
     for (let c = 0; c < n; c++) {
-      const stud = new THREE.CylinderGeometry(2.4, 2.4, 1.7, 16);
+      const stud = new THREE.CylinderGeometry(2.4, 2.4, 1.7, 20);
       stud.translate((c - halfX) * STUD_PITCH, h / 2 + 0.85, (r - halfZ) * STUD_PITCH);
       parts.push(stud);
     }
   }
   for (const [hx, hy] of holeCoords) {
-    parts.push(createHoleBoss(hx, hy, d + 0.08));
+    parts.push(createHoleBoss(hx, hy, d + 0.04));
   }
   if (holeLayout === 'side_pin' || holeLayout === 'double_side_pin') {
     const pin = new THREE.CylinderGeometry(2.35, 2.35, STUD_PITCH, 16);
@@ -602,15 +639,12 @@ function createHoledPlateGeometry(def: PartDefinition, insetMm: number): THREE.B
   }
 
   const body = new THREE.ExtrudeGeometry(shape, {
-    depth: h - 0.2,
-    bevelEnabled: true,
-    bevelThickness: 0.1,
-    bevelSize: 0.1,
-    bevelSegments: 1,
-    curveSegments: 10,
+    depth: h,
+    bevelEnabled: false,
+    curveSegments: 16,
   });
   body.rotateX(-Math.PI / 2);
-  body.translate(0, -(h - 0.2) / 2, 0);
+  body.translate(0, -h / 2, 0);
 
   const parts: THREE.BufferGeometry[] = [body];
   const halfX = (n - 1) / 2;
@@ -659,16 +693,12 @@ function createOpenBrickGeometry(def: PartDefinition, insetMm: number): THREE.Bu
     hole.absarc((i - longOffset) * STUD_PITCH, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
     longWallShape.holes.push(hole);
   }
-  const longWallDepth = wallT - 0.28;
   const longWallTemplate = new THREE.ExtrudeGeometry(longWallShape, {
-    depth: longWallDepth,
-    bevelEnabled: true,
-    bevelThickness: 0.14,
-    bevelSize: 0.1,
-    bevelSegments: 1,
-    curveSegments: 10,
+    depth: wallT,
+    bevelEnabled: false,
+    curveSegments: 16,
   });
-  longWallTemplate.translate(0, 0, -longWallDepth / 2);
+  longWallTemplate.translate(0, 0, -wallT / 2);
   const wallZOffset = d / 2 - wallT / 2;
   const frontWall = longWallTemplate.clone();
   frontWall.translate(0, 0, wallZOffset);
@@ -911,9 +941,17 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
         : shaftR - 0.45;
 
   let points: THREE.Vector2[];
+  const boreR = insetMm === 0 ? 1.55 : 0;
+  const boreDepth = 2.8;
   if (lengthStuds >= 3) {
     points = [
-      new THREE.Vector2(0, -halfLen),
+      ...(boreR > 0 && !hasStop && variant !== 'long_bush'
+        ? [
+            new THREE.Vector2(0, -halfLen + boreDepth),
+            new THREE.Vector2(boreR, -halfLen + boreDepth),
+            new THREE.Vector2(boreR, -halfLen),
+          ]
+        : [new THREE.Vector2(0, -halfLen)]),
       new THREE.Vector2(endStopR, -halfLen),
       ...(variant === 'long_bush'
         ? [
@@ -939,13 +977,25 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
       new THREE.Vector2(grooveR, halfLen - 1.5),
       new THREE.Vector2(lipR, halfLen - 1.3),
       new THREE.Vector2(lipR, halfLen - 0.6),
-      new THREE.Vector2(shaftR - 0.45, halfLen),
-      new THREE.Vector2(0, halfLen),
+      new THREE.Vector2(shaftR - 0.35, halfLen),
+      ...(boreR > 0
+        ? [
+            new THREE.Vector2(boreR, halfLen),
+            new THREE.Vector2(boreR, halfLen - boreDepth),
+            new THREE.Vector2(0, halfLen - boreDepth),
+          ]
+        : [new THREE.Vector2(0, halfLen)]),
     ];
   } else {
     points = [
-      new THREE.Vector2(0, -halfLen),
-      new THREE.Vector2(shaftR - 0.45, -halfLen),
+      ...(boreR > 0
+        ? [
+            new THREE.Vector2(0, -halfLen + boreDepth),
+            new THREE.Vector2(boreR, -halfLen + boreDepth),
+            new THREE.Vector2(boreR, -halfLen),
+          ]
+        : [new THREE.Vector2(0, -halfLen)]),
+      new THREE.Vector2(shaftR - 0.35, -halfLen),
       new THREE.Vector2(lipR, -halfLen + 0.55),
       new THREE.Vector2(lipR, -halfLen + 1.25),
       new THREE.Vector2(grooveR, -halfLen + 1.45),
@@ -958,44 +1008,19 @@ function createPinGeometry(def: PartDefinition, insetMm: number): THREE.BufferGe
       new THREE.Vector2(grooveR, halfLen - 1.45),
       new THREE.Vector2(lipR, halfLen - 1.25),
       new THREE.Vector2(lipR, halfLen - 0.55),
-      new THREE.Vector2(shaftR - 0.45, halfLen),
-      new THREE.Vector2(0, halfLen),
+      new THREE.Vector2(shaftR - 0.35, halfLen),
+      ...(boreR > 0
+        ? [
+            new THREE.Vector2(boreR, halfLen),
+            new THREE.Vector2(boreR, halfLen - boreDepth),
+            new THREE.Vector2(0, halfLen - boreDepth),
+          ]
+        : [new THREE.Vector2(0, halfLen)]),
     ];
   }
 
-  const geometry = new THREE.LatheGeometry(points, insetMm > 0 ? 14 : 26);
+  const geometry = new THREE.LatheGeometry(points, insetMm > 0 ? 14 : 32);
   geometry.rotateX(Math.PI / 2);
-  if (insetMm === 0 && def.friction !== false) {
-    const parts: THREE.BufferGeometry[] = [geometry];
-    const ridgeSegments: [number, number][] =
-      lengthStuds >= 3
-        ? [
-            [-halfLen + 2.5, -5.0],
-            [-2.5, halfLen - 2.5],
-          ]
-        : [
-            [-halfLen + 2.5, -1.2],
-            [1.2, halfLen - 2.5],
-          ];
-    for (const [z0, z1] of ridgeSegments) {
-      const len = z1 - z0;
-      if (len < 1.5) continue;
-      for (let i = 0; i < 4; i++) {
-        const ang = (i * Math.PI) / 2 + Math.PI / 4;
-        const ridge = new THREE.BoxGeometry(0.32, 0.32, len);
-        ridge.rotateZ(ang);
-        ridge.translate(
-          Math.cos(ang) * (shaftR - 0.04),
-          Math.sin(ang) * (shaftR - 0.04),
-          (z0 + z1) / 2,
-        );
-        parts.push(ridge);
-      }
-    }
-    const merged = mergeNormalized(parts);
-    merged.computeVertexNormals();
-    return merged;
-  }
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -1535,59 +1560,76 @@ function createCrossBlock41678Geometry(insetMm: number): THREE.BufferGeometry {
 }
 
 function createCrossBlock32557Geometry(insetMm: number): THREE.BufferGeometry {
-  // Authentic LEGO 32557 (Technic Cross Block 2 x 3: Pin/Pin/Twin Pin):
-  // - Central vertical 2L beam with TWO Z-axis pin holes at (0, 0) and (0, 8)
-  // - Left (-8, 0) and Right (+8, 0) Y-axis hollow pin barrels oriented perpendicular to the central beam
-  const rOuter = Math.max(2.3, 3.75 - insetMm);
-  const depth = Math.max(2.2, 7.6 - insetMm * 2);
-  const bevel = insetMm > 0 ? 0 : 0.16;
-  const extrudeDepth = Math.max(1.4, depth - bevel * 2);
+  // Authentic LEGO 32557 (32557.dat / Technic Cross Block 2 x 3: Pin/Pin/Twin Pin):
+  // - Upper vertical 2L stadium beam spanning y = 0 .. 8mm with counterbored Z-axis pin holes at (0,0,0) & (0,8,0)
+  // - Lower twin side-by-side barrels at y = -8mm, z = -4mm & +4mm with counterbored X-axis pin holes
+  // - Recessed central bridge web joining upper beam cleanly to lower twin barrels with authentic side cutouts
+  const rOuter = Math.max(2.3, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
 
-  // Central vertical 2L stadium beam spanning y = 0 .. 8 with Z-axis through holes
+  // Upper vertical 2L stadium beam with counterbored Z-axis holes
   const centerShape = createStadiumShape(STUD_PITCH / 2, rOuter);
-  if (insetMm === 0) {
-    const holeMid = new THREE.Path();
-    holeMid.absarc(-STUD_PITCH / 2, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
-    const holeTop = new THREE.Path();
-    holeTop.absarc(STUD_PITCH / 2, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
-    centerShape.holes.push(holeMid, holeTop);
-  }
-  const centerBeam = new THREE.ExtrudeGeometry(centerShape, {
-    depth: extrudeDepth,
-    bevelEnabled: insetMm === 0,
-    bevelThickness: bevel,
-    bevelSize: 0.12,
-    bevelSegments: 2,
-    curveSegments: insetMm > 0 ? 10 : 24,
-  });
-  centerBeam.translate(0, 0, -extrudeDepth / 2);
+  const centerBeam = createExtrudedWithCounterbores(
+    centerShape,
+    insetMm === 0
+      ? [
+          [-STUD_PITCH / 2, 0],
+          [STUD_PITCH / 2, 0],
+        ]
+      : [],
+    [],
+    depth,
+    { insetMm, curveSegments: insetMm > 0 ? 10 : 24 },
+  );
   centerBeam.rotateZ(Math.PI / 2);
   centerBeam.translate(0, STUD_PITCH / 2, 0);
 
-  // Left (-8, 0) and Right (+8, 0) Y-axis hollow barrels
-  const leftBarrel = buildHollowBarrelGeometry(
-    rOuter,
-    HOLE_RADIUS + insetMm * 0.4,
+  // Lower twin side-by-side barrels along X at y = -8, z = +-4
+  const barrelShape = new THREE.Shape();
+  barrelShape.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
+  const barrelA = createExtrudedWithCounterbores(
+    barrelShape,
+    insetMm === 0 ? [[0, 0]] : [],
+    [],
     depth,
-    insetMm,
-    false,
+    { insetMm, curveSegments: insetMm > 0 ? 10 : 24 },
   );
-  leftBarrel.rotateX(-Math.PI / 2);
-  leftBarrel.translate(-STUD_PITCH, 0, 0);
+  barrelA.rotateY(Math.PI / 2);
+  barrelA.translate(0, -STUD_PITCH, -STUD_PITCH / 2);
 
-  const rightBarrel = leftBarrel.clone();
-  rightBarrel.translate(2 * STUD_PITCH, 0, 0);
+  const barrelB = barrelA.clone();
+  barrelB.translate(0, 0, STUD_PITCH);
 
-  // Recessed side fillet webs bridging outer Y-barrels cleanly to the central Z-beam without blocking any hole
-  const webLen = 1.6;
-  const webH = Math.max(2.0, depth - 0.6);
-  const webD = Math.max(2.0, depth - 0.8);
-  const webL = new THREE.BoxGeometry(webLen, webH, webD);
-  webL.translate(-4.1, 0, 0);
-  const webR = webL.clone();
-  webR.translate(8.2, 0, 0);
+  // Recessed central bridge web joining upper beam bottom (y=-3.8) to lower barrels (y=-4.2) with side cutouts
+  const bridge = new THREE.BoxGeometry(Math.max(2.0, depth * 0.72), 4.6, Math.max(2.0, depth * 0.85));
+  bridge.translate(0, -STUD_PITCH / 2 - 0.1, 0);
 
-  return mergeNormalized([centerBeam, leftBarrel, rightBarrel, webL, webR]);
+  return mergeNormalized([centerBeam, barrelA, barrelB, bridge]);
+}
+
+function createPoleReverser6553Geometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 6553 / 4107765 (Technic Connector Axle with Axle 1.5 / Pole Reverser Handle):
+  // - Smooth 1L rounded collar (r=3.85mm, depth=7.8mm along Z) with punched Z-axis AXLE_HOLE at (0,0,0)
+  // - 1.5L (12mm) cross-profile axle shaft extending along +Y from collar edge
+  const rOuter = Math.max(2.2, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+
+  const collarShape = new THREE.Shape();
+  collarShape.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
+  const collar = createExtrudedWithCounterbores(
+    collarShape,
+    [],
+    [[0, 0]],
+    depth,
+    { insetMm, curveSegments: insetMm > 0 ? 10 : 28 },
+  );
+
+  // 1.5L axle stem pointing along +Y (connector axle_stem at [0, 8, 0] with length 12mm spans y in [2, 14])
+  const stem = createAxleMeshRaw(1.5, insetMm);
+  stem.rotateX(-Math.PI / 2);
+  stem.translate(0, STUD_PITCH, 0);
+
+  return mergeNormalized([collar, stem]);
 }
 
 function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
@@ -1600,6 +1642,9 @@ function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THRE
   }
   if (variant === 'pin_3L_32557') {
     return createCrossBlock32557Geometry(insetMm);
+  }
+  if (variant === 'pole_reverser_6553') {
+    return createPoleReverser6553Geometry(insetMm);
   }
   return createConnectorDrivenGeometry(def, insetMm);
 }
@@ -2571,34 +2616,24 @@ function createLinearActuatorGeometry(def: PartDefinition, insetMm: number): THR
 
   const parts: THREE.BufferGeometry[] = [];
 
-  // Rear trunnion gearbox housing with beveled shoulders
+  // Rear trunnion gearbox housing (crisp non-beveled instruction outline)
   const housingLen = Math.max(12, driveX - baseX + 8.0);
   const hShape = createRoundedRectShape(housingLen, 11.4, 2.2);
   const hBody = new THREE.ExtrudeGeometry(hShape, {
-    depth: 9.6,
-    bevelEnabled: true,
-    bevelThickness: 0.3,
-    bevelSize: 0.2,
-    bevelSegments: 2,
-    curveSegments: 16,
+    depth: 9.8,
+    bevelEnabled: false,
+    curveSegments: 20,
   });
-  hBody.translate(baseX + housingLen * 0.5 - 2.0, 0, -4.8);
+  hBody.translate(baseX + housingLen * 0.5 - 2.0, 0, -4.9);
   parts.push(hBody);
 
   // Rear base mounting ear with punched Z-axis pin hole at mount_base
   const earShape = createStadiumShape(1.8, 3.7);
-  const baseHole = new THREE.Path();
-  baseHole.absarc(0, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
-  earShape.holes.push(baseHole);
-  const ear = new THREE.ExtrudeGeometry(earShape, {
-    depth: 7.4,
-    bevelEnabled: true,
-    bevelThickness: 0.16,
-    bevelSize: 0.12,
-    bevelSegments: 2,
-    curveSegments: 20,
+  const ear = createExtrudedWithCounterbores(earShape, [[0, 0]], [], 7.8, {
+    insetMm: 0,
+    curveSegments: 24,
   });
-  ear.translate(baseX, 0, -3.7);
+  ear.translate(baseX, 0, 0);
   parts.push(ear);
 
   // Rear longitudinal molding ribs on gearbox casing
@@ -2710,6 +2745,10 @@ function createFlipFlopBeamGeometry(def: PartDefinition, insetMm: number): THREE
       insetMm,
       isLeft,
       isRight,
+      BEAM_THICKNESS / 2,
+      c.type === 'AXLE_HOLE',
+      BEAM_THICKNESS,
+      { negX: !isLeft, posX: !isRight },
     );
     cell.translate(px, py, pz);
     parts.push(cell);
@@ -2726,45 +2765,32 @@ function createDoubleBentBeamGeometry(def: PartDefinition, insetMm: number): THR
   }
   const parts: THREE.BufferGeometry[] = [];
   const seg1 = new THREE.ExtrudeGeometry(createStadiumShape(2 * STUD_PITCH, BEAM_THICKNESS / 2), {
-    depth: 7.2,
-    bevelEnabled: true,
-    bevelThickness: 0.18,
-    bevelSize: 0.12,
-    bevelSegments: 1,
-    curveSegments: 12,
+    depth: BEAM_THICKNESS,
+    bevelEnabled: false,
+    curveSegments: 20,
   });
-  seg1.translate(-2 * STUD_PITCH, 0, -3.6);
+  seg1.translate(-2 * STUD_PITCH, 0, -BEAM_THICKNESS / 2);
   parts.push(seg1);
 
   const seg2 = new THREE.ExtrudeGeometry(createStadiumShape(STUD_PITCH, BEAM_THICKNESS / 2), {
-    depth: 7.2,
-    bevelEnabled: true,
-    bevelThickness: 0.18,
-    bevelSize: 0.12,
-    bevelSegments: 1,
-    curveSegments: 12,
+    depth: BEAM_THICKNESS,
+    bevelEnabled: false,
+    curveSegments: 20,
   });
-  seg2.translate(STUD_PITCH, 0, -3.6);
+  seg2.translate(STUD_PITCH, 0, -BEAM_THICKNESS / 2);
   seg2.rotateZ(0.6435);
   parts.push(seg2);
 
   const seg3 = new THREE.ExtrudeGeometry(createStadiumShape(STUD_PITCH, BEAM_THICKNESS / 2), {
-    depth: 7.2,
-    bevelEnabled: true,
-    bevelThickness: 0.18,
-    bevelSize: 0.12,
-    bevelSegments: 1,
-    curveSegments: 12,
+    depth: BEAM_THICKNESS,
+    bevelEnabled: false,
+    curveSegments: 20,
   });
   seg3.rotateZ(Math.PI / 2);
-  seg3.translate(1.6 * STUD_PITCH, 2.2 * STUD_PITCH, -3.6);
+  seg3.translate(1.6 * STUD_PITCH, 2.2 * STUD_PITCH, -BEAM_THICKNESS / 2);
   parts.push(seg3);
 
-  for (const c of def.connectors) {
-    if (c.type === 'PIN_HOLE') {
-      parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], 7.7));
-    }
-  }
+  void def;
   return mergeNormalized(parts);
 }
 
@@ -3396,6 +3422,7 @@ function createCustomGridGeometry(def: PartDefinition, insetMm: number): THREE.B
         BEAM_THICKNESS / 2,
         cell.kind === 'AXLE_HOLE',
         thickness,
+        { negX: hasL, posX: hasR, negY: hasD, posY: hasU },
       );
       barrel.translate(px, py, 0);
       parts.push(barrel);
@@ -3412,6 +3439,7 @@ function createCustomGridGeometry(def: PartDefinition, insetMm: number): THREE.B
       BEAM_THICKNESS / 2,
       cell.kind === 'AXLE_HOLE',
       thickness,
+      { negX: hasL, posX: hasR, negY: hasD, posY: hasU },
     );
     g.translate(px, py, 0);
     parts.push(g);

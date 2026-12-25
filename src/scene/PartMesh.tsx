@@ -506,7 +506,7 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
         )}
         {showEdges && !isBeingMoved && (
           <Edges
-            threshold={isRubber ? 45 : 35}
+            threshold={isRubber ? 50 : 42}
             color={
               isColliding
                 ? '#fecaca'

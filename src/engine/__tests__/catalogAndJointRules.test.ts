@@ -1354,7 +1354,7 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     }
     expect(gapTris41678).toBe(0);
 
-    // 32557 (conn_pin_3L_perp): official designId/elementId; hole_l & hole_r along Y, hole_mid & hole_mid_top along Z
+    // 32557 (conn_pin_3L_perp): official designId/elementId & 32557.dat layout (hole_mid & hole_mid_top along Z at (0,0)/(0,8); hole_l & hole_r along X at (0,-8,+-4))
     const p32557 = PARTS_CATALOG.conn_pin_3L_perp;
     expect(p32557?.designId).toBe('32557');
     expect(p32557?.elementId).toBe('4211864');
@@ -1362,16 +1362,29 @@ describe('Technic Catalog Expansion, L-Beam Axle Holes, Floor & Opposite-Gender 
     const holeR = p32557.connectors.find((c) => c.id === 'hole_r');
     const midBot = p32557.connectors.find((c) => c.id === 'hole_mid');
     const midTop = p32557.connectors.find((c) => c.id === 'hole_mid_top');
-    expect(Math.abs(holeL!.localDirection[1])).toBeGreaterThan(0.9);
-    expect(Math.abs(holeR!.localDirection[1])).toBeGreaterThan(0.9);
+    expect(Math.abs(holeL!.localDirection[0])).toBeGreaterThan(0.9);
+    expect(Math.abs(holeR!.localDirection[0])).toBeGreaterThan(0.9);
+    expect(holeL!.localPosition[1]).toBeCloseTo(-8, 3);
+    expect(holeR!.localPosition[1]).toBeCloseTo(-8, 3);
+    expect(Math.abs(holeL!.localPosition[2] - holeR!.localPosition[2])).toBeCloseTo(8, 3);
     expect(Math.abs(midBot!.localDirection[2])).toBeGreaterThan(0.9);
     expect(Math.abs(midTop!.localDirection[2])).toBeGreaterThan(0.9);
+    expect(midBot!.localPosition[1]).toBeCloseTo(0, 3);
+    expect(midTop!.localPosition[1]).toBeCloseTo(8, 3);
 
-    // 6536, frames & motors all generate valid finite geometries
+    // 4107765 (6553 Pole Reverser Handle): 1 Z AXLE_HOLE + 1 Y AXLE
+    const p6553 = PARTS_CATALOG.conn_pole_reverser_6553;
+    expect(p6553?.designId).toBe('6553');
+    expect(p6553?.elementId).toBe('4107765');
+    expect(p6553.connectors.filter((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[2]) > 0.9)).toHaveLength(1);
+    expect(p6553.connectors.filter((c) => c.type === 'AXLE' && Math.abs(c.localDirection[1]) > 0.9)).toHaveLength(1);
+
+    // 6536, 4107765, frames & motors all generate valid finite geometries
     const checkIds = [
       'conn_perp_1x1',
       'conn_perp_double_split_41678',
       'conn_pin_3L_perp',
+      'conn_pole_reverser_6553',
       'frame_5x7',
       'frame_5x11',
       'frame_3x5_H',
