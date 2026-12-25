@@ -53,12 +53,51 @@ export function getColorByCode(code: string): ColorOption {
   return PART_COLORS.find((c) => c.code === code) ?? PART_COLORS[0];
 }
 
+/**
+ * Resolves the color-specific LEGO Element ID for a part (accepting hex like '#1B2A34' or code like 'BLK'),
+ * falling back to `def.elementId`.
+ */
+export function getElementIdForPartColor(def: PartDefinition, hexOrCode?: string): string | undefined {
+  if (hexOrCode && def.elementIdsByColor) {
+    const upper = hexOrCode.toUpperCase();
+    const code = upper.startsWith('#') ? COLOR_BY_HEX[upper]?.code : upper;
+    if (code && def.elementIdsByColor[code]) {
+      return def.elementIdsByColor[code];
+    }
+  }
+  return def.elementId;
+}
+
+/**
+ * Case-insensitive search matcher checking part name, id, designId, elementId,
+ * all color-specific elementIdsByColor values, subcategory, and catalogNumber.
+ */
+export function searchMatchesPart(def: PartDefinition, queryLower: string): boolean {
+  if (!queryLower) return true;
+  if (
+    def.name.toLowerCase().includes(queryLower) ||
+    def.id.toLowerCase().includes(queryLower) ||
+    (def.elementId ?? '').toLowerCase().includes(queryLower) ||
+    (def.designId ?? '').toLowerCase().includes(queryLower) ||
+    (def.subcategory ?? '').toLowerCase().includes(queryLower) ||
+    String(def.catalogNumber ?? '').includes(queryLower)
+  ) {
+    return true;
+  }
+  if (def.elementIdsByColor) {
+    for (const elId of Object.values(def.elementIdsByColor)) {
+      if (elId.toLowerCase().includes(queryLower)) return true;
+    }
+  }
+  return false;
+}
+
 const PIN_AND_BUSH_COLORS: Record<string, string[]> = {
   pin_2L: ['BLK', 'BLU'],
   pin_2L_smooth: ['LBG', 'TAN'],
   pin_3L: ['BLU', 'BLK', 'LBG'],
   pin_3L_smooth: ['TAN', 'LBG'],
-  pin_3L_bush: ['LBG', 'RED', 'BLK', 'TAN'],
+  pin_3L_bush: ['LBG', 'RED', 'BLK', 'TAN', 'ORG'],
   pin_3L_center_hole: ['LBG', 'BLK', 'DBG'],
   pin_double_32138: ['LBG', 'BLK', 'DBG'],
   pin_double_65098: ['BLK', 'LBG', 'DBG'],

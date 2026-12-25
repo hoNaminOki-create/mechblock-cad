@@ -66,6 +66,8 @@ export interface PartDefinition {
   designId?: string;
   /** Official LEGO 7-digit Element ID / Part Number (e.g. '4560175', '4211888', '6261372', '6259823') */
   elementId?: string;
+  /** Optional map of color code (e.g. 'BLK', 'ORG', 'WHT') -> color-specific LEGO Element ID */
+  elementIdsByColor?: Record<string, string>;
   subcategory?: string;
   /** Authentic LEGO Technic color codes (e.g. 'BLK', 'LBG', 'RED') produced for this mold */
   availableColors?: string[];

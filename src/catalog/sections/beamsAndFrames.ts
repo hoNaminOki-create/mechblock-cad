@@ -15,14 +15,14 @@ const SUB_FRAME = 'フレーム・特殊ビーム';
 
 const BEAM_SPECS: ParametricPartSpec[] = [
   // 1. ビーム / リフトアーム（ストレート・厚型） #1 - #18
-  { kind: 'straight_beam', lengthStuds: 2, id: 'beam_2L', name: 'リフトアーム 1 x 2 厚型（穴×2）', catalogNumber: 1, designId: '43857', elementId: '4211613', subcategory: SUB_BEAM_THICK },
+  { kind: 'straight_beam', lengthStuds: 2, id: 'beam_2L', name: 'リフトアーム 1 x 2 厚型（穴×2）', catalogNumber: 1, designId: '43857', elementId: '4211613', elementIdsByColor: { ORG: '6057526', LBG: '4211613' }, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 2, id: 'beam_2L_axle_pin', name: 'リフトアーム 1 x 2 厚型（丸穴・十字穴）', axleHoleIndices: [0], catalogNumber: 3, designId: '60483', elementId: '4610357', subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 3, id: 'beam_3L', name: 'リフトアーム 1 x 3 厚型', catalogNumber: 4, designId: '32523', elementId: '4211611', subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 5, id: 'beam_5L', name: 'リフトアーム 1 x 5 厚型', catalogNumber: 6, designId: '32316', elementId: '4211610', subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 7, id: 'beam_7L', name: 'リフトアーム 1 x 7 厚型', catalogNumber: 8, designId: '32524', elementId: '4211609', subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 9, id: 'beam_9L', name: 'リフトアーム 1 x 9 厚型', catalogNumber: 9, designId: '40490', elementId: '4211608', subcategory: SUB_BEAM_THICK },
+  { kind: 'straight_beam', lengthStuds: 3, id: 'beam_3L', name: 'リフトアーム 1 x 3 厚型', catalogNumber: 4, designId: '32523', elementId: '4211611', elementIdsByColor: { BLK: '4121667', LBG: '4211611' }, subcategory: SUB_BEAM_THICK },
+  { kind: 'straight_beam', lengthStuds: 5, id: 'beam_5L', name: 'リフトアーム 1 x 5 厚型', catalogNumber: 6, designId: '32316', elementId: '4211610', elementIdsByColor: { WHT: '6259826', LBG: '4211610' }, subcategory: SUB_BEAM_THICK },
+  { kind: 'straight_beam', lengthStuds: 7, id: 'beam_7L', name: 'リフトアーム 1 x 7 厚型', catalogNumber: 8, designId: '32524', elementId: '4211609', elementIdsByColor: { WHT: '6176554', LBG: '4211609' }, subcategory: SUB_BEAM_THICK },
+  { kind: 'straight_beam', lengthStuds: 9, id: 'beam_9L', name: 'リフトアーム 1 x 9 厚型', catalogNumber: 9, designId: '40490', elementId: '4211608', elementIdsByColor: { BLK: '4645732', LBG: '4211608' }, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 11, id: 'beam_11L', name: 'リフトアーム 1 x 11 厚型', catalogNumber: 10, designId: '32525', elementId: '4211607', subcategory: SUB_BEAM_THICK },
-  { kind: 'straight_beam', lengthStuds: 13, id: 'beam_13L', name: 'リフトアーム 1 x 13 厚型', catalogNumber: 11, designId: '41239', elementId: '4211606', subcategory: SUB_BEAM_THICK },
+  { kind: 'straight_beam', lengthStuds: 13, id: 'beam_13L', name: 'リフトアーム 1 x 13 厚型', catalogNumber: 11, designId: '41239', elementId: '4211606', elementIdsByColor: { ORG: '4629802', LBG: '4211606' }, subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 15, id: 'beam_15L', name: 'リフトアーム 1 x 15 厚型', catalogNumber: 12, designId: '32278', elementId: '4211605', subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 15, flipFlop: true, id: 'beam_flipflop_15L', name: 'リフトアーム 1 x 15 交互穴（Flip-Flop Beam）', catalogNumber: 13, designId: '71710', subcategory: SUB_BEAM_THICK },
   { kind: 'straight_beam', lengthStuds: 11, flipFlop: true, id: 'beam_flipflop_11L', name: 'リフトアーム 1 x 11 交互穴', catalogNumber: 14, designId: '73507', subcategory: SUB_BEAM_THICK },
@@ -31,7 +31,7 @@ const BEAM_SPECS: ParametricPartSpec[] = [
 
   // 2. ビーム / リフトアーム（薄型・Thin） #19 - #34
   { kind: 'straight_beam', lengthStuds: 2, thin: true, axleHoleIndices: [0, 1], id: 'beam_2L_thin', name: 'リフトアーム 1 x 2 薄型（十字穴×2）', catalogNumber: 20, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 3, thin: true, axleHoleIndices: [0, 2], id: 'beam_3L_thin', name: 'リフトアーム 1 x 3 薄型（両端十字穴）', catalogNumber: 23, subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 3, thin: true, axleHoleIndices: [0, 2], id: 'beam_3L_thin', name: 'リフトアーム 1 x 3 薄型（両端十字穴・6632）', catalogNumber: 23, designId: '6632', elementId: '4107828', elementIdsByColor: { BLK: '4107828' }, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 4, thin: true, axleHoleIndices: [0, 3], id: 'beam_4L_thin', name: 'リフトアーム 1 x 4 薄型（両端十字穴）', catalogNumber: 24, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 5, thin: true, axleHoleIndices: [0, 4], id: 'beam_5L_thin', name: 'リフトアーム 1 x 5 薄型（両端十字穴）', catalogNumber: 26, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 6, thin: true, id: 'beam_6L_thin', name: 'リフトアーム 1 x 6 薄型（丸穴×6）', catalogNumber: 27, subcategory: SUB_BEAM_THIN },
@@ -40,7 +40,7 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   // #32 is custom triangle_thin
 
   // 3. ビーム / リフトアーム（角度付き・L字・T字） #35 - #46
-  { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [3], catalogNumber: 35, designId: '32140', subcategory: SUB_BEAM_BENT },
+  { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [3], catalogNumber: 35, designId: '32140', elementId: '4112287', elementIdsByColor: { BLK: '4112287', ORG: '4508664' }, subcategory: SUB_BEAM_BENT },
   { kind: 'bent_beam', id: 'beam_2x3_L_oval', name: 'リフトアーム 2 x 3 - L型 (71708)', armAStuds: 3, armBStuds: 2, angleDeg: 90, catalogNumber: 469, designId: '71708', subcategory: SUB_BEAM_BENT },
   { kind: 'bent_beam', id: 'beam_3x5_L', name: 'リフトアーム L字 3 x 5 厚型', armAStuds: 5, armBStuds: 3, angleDeg: 90, catalogNumber: 36, designId: '32526', subcategory: SUB_BEAM_BENT },
   // #37 is custom beam_3x3_T
@@ -62,6 +62,44 @@ const BEAM_SPECS: ParametricPartSpec[] = [
 ];
 
 const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
+  {
+    id: 'beam_3x3_quarter_thin',
+    name: 'リフトアーム 3 x 3 薄型 1/4円弧（32249 / 4505842）',
+    category: 'beam',
+    lengthStuds: 3,
+    catalogNumber: 33,
+    designId: '32249',
+    elementId: '4505842',
+    elementIdsByColor: { BLK: '4505842' },
+    subcategory: SUB_BEAM_THIN,
+    connectors: [
+      axleHole('hole_corner', '角十字穴', [0, 0, 0]),
+      pinHole('hole_x1', '底辺ピン穴', [STUD_PITCH, 0, 0]),
+      axleHole('hole_x2', '底辺端十字穴', [2 * STUD_PITCH, 0, 0]),
+      pinHole('hole_y1', '縦辺ピン穴', [0, STUD_PITCH, 0]),
+      axleHole('hole_y2', '縦辺端十字穴', [0, 2 * STUD_PITCH, 0]),
+    ],
+    geometrySpec: { kind: 'quarter_ellipse_beam', armAStuds: 3, armBStuds: 3, thin: true },
+  },
+  {
+    id: 'beam_3x5_quarter_thin',
+    name: 'リフトアーム 3 x 5 薄型 1/4楕円（32250 / 4128557）',
+    category: 'beam',
+    lengthStuds: 5,
+    catalogNumber: 34,
+    designId: '32250',
+    elementId: '4128557',
+    elementIdsByColor: { BLK: '4128557' },
+    subcategory: SUB_BEAM_THIN,
+    connectors: [
+      axleHole('hole_corner', '角十字穴', [0, 0, 0]),
+      pinHole('hole_x3', '底辺ピン穴', [3 * STUD_PITCH, 0, 0]),
+      axleHole('hole_x4', '底辺端十字穴', [4 * STUD_PITCH, 0, 0]),
+      pinHole('hole_y1', '縦辺ピン穴', [0, STUD_PITCH, 0]),
+      axleHole('hole_y2', '縦辺端十字穴', [0, 2 * STUD_PITCH, 0]),
+    ],
+    geometrySpec: { kind: 'quarter_ellipse_beam', armAStuds: 5, armBStuds: 3, thin: true },
+  },
   // #32
   {
     id: 'triangle_thin',

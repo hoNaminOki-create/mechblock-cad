@@ -1,5 +1,7 @@
 import type { PartDefinition } from '../../types/cad';
-import { createPartsFromSpecs, type ParametricPartSpec } from '../partFactory';
+import { antiStudConn, createPartsFromSpecs, pinMale, studConn, type ParametricPartSpec } from '../partFactory';
+
+const STUD_PITCH = 8.0;
 
 const SUB_BRICK = 'テクニックブロック・プレート';
 const SUB_AXLE = 'アクスル（十字軸）';
@@ -51,7 +53,7 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
   { kind: 'axle', lengthStuds: 3, id: 'axle_3L_stop', name: 'ストッパー付きアクスル 3L', hasStop: true, catalogNumber: 106, designId: '24316', elementId: '6130007', subcategory: SUB_AXLE },
   { kind: 'axle', lengthStuds: 4, id: 'axle_4L_stop', name: 'ストッパー付きアクスル 4L', hasStop: true, catalogNumber: 107, designId: '87083', elementId: '4560177', subcategory: SUB_AXLE },
   { kind: 'axle', lengthStuds: 5.5, id: 'axle_5_5L_stop', name: 'ストッパー付きアクスル 5.5L（中間ストッパー）', hasStop: true, centerStop: true, catalogNumber: 108, designId: '32209', elementId: '4211563', subcategory: SUB_AXLE },
-  { kind: 'axle', lengthStuds: 8, id: 'axle_8L_stop', name: 'ストッパー付きアクスル 8L', hasStop: true, catalogNumber: 109, designId: '55013', elementId: '4508553', subcategory: SUB_AXLE },
+  { kind: 'axle', lengthStuds: 8, id: 'axle_8L_stop', name: 'ストッパー付きアクスル 8L', hasStop: true, catalogNumber: 109, designId: '55013', elementId: '4499858', elementIdsByColor: { DBG: '4499858', BLK: '4508553' }, subcategory: SUB_AXLE },
   { kind: 'axle', lengthStuds: 3, id: 'axle_3L_stud', name: 'スタッド付きアクスル 3L', hasStudEnd: true, catalogNumber: 110, designId: '6587', elementId: '4109810', subcategory: SUB_AXLE },
   { kind: 'axle', lengthStuds: 7, flex: true, id: 'flex_axle_7L', name: 'フレックスアクスル 7L', catalogNumber: 111, subcategory: SUB_AXLE },
   { kind: 'axle', lengthStuds: 11, flex: true, id: 'flex_axle_11L', name: 'フレックスアクスル 11L', catalogNumber: 112, subcategory: SUB_AXLE },
@@ -62,10 +64,10 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
 
   // 7. ピン（コネクターペグ） #117 - #138 + Doc 4560175 / 4211888 / 65098
   { kind: 'pin', id: 'pin_2L', name: 'テクニック ピン 2L（摩擦あり・4121715）', lengthStuds: 2, variant: 'standard', friction: true, catalogNumber: 117, designId: '2780', elementId: '4121715', subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_2L_smooth', name: 'テクニック ピン 2L（摩擦なし・4211807）', lengthStuds: 2, variant: 'standard', friction: false, catalogNumber: 118, designId: '3673', elementId: '4211807', subcategory: SUB_PIN },
+  { kind: 'pin', id: 'pin_2L_smooth', name: 'テクニック ピン 2L（摩擦なし・4211483）', lengthStuds: 2, variant: 'standard', friction: false, catalogNumber: 118, designId: '3673', elementId: '4211483', elementIdsByColor: { LBG: '4211483', TAN: '4211807' }, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_3L', name: 'テクニック ピン 3L（摩擦あり・4514553）', lengthStuds: 3, variant: 'standard', friction: true, catalogNumber: 119, designId: '6558', elementId: '4514553', subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_3L_smooth', name: 'テクニック ピン 3L（摩擦なし・4211860）', lengthStuds: 3, variant: 'standard', friction: false, catalogNumber: 120, designId: '32556', elementId: '4211860', subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_3L_bush', name: 'テクニック ピン 3L（ブッシュ付き・4211866）', lengthStuds: 3, variant: 'long_bush', hasStop: true, friction: true, catalogNumber: 121, designId: '32054', elementId: '4211866', subcategory: SUB_PIN },
+  { kind: 'pin', id: 'pin_3L_smooth', name: 'テクニック ピン 3L（摩擦なし・4514554）', lengthStuds: 3, variant: 'standard', friction: false, catalogNumber: 120, designId: '32556', elementId: '4514554', elementIdsByColor: { TAN: '4514554', LBG: '4211860' }, subcategory: SUB_PIN },
+  { kind: 'pin', id: 'pin_3L_bush', name: 'テクニック ピン 3L（ブッシュ付き・6143033）', lengthStuds: 3, variant: 'long_bush', hasStop: true, friction: true, catalogNumber: 121, designId: '32054', elementId: '6143033', elementIdsByColor: { ORG: '6143033', LBG: '4211866' }, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_3L_center_hole', name: 'テクニック ピン 3L - センターピンホール (4560175)', lengthStuds: 3, variant: 'center_pin_hole', friction: true, catalogNumber: 460, designId: '87082', elementId: '4560175', subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_double_32138', name: 'テクニック ピン 3L ダブル - 軸穴付き (4211888)', lengthStuds: 3, variant: 'double_axle_32138', friction: true, catalogNumber: 475, designId: '32138', elementId: '4211888', subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_3_4', name: 'テクニック ピン 3/4（摩擦なし・4140806）', lengthStuds: 1.5, variant: 'three_quarter', friction: false, catalogNumber: 123, designId: '32002', elementId: '4140806', subcategory: SUB_PIN },
@@ -73,7 +75,7 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
   { kind: 'pin', id: 'pin_half', name: 'テクニック ピン 1/2（摩擦あり・6008527）', lengthStuds: 1.5, variant: 'half', friction: true, catalogNumber: 125, designId: '89678', elementId: '6008527', subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_with_axle', name: 'テクニック 十字軸 1L - フリクションピン (4206482)', lengthStuds: 2, variant: 'axle_pin', friction: true, catalogNumber: 126, designId: '43093', elementId: '4206482', subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_2L_axle_smooth', name: 'テクニック 十字軸 1L - ピン摩擦なし (4211805)', lengthStuds: 2, variant: 'axle_pin', friction: false, catalogNumber: 127, designId: '3749', elementId: '4211805', subcategory: SUB_PIN },
-  { kind: 'pin', id: 'pin_3L_axle_2L', name: 'テクニック 十字軸 2L - フリクションピン (6102991)', lengthStuds: 3, variant: 'axle_pin_3L_2a', catalogNumber: 128, designId: '18651', elementId: '6102991', subcategory: SUB_PIN },
+  { kind: 'pin', id: 'pin_3L_axle_2L', name: 'テクニック 十字軸 2L - フリクションピン (6089119)', lengthStuds: 3, variant: 'axle_pin_3L_2a', catalogNumber: 128, designId: '18651', elementId: '6089119', elementIdsByColor: { BLK: '6089119', DBG: '6102991' }, subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_3L_axle_1L', name: 'テクニック 十字軸 1L - 2Lフリクションピン (6031821)', lengthStuds: 3, variant: 'axle_pin_3L_1a', catalogNumber: 129, designId: '11214', elementId: '6031821', subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_towball', name: 'ボール付きピン（摩擦あり・6628）', lengthStuds: 2, variant: 'towball', friction: true, catalogNumber: 130, designId: '6628', elementId: '4184169', subcategory: SUB_PIN },
   { kind: 'pin', id: 'pin_towball_smooth', name: 'ボール付きピン（摩擦なし）', lengthStuds: 2, variant: 'towball', friction: false, catalogNumber: 131, subcategory: SUB_PIN },
@@ -83,11 +85,139 @@ const BRICKS_AND_FASTENERS_SPECS: ParametricPartSpec[] = [
 
   // 8. ブッシュ・スペーサー #139 - #143
   { kind: 'bush', id: 'bush_1L', name: 'ブッシュ 1L', lengthStuds: 1, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE', catalogNumber: 139, designId: '3713', elementId: '4211622', subcategory: SUB_BUSH },
-  { kind: 'bush', id: 'bush_half', name: 'ハーフブッシュ 0.5L', lengthStuds: 0.5, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE', catalogNumber: 140, designId: '4265c', elementId: '4239601', subcategory: SUB_BUSH },
+  { kind: 'bush', id: 'bush_half', name: 'ハーフブッシュ 0.5L', lengthStuds: 0.5, outerDiameterStuds: 0.9, holeType: 'AXLE_HOLE', catalogNumber: 140, designId: '4265c', elementId: '4211573', elementIdsByColor: { LBG: '4211573', YEL: '4239601' }, subcategory: SUB_BUSH },
   { kind: 'bush', id: 'bush_half_toothed', name: '歯付きハーフブッシュ', lengthStuds: 0.5, outerDiameterStuds: 0.95, holeType: 'AXLE_HOLE', toothed: true, catalogNumber: 141, subcategory: SUB_BUSH },
   { kind: 'bush', id: 'bush_rubber', name: 'ラバーブッシュ（ダンパー用）', lengthStuds: 1, outerDiameterStuds: 1.0, holeType: 'AXLE_HOLE', rubber: true, catalogNumber: 143, subcategory: SUB_BUSH },
 ];
 
-export const BRICKS_AND_FASTENERS_PARTS: PartDefinition[] = createPartsFromSpecs(
-  BRICKS_AND_FASTENERS_SPECS,
-);
+const SYSTEM_PLATES_AND_SLOPES_42088: PartDefinition[] = [
+  {
+    id: 'plate_1x2',
+    name: 'プレート 1 x 2（3023 / 302323）',
+    category: 'brick',
+    lengthStuds: 2,
+    catalogNumber: 490,
+    designId: '3023',
+    elementId: '302323',
+    elementIdsByColor: { BLU: '302323' },
+    subcategory: SUB_BRICK,
+    connectors: [
+      studConn('stud_0', 'スタッド #1', [-0.5 * STUD_PITCH, 1.6, 0]),
+      studConn('stud_1', 'スタッド #2', [0.5 * STUD_PITCH, 1.6, 0]),
+      antiStudConn('anti_0', '裏面 #1', [-0.5 * STUD_PITCH, -1.6, 0]),
+      antiStudConn('anti_1', '裏面 #2', [0.5 * STUD_PITCH, -1.6, 0]),
+    ],
+    geometrySpec: { kind: 'system_plate', widthStuds: 1, lengthStuds: 2 },
+  },
+  {
+    id: 'plate_1x3',
+    name: 'プレート 1 x 3（3623 / 362323）',
+    category: 'brick',
+    lengthStuds: 3,
+    catalogNumber: 491,
+    designId: '3623',
+    elementId: '362323',
+    elementIdsByColor: { BLU: '362323' },
+    subcategory: SUB_BRICK,
+    connectors: [
+      studConn('stud_0', 'スタッド #1', [-STUD_PITCH, 1.6, 0]),
+      studConn('stud_1', 'スタッド #2', [0, 1.6, 0]),
+      studConn('stud_2', 'スタッド #3', [STUD_PITCH, 1.6, 0]),
+      antiStudConn('anti_0', '裏面 #1', [-STUD_PITCH, -1.6, 0]),
+      antiStudConn('anti_1', '裏面 #2', [0, -1.6, 0]),
+      antiStudConn('anti_2', '裏面 #3', [STUD_PITCH, -1.6, 0]),
+    ],
+    geometrySpec: { kind: 'system_plate', widthStuds: 1, lengthStuds: 3 },
+  },
+  {
+    id: 'plate_round_1x1',
+    name: 'プレート ラウンド 1 x 1（4073）',
+    category: 'brick',
+    lengthStuds: 1,
+    catalogNumber: 492,
+    designId: '4073',
+    elementId: '6240227',
+    elementIdsByColor: { WHT: '6240030', RED: '6208450', ORG: '6240227' },
+    subcategory: SUB_BRICK,
+    connectors: [
+      studConn('stud_0', 'スタッド', [0, 1.6, 0]),
+      antiStudConn('anti_0', '裏面', [0, -1.6, 0]),
+    ],
+    geometrySpec: { kind: 'plate_round_1x1' },
+  },
+  {
+    id: 'slope_cheese_1x1',
+    name: 'スロープ 30° 1 x 1 x 2/3（チーズスロープ・54200 / 4504380）',
+    category: 'brick',
+    lengthStuds: 1,
+    catalogNumber: 493,
+    designId: '54200',
+    elementId: '4504380',
+    elementIdsByColor: { BLU: '4504380' },
+    subcategory: SUB_BRICK,
+    connectors: [antiStudConn('anti_0', '裏面', [0, -3.2, 0])],
+    geometrySpec: { kind: 'slope_cheese' },
+  },
+  {
+    id: 'slope_curved_1x2',
+    name: 'カーブスロープ 2 x 1（11477 / 6055065）',
+    category: 'brick',
+    lengthStuds: 2,
+    catalogNumber: 494,
+    designId: '11477',
+    elementId: '6055065',
+    elementIdsByColor: { BLU: '6055065' },
+    subcategory: SUB_BRICK,
+    connectors: [
+      antiStudConn('anti_0', '裏面 #1', [-0.5 * STUD_PITCH, -3.2, 0]),
+      antiStudConn('anti_1', '裏面 #2', [0.5 * STUD_PITCH, -3.2, 0]),
+    ],
+    geometrySpec: { kind: 'slope_curved_1x2' },
+  },
+  {
+    id: 'plate_1x2_pin_hole_18677',
+    name: 'プレート 1 x 2（裏面ピン穴付き・18677 / 6168633）',
+    category: 'brick',
+    lengthStuds: 2,
+    catalogNumber: 495,
+    designId: '18677',
+    elementId: '6168633',
+    elementIdsByColor: { LBG: '6168633' },
+    subcategory: SUB_BRICK,
+    connectors: [
+      studConn('stud_0', 'スタッド #1', [-0.5 * STUD_PITCH, 1.6, 0]),
+      studConn('stud_1', 'スタッド #2', [0.5 * STUD_PITCH, 1.6, 0]),
+      antiStudConn('anti_0', '裏面 #1', [-0.5 * STUD_PITCH, -1.6, 0]),
+      {
+        id: 'hole_under',
+        label: '裏面ピン穴 (Z)',
+        type: 'PIN_HOLE',
+        localPosition: [0.5 * STUD_PITCH, -4.8, 0],
+        localDirection: [0, 0, 1],
+        localUp: [0, 1, 0],
+      },
+    ],
+    geometrySpec: { kind: 'plate_1x2_pin_hole' },
+  },
+  {
+    id: 'beacon_light_58176',
+    name: '警告灯 / バー付きドーム（58176 / 6171764）',
+    category: 'brick',
+    lengthStuds: 1,
+    catalogNumber: 496,
+    designId: '58176',
+    elementId: '6171764',
+    elementIdsByColor: { ORG: '6171764' },
+    subcategory: SUB_BRICK,
+    connectors: [
+      pinMale('pin_stem', '下部ピン', [0, -4.0, 0], [0, -1, 0], [0, 0, 1]),
+      antiStudConn('anti_0', '裏面', [0, 0, 0]),
+    ],
+    geometrySpec: { kind: 'beacon_light' },
+  },
+];
+
+export const BRICKS_AND_FASTENERS_PARTS: PartDefinition[] = [
+  ...createPartsFromSpecs(BRICKS_AND_FASTENERS_SPECS),
+  ...SYSTEM_PLATES_AND_SLOPES_42088,
+];

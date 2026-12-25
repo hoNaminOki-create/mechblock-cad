@@ -23,10 +23,12 @@ import * as THREE from 'three';
 import {
   COLOR_BY_HEX,
   getAvailableColorsForPart,
+  getElementIdForPartColor,
   isHalfThicknessPart,
   isMotorPart,
   PARTS_CATALOG,
   PARTS_LIST,
+  searchMatchesPart,
   STUD_PITCH,
 } from '../catalog/partsCatalog';
 import {
@@ -659,12 +661,7 @@ export function InspectorPanel() {
           const q = multiSwapSearch.trim().toLowerCase();
           const options = PARTS_LIST.filter((p) => {
             if (!q) return true;
-            return (
-              p.name.toLowerCase().includes(q) ||
-              p.id.toLowerCase().includes(q) ||
-              (p.designId ?? '').toLowerCase().includes(q) ||
-              (p.elementId ?? '').toLowerCase().includes(q)
-            );
+            return searchMatchesPart(p, q);
           }).slice(0, 120);
           const effectiveId = options.some((o) => o.id === multiSwapTargetId)
             ? multiSwapTargetId
@@ -1005,12 +1002,16 @@ export function InspectorPanel() {
                 {def.name}
               </h2>
             </div>
-            {(def.elementId || def.designId) && (
-              <p className="text-[10px] font-mono text-neutral-500 mt-0.5">
-                {def.elementId ? `#${def.elementId}` : ''}
-                {def.elementId && def.designId ? ` (${def.designId})` : def.designId ? `#${def.designId}` : ''}
-              </p>
-            )}
+            {(() => {
+              const displayElementId = getElementIdForPartColor(def, selected.color);
+              if (!displayElementId && !def.designId) return null;
+              return (
+                <p className="text-[10px] font-mono text-neutral-500 mt-0.5">
+                  {displayElementId ? `#${displayElementId}` : ''}
+                  {displayElementId && def.designId ? ` (${def.designId})` : def.designId ? `#${def.designId}` : ''}
+                </p>
+              );
+            })()}
           </div>
           {selected.grounded && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-900 text-white border border-neutral-900 text-[10px] font-medium shrink-0">
@@ -1420,13 +1421,7 @@ export function InspectorPanel() {
                   return false;
                 }
                 if (!isSearchingSwap) return true;
-                return (
-                  p.name.toLowerCase().includes(q) ||
-                  p.id.toLowerCase().includes(q) ||
-                  (p.designId ?? '').toLowerCase().includes(q) ||
-                  (p.elementId ?? '').toLowerCase().includes(q) ||
-                  (p.subcategory ?? '').toLowerCase().includes(q)
-                );
+                return searchMatchesPart(p, q);
               }).slice(0, 150);
 
               const effectiveSwapId = swapOptions.some((o) => o.id === swapTargetId)

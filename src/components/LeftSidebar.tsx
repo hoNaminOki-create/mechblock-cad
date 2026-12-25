@@ -15,6 +15,7 @@ import {
   getDefaultColorHexForPart,
   PARTS_CATALOG,
   PARTS_LIST,
+  searchMatchesPart,
 } from '../catalog/partsCatalog';
 import { sanitizeJointTypeForConnectors } from '../engine/kinematicsSolver';
 import { dragPlacementBridge } from '../scene/dragPlacementBridge';
@@ -78,14 +79,7 @@ export function LeftSidebar() {
 
   const filteredParts = PARTS_LIST.filter((p) => {
     if (!isSearching) return true;
-    return (
-      p.name.toLowerCase().includes(trimmedQuery) ||
-      p.id.toLowerCase().includes(trimmedQuery) ||
-      (p.elementId ?? '').toLowerCase().includes(trimmedQuery) ||
-      (p.designId ?? '').toLowerCase().includes(trimmedQuery) ||
-      (p.subcategory ?? '').toLowerCase().includes(trimmedQuery) ||
-      String(p.catalogNumber ?? '').includes(trimmedQuery)
-    );
+    return searchMatchesPart(p, trimmedQuery);
   });
 
   const toggleCategory = (cat: PartCategory) => {

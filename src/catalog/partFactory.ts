@@ -429,7 +429,7 @@ export type ParametricPartSpec = (
       catalogNumber?: number;
       subcategory?: string;
     }
-) & { designId?: string; elementId?: string };
+) & { designId?: string; elementId?: string; elementIdsByColor?: Record<string, string> };
 
 /**
  * Generates a PartDefinition (with geometrySpec and stud-unit JointOrigin Matrix4s)
@@ -441,6 +441,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
     ...(spec.subcategory !== undefined ? { subcategory: spec.subcategory } : {}),
     ...(spec.designId !== undefined ? { designId: spec.designId } : {}),
     ...(spec.elementId !== undefined ? { elementId: spec.elementId } : {}),
+    ...(spec.elementIdsByColor !== undefined ? { elementIdsByColor: spec.elementIdsByColor } : {}),
   };
 
   switch (spec.kind) {

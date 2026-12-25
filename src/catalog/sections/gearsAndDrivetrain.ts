@@ -16,9 +16,9 @@ const GEAR_SPECS: ParametricPartSpec[] = [
   // 10. ギア（歯車） #195 - #216
   { kind: 'gear', teeth: 8, id: 'gear_8T', name: '平歯車 8歯（8T）', catalogNumber: 195, designId: '10928', elementId: '6012451', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 16, id: 'gear_16T', name: '平歯車 16歯（16T）', catalogNumber: 196, designId: '94925', elementId: '4640536', subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 24, id: 'gear_24T', name: '平歯車 24歯（24T）', catalogNumber: 197, designId: '3648', elementId: '4514558', subcategory: SUB_GEAR },
+  { kind: 'gear', teeth: 24, id: 'gear_24T', name: '平歯車 24歯（24T）', catalogNumber: 197, designId: '3648', elementId: '6133119', elementIdsByColor: { DBG: '6133119', LBG: '4514558' }, subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 40, id: 'gear_40T', name: '平歯車 40歯（40T）', catalogNumber: 198, designId: '3649', elementId: '4285634', subcategory: SUB_GEAR },
-  { kind: 'gear', teeth: 12, doubleBevel: true, id: 'double_bevel_12T', name: 'ダブルベベルギア 12歯（12T）', catalogNumber: 199, designId: '32270', elementId: '4177431', subcategory: SUB_GEAR },
+  { kind: 'gear', teeth: 12, doubleBevel: true, id: 'double_bevel_12T', name: 'ダブルベベルギア 12歯（12T）', catalogNumber: 199, designId: '32270', elementId: '4177431', elementIdsByColor: { BLK: '4177431' }, subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 20, doubleBevel: true, id: 'double_bevel_20T', name: 'ダブルベベルギア 20歯（20T）', catalogNumber: 200, designId: '32269', elementId: '4177430', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 28, doubleBevel: true, id: 'gear_28T', name: 'ダブルベベルギア 28歯（28T）', catalogNumber: 201, designId: '46372', elementId: '6259270', subcategory: SUB_GEAR },
   { kind: 'gear', teeth: 36, doubleBevel: true, id: 'double_bevel_36T', name: 'ダブルベベルギア 36歯（36T）', catalogNumber: 202, designId: '32498', elementId: '4211566', subcategory: SUB_GEAR },
@@ -90,11 +90,13 @@ const CUSTOM_GEARS_AND_DRIVETRAIN: PartDefinition[] = [
   // #210 - #212
   {
     id: 'gear_worm',
-    name: 'ウォームギア 2L（4716）',
+    name: 'ウォームギア 2L（4716 / 32905 / 6185471）',
     category: 'gear',
     lengthStuds: 2,
     catalogNumber: 210,
     designId: '4716',
+    elementId: '6185471',
+    elementIdsByColor: { DBG: '6185471', LBG: '6185471' },
     subcategory: SUB_GEAR,
     connectors: [
       axleHole('hole_a', 'アクスル穴 A (-4mm)', [0, 0, -0.5 * STUD_PITCH]),

@@ -13,6 +13,7 @@ function makeWheel(
   hubType: 'axle' | 'pin' | '3pin' | '6pin' | 'moto' | 'idler',
   catalogNumber: number,
   subcategory = SUB_WHEEL,
+  meta?: { designId?: string; elementId?: string; elementIdsByColor?: Record<string, string> },
 ): PartDefinition {
   const connectors = [
     hubType === 'pin' || hubType === 'idler'
@@ -36,6 +37,9 @@ function makeWheel(
     category: 'wheel',
     lengthStuds: Math.max(2, Math.round(outerDiameterMm / STUD_PITCH)),
     catalogNumber,
+    ...(meta?.designId ? { designId: meta.designId } : {}),
+    ...(meta?.elementId ? { elementId: meta.elementId } : {}),
+    ...(meta?.elementIdsByColor ? { elementIdsByColor: meta.elementIdsByColor } : {}),
     subcategory,
     connectors,
     geometrySpec: {
@@ -57,6 +61,7 @@ function makeTire(
   treadPattern: 'onroad' | 'offroad' | 'balloon' | 'truck' | 'tractor' | 'slick' | 'moto' | 'mini',
   catalogNumber: number,
   subcategory = SUB_WHEEL,
+  meta?: { designId?: string; elementId?: string; elementIdsByColor?: Record<string, string> },
 ): PartDefinition {
   return {
     id,
@@ -64,6 +69,9 @@ function makeTire(
     category: 'wheel',
     lengthStuds: Math.max(2, Math.round(outerDiameterMm / STUD_PITCH)),
     catalogNumber,
+    ...(meta?.designId ? { designId: meta.designId } : {}),
+    ...(meta?.elementId ? { elementId: meta.elementId } : {}),
+    ...(meta?.elementIdsByColor ? { elementIdsByColor: meta.elementIdsByColor } : {}),
     subcategory,
     connectors: [tireBoreConn('bore', 'ホイール装着穴')],
     geometrySpec: {
@@ -96,7 +104,7 @@ export const WHEELS_AND_TIRES_PARTS: PartDefinition[] = [
 
   // 追加定番タイヤ・ホイール #401 - #424 (17 tires + 7 wheels)
   makeTire('tire_17_5x6', 'タイヤ 17.5 x 6（ミニホイール/ローラー用）', 17.5, 11.0, 6.0, 'mini', 401, SUB_WHEEL_EXTRA),
-  makeTire('tire_24x14', 'タイヤ 24 x 14（小型・18×14ホイール用）', 24.0, 18.0, 14.0, 'onroad', 402, SUB_WHEEL_EXTRA),
+  makeTire('tire_24x14', 'タイヤ 24 x 14（小型・18×14ホイール用・89201 / 4639695）', 24.0, 18.0, 14.0, 'onroad', 402, SUB_WHEEL_EXTRA, { designId: '89201', elementId: '4639695', elementIdsByColor: { BLK: '4639695' } }),
   makeTire('tire_30_4x20', 'タイヤ 30.4 x 20（小型オフロード/バギー用）', 30.4, 18.0, 20.0, 'offroad', 403, SUB_WHEEL_EXTRA),
   makeTire('tire_36_8x14', 'タイヤ 36.8 x 14（薄型スリック・レーサー用）', 36.8, 30.4, 14.0, 'slick', 404, SUB_WHEEL_EXTRA),
   makeTire('tire_37x18R', 'タイヤ 37 x 18R（小型トラック/バギー用）', 37.0, 18.0, 18.0, 'offroad', 405, SUB_WHEEL_EXTRA),
@@ -111,7 +119,7 @@ export const WHEELS_AND_TIRES_PARTS: PartDefinition[] = [
   makeTire('tire_94_2x22_moto', 'タイヤ 94.2 x 22（大型バイク用・ワイド）', 94.2, 75.0, 22.0, 'moto', 415, SUB_WHEEL_EXTRA),
   makeTire('tire_94_8x44_crawler', 'タイヤ 94.8 x 44（大型クローラー/ディフェンダー用）', 94.8, 56.0, 44.0, 'offroad', 416, SUB_WHEEL_EXTRA),
 
-  makeWheel('wheel_18x14_axle', 'ホイール 18 x 14（十字穴）', 18.0, 14.0, 'axle', 418, SUB_WHEEL_EXTRA),
+  makeWheel('wheel_18x14_axle', 'ホイール 18 x 14（十字穴・55981 / 6109682）', 18.0, 14.0, 'axle', 418, SUB_WHEEL_EXTRA, { designId: '55981', elementId: '6109682', elementIdsByColor: { BLK: '6109682' } }),
   makeWheel('wheel_30_4x20_axle', 'ホイール 30.4 x 20（十字穴）', 30.4, 20.0, 'axle', 419, SUB_WHEEL_EXTRA),
   makeWheel('wheel_43_2x26_axle', 'ホイール 43.2 x 26（十字穴）', 43.2, 26.0, 'axle', 420, SUB_WHEEL_EXTRA),
   makeWheel('wheel_56x26_racing', 'ホイール 56 x 26（レーシング・6ピン穴）', 56.0, 26.0, '6pin', 421, SUB_WHEEL_EXTRA),

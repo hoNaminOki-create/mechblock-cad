@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { isHalfThicknessPart, PARTS_CATALOG, PARTS_LIST } from '../../catalog/partsCatalog';
+import { isHalfThicknessPart, PARTS_CATALOG, PARTS_LIST, searchMatchesPart } from '../../catalog/partsCatalog';
 import { getPartAccentMeshes, getPartGeometry } from '../../scene/partGeometries';
 import {
   computeFlushPinSlideOffset,
@@ -427,15 +427,77 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(laAccents.some((a) => a.color === '#FE8A18')).toBe(true); // orange drive collar
     expect(laAccents.some((a) => a.color === '#1B2A34')).toBe(true); // black seal
 
+    for (const id of ['linear_actuator_large', 'linear_actuator_long', 'linear_actuator_mini'] as const) {
+      const def = PARTS_CATALOG[id];
+      const drive = def.connectors.find((c) => c.id === 'drive_axle')!;
+      const mount = def.connectors.find((c) => c.id === 'mount_base')!;
+      expect(drive.localDirection[0]).toBeCloseTo(-1, 3);
+      expect(mount.localPosition[0]).toBeGreaterThan(drive.localPosition[0]);
+    }
+
     const nxt = PARTS_CATALOG.motor_nxt_servo;
     expect(nxt.designId).toBe('53787');
-    for (const cid of ['output_axle', 'mount_top_0', 'mount_top_1', 'mount_top_2', 'mount_rear_0', 'mount_rear_1']) {
+    for (const cid of [
+      'output_axle',
+      'mount_top_0',
+      'mount_top_1',
+      'mount_top_2',
+      'mount_bot_0',
+      'mount_bot_1',
+      'mount_bot_2',
+      'mount_rear_0',
+      'mount_rear_1',
+    ]) {
       expect(nxt.connectors.some((c) => c.id === cid), `missing ${cid}`).toBe(true);
     }
     const nxtAccents = getPartAccentMeshes('motor_nxt_servo');
     expect(nxtAccents.length).toBeGreaterThanOrEqual(3);
     expect(nxtAccents.some((a) => a.color === '#FE8A18' && a.isRotor)).toBe(true);
     expect(nxtAccents.some((a) => a.color === '#6C6E68')).toBe(true);
+
+    const p32291 = PARTS_CATALOG.conn_perp_double_2x2;
+    expect(p32291.designId).toBe('32291');
+    expect(p32291.elementId).toBe('4140430');
+    expect(p32291.connectors.filter((c) => c.type === 'PIN_HOLE' && Math.abs(c.localDirection[2]) > 0.9)).toHaveLength(2);
+    expect(p32291.connectors.filter((c) => c.type === 'AXLE_HOLE' && Math.abs(c.localDirection[0]) > 0.9)).toHaveLength(1);
+    expect(getPartGeometry('conn_perp_double_2x2').attributes.position.count).toBeGreaterThan(0);
+
+    // Every Element ID visible in the uploaded LEGO 42088 inventory photo must resolve via searchMatchesPart
+    const photo42088ElementIds = [
+      '6173116', '6261372', '6259826', '6176554', '4514554', '4142865', '4504380', '4206482',
+      '302323',  '6055065', '4514553', '362323',  '4107085', '4177431', '4121715', '4140430',
+      '4505842', '4128557', '4107828', '4112287', '6109682', '6089119', '4107765', '4121667',
+      '4639695', '370526',  '4645732', '6240030', '6208450', '6135092', '6259825', '6135090',
+      '6057526', '6259823', '6259824', '6143033', '4508664', '4629802', '6171764', '6240227',
+      '4211573', '4560175', '4211483', '6185471', '4211553', '6168633', '4211815', '4211888',
+      '4211639', '6133119', '4499858',
+    ];
+    for (const elId of photo42088ElementIds) {
+      const hit = PARTS_LIST.find((p) => searchMatchesPart(p, elId));
+      expect(hit, `42088 Element ID ${elId} not found in PARTS_LIST`).toBeDefined();
+    }
+
+    for (const newId of [
+      'beam_3x3_quarter_thin',
+      'beam_3x5_quarter_thin',
+      'conn_hub_2axle_90_10197',
+      'conn_perp_offset_2pin',
+      'conn_perp_double_parallel_3L',
+      'plate_1x2',
+      'plate_1x3',
+      'plate_round_1x1',
+      'slope_cheese_1x1',
+      'slope_curved_1x2',
+      'plate_1x2_pin_hole_18677',
+      'beacon_light_58176',
+    ]) {
+      const geom = getPartGeometry(newId);
+      const pos = geom.attributes.position;
+      expect(pos.count, `empty geom ${newId}`).toBeGreaterThan(0);
+      for (let i = 0; i < pos.array.length; i++) {
+        expect(Number.isFinite(pos.array[i]), `non-finite vertex in ${newId}`).toBe(true);
+      }
+    }
 
     const ev3 = PARTS_CATALOG.motor_ev3_large;
     expect(ev3.designId).toBe('95658');

@@ -1457,48 +1457,210 @@ function createConnectorDrivenGeometry(def: PartDefinition, insetMm: number): TH
   return mergeNormalized(parts);
 }
 
+function createFlangedAxleBarrel(
+  insetMm: number,
+  axis: 'X' | 'Y' | 'Z',
+  lengthMm = 7.8,
+): THREE.BufferGeometry {
+  // Authentic flanged perpendicular axle barrel matching official LEGO 42003 / 32291 / 6536 / 32184 photos:
+  // End flange rings (r=3.85mm) + waisted center sleeve (r=3.25mm) + punched cross-axle bore
+  const rFlange = Math.max(2.2, 3.85 - insetMm);
+  const rWaist = Math.max(1.9, 3.25 - insetMm);
+  const len = Math.max(2.4, lengthMm - insetMm * 2);
+  const flangeT = Math.min(1.5, len * 0.22);
+
+  const buildRing = (r: number, depth: number, zCenter: number) => {
+    const s = new THREE.Shape();
+    s.absarc(0, 0, r, 0, Math.PI * 2, false);
+    if (insetMm === 0) s.holes.push(createCrossAxlePath(0));
+    const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: insetMm > 0 ? 10 : 28 });
+    g.translate(0, 0, zCenter - depth / 2);
+    return g;
+  };
+
+  const fA = buildRing(rFlange, flangeT, -(len - flangeT) / 2);
+  const mid = buildRing(rWaist, Math.max(0.8, len - flangeT * 2), 0);
+  const fB = buildRing(rFlange, flangeT, (len - flangeT) / 2);
+  const barrel = mergeNormalized([fA, mid, fB]);
+  if (axis === 'Y') barrel.rotateX(-Math.PI / 2);
+  else if (axis === 'X') barrel.rotateY(Math.PI / 2);
+  return barrel;
+}
+
 function createCrossBlock6536Geometry(insetMm: number): THREE.BufferGeometry {
-  const rOuter = Math.max(2.3, 3.75 - insetMm);
-  const depth = Math.max(2.2, 7.6 - insetMm * 2);
-  const seamX = STUD_PITCH / 2;
-
-  // Flush non-grooved center abutment so left & right halves share a smooth continuous outer wall
-  const leftShape = new THREE.Shape();
-  leftShape.absarc(0, 0, rOuter, Math.PI / 2, (Math.PI * 3) / 2, false);
-  leftShape.lineTo(seamX, -rOuter);
-  leftShape.lineTo(seamX, rOuter);
-  leftShape.closePath();
-  if (insetMm === 0) {
-    const pinH = new THREE.Path();
-    pinH.absarc(0, 0, HOLE_RADIUS, 0, Math.PI * 2, true);
-    leftShape.holes.push(pinH);
-  }
-  const leftBlock = new THREE.ExtrudeGeometry(leftShape, {
-    depth,
-    bevelEnabled: false,
+  // Authentic LEGO 6536 (6261372): counterbored Z pin barrel at (0,0,0) + flanged Y axle barrel at (8,0,0)
+  const rOuter = Math.max(2.3, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+  const pinShape = new THREE.Shape();
+  pinShape.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
+  const pinBarrel = createExtrudedWithCounterbores(pinShape, insetMm === 0 ? [[0, 0]] : [], [], depth, {
+    insetMm,
     curveSegments: insetMm > 0 ? 10 : 28,
   });
-  leftBlock.translate(0, 0, -depth / 2);
+  const axleBarrel = createFlangedAxleBarrel(insetMm, 'Y', depth);
+  axleBarrel.translate(STUD_PITCH, 0, 0);
 
-  const rightShape = new THREE.Shape();
-  rightShape.moveTo(-seamX, -rOuter);
-  rightShape.lineTo(0, -rOuter);
-  rightShape.absarc(0, 0, rOuter, -Math.PI / 2, Math.PI / 2, false);
-  rightShape.lineTo(-seamX, rOuter);
-  rightShape.closePath();
-  if (insetMm === 0) {
-    rightShape.holes.push(createCrossAxlePath(0));
-  }
-  const rightBlock = new THREE.ExtrudeGeometry(rightShape, {
+  const cheekTop = new THREE.BoxGeometry(6.8, 1.4, depth - 0.1);
+  cheekTop.translate(STUD_PITCH / 2, rOuter - 0.7, 0);
+  const cheekBot = cheekTop.clone();
+  cheekBot.translate(0, -(rOuter - 0.7) * 2, 0);
+  return mergeNormalized([pinBarrel, axleBarrel, cheekTop, cheekBot]);
+}
+
+function createCrossBlock42003Geometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 42003 (6259824): 2 fused counterbored Z pin barrels at (-8,0,0) & (0,0,0) + flanged Y axle barrel at (+8,0,0)
+  const rOuter = Math.max(2.3, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+  const pinShape = createStadiumShape(STUD_PITCH / 2, rOuter);
+  const pinBeam = createExtrudedWithCounterbores(
+    pinShape,
+    insetMm === 0
+      ? [
+          [-STUD_PITCH / 2, 0],
+          [STUD_PITCH / 2, 0],
+        ]
+      : [],
+    [],
     depth,
-    bevelEnabled: false,
+    { insetMm, curveSegments: insetMm > 0 ? 10 : 28 },
+  );
+  pinBeam.translate(-STUD_PITCH / 2, 0, 0);
+
+  const axleBarrel = createFlangedAxleBarrel(insetMm, 'Y', depth);
+  axleBarrel.translate(STUD_PITCH, 0, 0);
+
+  const cheekTop = new THREE.BoxGeometry(8.2, 1.5, depth - 0.1);
+  cheekTop.translate(STUD_PITCH / 2, rOuter - 0.75, 0);
+  const cheekBot = cheekTop.clone();
+  cheekBot.translate(0, -(rOuter - 0.75) * 2, 0);
+  return mergeNormalized([pinBeam, axleBarrel, cheekTop, cheekBot]);
+}
+
+function createCrossBlock32184Geometry(
+  insetMm: number,
+  mode: 'apa' | 'pap',
+  extraTopPin = false,
+): THREE.BufferGeometry {
+  // Authentic LEGO 32184 (Axle/Pin/Axle or Pin/Axle/Pin variant) with flanged perpendicular axle barrels
+  const rOuter = Math.max(2.3, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+  const parts: THREE.BufferGeometry[] = [];
+  const xs = [-STUD_PITCH, 0, STUD_PITCH];
+  for (let i = 0; i < 3; i++) {
+    const isAxle = mode === 'apa' ? i !== 1 : i === 1;
+    if (isAxle) {
+      const ab = createFlangedAxleBarrel(insetMm, 'Y', depth);
+      ab.translate(xs[i], 0, 0);
+      parts.push(ab);
+    } else if (extraTopPin && i === 1) {
+      const ps = createStadiumShape(STUD_PITCH / 2, rOuter);
+      const pb = createExtrudedWithCounterbores(
+        ps,
+        insetMm === 0
+          ? [
+              [-STUD_PITCH / 2, 0],
+              [STUD_PITCH / 2, 0],
+            ]
+          : [],
+        [],
+        depth,
+        { insetMm, curveSegments: insetMm > 0 ? 10 : 28 },
+      );
+      pb.rotateZ(Math.PI / 2);
+      pb.translate(0, STUD_PITCH / 2, 0);
+      parts.push(pb);
+    } else {
+      const ps = new THREE.Shape();
+      ps.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
+      const pb = createExtrudedWithCounterbores(ps, insetMm === 0 ? [[0, 0]] : [], [], depth, {
+        insetMm,
+        curveSegments: insetMm > 0 ? 10 : 28,
+      });
+      pb.translate(xs[i], 0, 0);
+      parts.push(pb);
+    }
+  }
+  const cheekTop = new THREE.BoxGeometry(2 * STUD_PITCH + 2.0, 1.5, depth - 0.1);
+  cheekTop.translate(0, rOuter - 0.75, 0);
+  const cheekBot = cheekTop.clone();
+  cheekBot.translate(0, -(rOuter - 0.75) * 2, 0);
+  parts.push(cheekTop, cheekBot);
+  return mergeNormalized(parts);
+}
+
+function createCrossBlock32291Geometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 32291 (4140430 Black): twin fused counterbored Z pin barrels at (+-4, 0, 0) + flanged X axle barrel at (0, -8, 0)
+  const rOuter = Math.max(2.3, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+  const pinShape = createStadiumShape(STUD_PITCH / 2, rOuter);
+  const twinPins = createExtrudedWithCounterbores(
+    pinShape,
+    insetMm === 0
+      ? [
+          [-STUD_PITCH / 2, 0],
+          [STUD_PITCH / 2, 0],
+        ]
+      : [],
+    [],
+    depth,
+    { insetMm, curveSegments: insetMm > 0 ? 10 : 28 },
+  );
+  const axleBarrel = createFlangedAxleBarrel(insetMm, 'X', depth);
+  axleBarrel.translate(0, -STUD_PITCH, 0);
+
+  const webL = new THREE.BoxGeometry(1.5, 6.4, depth - 0.1);
+  webL.translate(-depth / 2 + 0.75, -STUD_PITCH / 2, 0);
+  const webR = webL.clone();
+  webR.translate(depth - 1.5, 0, 0);
+  return mergeNormalized([twinPins, axleBarrel, webL, webR]);
+}
+
+function createPerp3L4PinGeometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 48989: 3L counterbored Z pin beam + 4 protruding pins at (+-8, +-8, 0) along +-Y
+  const rOuter = Math.max(2.3, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+  const bodyShape = createStadiumShape(STUD_PITCH, rOuter);
+  const body = createExtrudedWithCounterbores(
+    bodyShape,
+    insetMm === 0
+      ? [
+          [-STUD_PITCH, 0],
+          [0, 0],
+          [STUD_PITCH, 0],
+        ]
+      : [],
+    [],
+    depth,
+    { insetMm, curveSegments: insetMm > 0 ? 10 : 24 },
+  );
+  const parts: THREE.BufferGeometry[] = [body];
+  for (const sx of [-STUD_PITCH, STUD_PITCH]) {
+    for (const sy of [-1, 1]) {
+      const pin = new THREE.CylinderGeometry(2.35 - insetMm * 0.4, 2.35 - insetMm * 0.4, 8.0, 20);
+      pin.translate(sx, sy * 7.6, 0);
+      parts.push(pin);
+    }
+  }
+  return mergeNormalized(parts);
+}
+
+function createHub2Axle90Geometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 10197 (6259825): central Z-axis pin barrel + 2 perpendicular 1L cross-axle shafts (+X & +Y)
+  const rOuter = Math.max(2.2, 3.85 - insetMm);
+  const depth = Math.max(2.2, 7.8 - insetMm * 2);
+  const collarShape = new THREE.Shape();
+  collarShape.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
+  const collar = createExtrudedWithCounterbores(collarShape, insetMm === 0 ? [[0, 0]] : [], [], depth, {
+    insetMm,
     curveSegments: insetMm > 0 ? 10 : 28,
   });
-  rightBlock.translate(0, 0, -depth / 2);
-  rightBlock.rotateX(-Math.PI / 2);
-  rightBlock.translate(STUD_PITCH, 0, 0);
-
-  return mergeNormalized([leftBlock, rightBlock]);
+  const axleX = createAxleMeshRaw(1, insetMm);
+  axleX.rotateY(Math.PI / 2);
+  axleX.translate(STUD_PITCH, 0, 0);
+  const axleY = createAxleMeshRaw(1, insetMm);
+  axleY.rotateX(-Math.PI / 2);
+  axleY.translate(0, STUD_PITCH, 0);
+  return mergeNormalized([collar, axleX, axleY]);
 }
 
 function createCrossBlock41678Geometry(insetMm: number): THREE.BufferGeometry {
@@ -1636,6 +1798,27 @@ function createPerpConnectorGeometry(def: PartDefinition, insetMm: number): THRE
   const variant = def.geometrySpec?.variant;
   if (variant === 'perp_1x1') {
     return createCrossBlock6536Geometry(insetMm);
+  }
+  if (variant === 'perp_42003') {
+    return createCrossBlock42003Geometry(insetMm);
+  }
+  if (variant === 'perp_32184_apa') {
+    return createCrossBlock32184Geometry(insetMm, 'apa');
+  }
+  if (variant === 'perp_32184_apa_2pin') {
+    return createCrossBlock32184Geometry(insetMm, 'apa', true);
+  }
+  if (variant === 'perp_32184_pap') {
+    return createCrossBlock32184Geometry(insetMm, 'pap');
+  }
+  if (variant === 'cross_block_32291') {
+    return createCrossBlock32291Geometry(insetMm);
+  }
+  if (variant === 'perp_3L_4pin') {
+    return createPerp3L4PinGeometry(insetMm);
+  }
+  if (variant === 'hub_2axle_90_10197') {
+    return createHub2Axle90Geometry(insetMm);
   }
   if (variant === 'double_split_41678') {
     return createCrossBlock41678Geometry(insetMm);
@@ -2605,7 +2788,7 @@ function createLinearActuatorGeometry(def: PartDefinition, insetMm: number): THR
   const lenStuds = def.lengthStuds || 11;
   const totalLen = lenStuds * STUD_PITCH;
   const baseX = -((lenStuds - 1) / 2) * STUD_PITCH;
-  const driveX = lenStuds <= 7 ? -2 * STUD_PITCH : baseX + 1.5 * STUD_PITCH;
+  const trunnionX = lenStuds <= 7 ? -2 * STUD_PITCH : baseX + 1.5 * STUD_PITCH;
   const barrelEndX = baseX + totalLen * 0.62;
 
   if (insetMm > 0) {
@@ -2616,43 +2799,44 @@ function createLinearActuatorGeometry(def: PartDefinition, insetMm: number): THR
 
   const parts: THREE.BufferGeometry[] = [];
 
-  // Rear trunnion gearbox housing (crisp non-beveled instruction outline)
-  const housingLen = Math.max(12, driveX - baseX + 8.0);
-  const hShape = createRoundedRectShape(housingLen, 11.4, 2.2);
+  // Rear gearbox housing spanning from baseX (rear axle input) to trunnionX+4
+  const housingLen = Math.max(12, trunnionX - baseX + 8.0);
+  const hShape = createRoundedRectShape(housingLen, 11.2, 2.0);
   const hBody = new THREE.ExtrudeGeometry(hShape, {
-    depth: 9.8,
+    depth: 9.6,
     bevelEnabled: false,
     curveSegments: 20,
   });
-  hBody.translate(baseX + housingLen * 0.5 - 2.0, 0, -4.9);
+  hBody.translate(baseX + housingLen * 0.5 + 1.2, 0, -4.8);
   parts.push(hBody);
 
-  // Rear base mounting ear with punched Z-axis pin hole at mount_base
+  // Rear input cross-axle socket RIGHT AT baseX facing -X (unobstructed!)
+  const driveSocketShape = new THREE.Shape();
+  driveSocketShape.absarc(0, 0, 4.35, 0, Math.PI * 2, false);
+  driveSocketShape.holes.push(createCrossAxlePath(0));
+  const driveSocket = new THREE.ExtrudeGeometry(driveSocketShape, {
+    depth: 4.8,
+    bevelEnabled: false,
+    curveSegments: 24,
+  });
+  driveSocket.translate(0, 0, -2.4);
+  driveSocket.rotateY(Math.PI / 2);
+  driveSocket.translate(baseX + 0.6, 0, 0);
+  parts.push(driveSocket);
+
+  // Trunnion mounting ear with pierced Z-axis pin hole at mount_base (trunnionX)
   const earShape = createStadiumShape(1.8, 3.7);
   const ear = createExtrudedWithCounterbores(earShape, [[0, 0]], [], 7.8, {
     insetMm: 0,
     curveSegments: 24,
   });
-  ear.translate(baseX, 0, 0);
+  ear.translate(trunnionX, 0, 0);
   parts.push(ear);
 
-  // Rear longitudinal molding ribs on gearbox casing
-  for (const ry of [-4.2, 4.2]) {
-    const rib = new THREE.BoxGeometry(housingLen * 0.72, 1.4, 10.6);
-    rib.translate(baseX + housingLen * 0.5 - 1.5, ry, 0);
-    parts.push(rib);
-  }
-
-  // Input cross-axle socket collar near drive_axle
-  const driveSocket = buildHollowBarrelGeometry(4.4, HOLE_RADIUS, 4.2, 0, true);
-  driveSocket.rotateY(Math.PI / 2);
-  driveSocket.translate(driveX, 0, 0);
-  parts.push(driveSocket);
-
   // Main stepped outer cylinder jacket (LBG shell)
-  const barrelStartX = driveX + 5.0;
+  const barrelStartX = trunnionX + 6.0;
   const barrelLen = Math.max(10.0, barrelEndX - barrelStartX);
-  const barrel = new THREE.CylinderGeometry(4.75, 4.75, barrelLen, 24);
+  const barrel = new THREE.CylinderGeometry(4.75, 4.75, barrelLen, 28);
   barrel.rotateZ(Math.PI / 2);
   barrel.translate(barrelStartX + barrelLen * 0.5, 0, 0);
   parts.push(barrel);
@@ -2661,7 +2845,7 @@ function createLinearActuatorGeometry(def: PartDefinition, insetMm: number): THR
   const ringCount = lenStuds <= 7 ? 1 : 2;
   for (let i = 1; i <= ringCount; i++) {
     const rx = barrelStartX + (barrelLen * i) / (ringCount + 1);
-    const ring = new THREE.CylinderGeometry(5.15, 5.15, 1.6, 24);
+    const ring = new THREE.CylinderGeometry(5.15, 5.15, 1.6, 28);
     ring.rotateZ(Math.PI / 2);
     ring.translate(rx, 0, 0);
     parts.push(ring);
@@ -3447,6 +3631,164 @@ function createCustomGridGeometry(def: PartDefinition, insetMm: number): THREE.B
   return mergeNormalized(parts);
 }
 
+function createQuarterEllipseBeamGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 32249 (3x3) & 32250 (3x5) thin quarter-ellipse curved liftarms
+  const armA = def.geometrySpec?.armAStuds ?? 3;
+  const armB = def.geometrySpec?.armBStuds ?? 3;
+  const maxX = (armA - 1) * STUD_PITCH;
+  const maxY = (armB - 1) * STUD_PITCH;
+  const r = Math.max(1.2, BEAM_THICKNESS / 2 - insetMm);
+  const depth = Math.max(1.5, THIN_BEAM_THICKNESS - insetMm * 2);
+
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -r);
+  shape.lineTo(maxX, -r);
+  shape.absarc(maxX, 0, r, -Math.PI / 2, 0, false);
+  // Smooth elliptical outer curve from (maxX+r, 0) to (0, maxY+r)
+  const rx = maxX + r;
+  const ry = maxY + r;
+  const steps = insetMm > 0 ? 10 : 28;
+  for (let i = 1; i <= steps; i++) {
+    const t = (i / steps) * (Math.PI / 2);
+    shape.lineTo(Math.cos(t) * rx, Math.sin(t) * ry);
+  }
+  shape.absarc(0, maxY, r, Math.PI / 2, Math.PI, false);
+  shape.lineTo(-r, 0);
+  shape.absarc(0, 0, r, Math.PI, (3 * Math.PI) / 2, false);
+  shape.closePath();
+
+  // Inner curved weight-saving cutout window matching real 32249 / 32250 molds
+  if (insetMm === 0) {
+    const win = new THREE.Path();
+    const wx0 = 5.4;
+    const wy0 = 5.4;
+    const wx1 = maxX - (armA >= 5 ? 9.5 : 5.2);
+    const wy1 = maxY - 5.2;
+    if (wx1 > wx0 + 2 && wy1 > wy0 + 2) {
+      win.moveTo(wx0, wy0);
+      win.lineTo(wx0, wy1);
+      for (let i = 1; i <= 14; i++) {
+        const t = (i / 14) * (Math.PI / 2);
+        const ex = wx0 + Math.sin(t) * (wx1 - wx0);
+        const ey = wy0 + Math.cos(t) * (wy1 - wy0);
+        win.lineTo(ex, ey);
+      }
+      win.closePath();
+      shape.holes.push(win);
+    }
+  }
+
+  const { pinCenters, axleCenters } =
+    insetMm === 0 ? splitConnectorHoleCenters(def) : { pinCenters: [], axleCenters: [] };
+  return createExtrudedWithCounterbores(shape, pinCenters, axleCenters, depth, {
+    insetMm,
+    curveSegments: insetMm > 0 ? 8 : 24,
+  });
+}
+
+function createSystemPlateGeometry(def: PartDefinition, insetMm: number): THREE.BufferGeometry {
+  const n = def.lengthStuds;
+  const wStuds = def.geometrySpec?.widthStuds ?? 1;
+  const w = n * STUD_PITCH - 0.2 - insetMm * 2;
+  const d = wStuds * STUD_PITCH - 0.2 - insetMm * 2;
+  const h = Math.max(1.6, 3.2 - insetMm * 1.2);
+  const parts: THREE.BufferGeometry[] = [new THREE.BoxGeometry(w, h, d)];
+  if (insetMm === 0) {
+    const halfX = (n - 1) / 2;
+    const halfZ = (wStuds - 1) / 2;
+    for (let r = 0; r < wStuds; r++) {
+      for (let c = 0; c < n; c++) {
+        const stud = new THREE.CylinderGeometry(2.4, 2.4, 1.7, 20);
+        stud.translate((c - halfX) * STUD_PITCH, h / 2 + 0.85, (r - halfZ) * STUD_PITCH);
+        parts.push(stud);
+      }
+    }
+  }
+  return mergeNormalized(parts);
+}
+
+function createRoundPlate1x1Geometry(insetMm: number): THREE.BufferGeometry {
+  const r = Math.max(1.6, 3.9 - insetMm);
+  const h = Math.max(1.6, 3.2 - insetMm * 1.2);
+  const base = new THREE.CylinderGeometry(r, r, h, insetMm > 0 ? 12 : 28);
+  if (insetMm > 0) return base;
+  const stud = new THREE.CylinderGeometry(2.4, 2.4, 1.7, 24);
+  stud.translate(0, h / 2 + 0.85, 0);
+  return mergeNormalized([base, stud]);
+}
+
+function createCheeseSlopeGeometry(insetMm: number): THREE.BufferGeometry {
+  const hw = Math.max(1.2, 3.9 - insetMm);
+  const hd = Math.max(1.2, 3.9 - insetMm);
+  const s = new THREE.Shape();
+  s.moveTo(-hw, -3.2 + insetMm);
+  s.lineTo(hw, -3.2 + insetMm);
+  s.lineTo(hw, -1.6);
+  s.lineTo(-hw, 3.2 - insetMm);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: hd * 2, bevelEnabled: false, curveSegments: 8 });
+  g.translate(0, 0, -hd);
+  return g;
+}
+
+function createCurvedSlope1x2Geometry(insetMm: number): THREE.BufferGeometry {
+  const hw = Math.max(2.0, STUD_PITCH - 0.1 - insetMm);
+  const hd = Math.max(1.2, 3.9 - insetMm);
+  const s = new THREE.Shape();
+  s.moveTo(-hw, -3.2 + insetMm);
+  s.lineTo(hw, -3.2 + insetMm);
+  s.lineTo(hw, -1.4);
+  const steps = insetMm > 0 ? 8 : 20;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const x = hw - t * (hw * 2);
+    const y = -1.4 + Math.sin(t * Math.PI * 0.5) * (4.6 - insetMm);
+    s.lineTo(x, y);
+  }
+  s.lineTo(-hw, -3.2 + insetMm);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: hd * 2, bevelEnabled: false, curveSegments: 12 });
+  g.translate(0, 0, -hd);
+  return g;
+}
+
+function createPlate1x2PinHoleGeometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 18677 (6168633): 1x2 plate + underside offset Z-axis pin-hole lug at (4, -4.8, 0)
+  const plate = new THREE.BoxGeometry(2 * STUD_PITCH - 0.2 - insetMm * 2, Math.max(1.6, 3.2 - insetMm), STUD_PITCH - 0.2 - insetMm * 2);
+  if (insetMm > 0) return plate;
+  const parts: THREE.BufferGeometry[] = [plate];
+  for (const sx of [-0.5 * STUD_PITCH, 0.5 * STUD_PITCH]) {
+    const stud = new THREE.CylinderGeometry(2.4, 2.4, 1.7, 20);
+    stud.translate(sx, 2.45, 0);
+    parts.push(stud);
+  }
+  const lugShape = new THREE.Shape();
+  lugShape.moveTo(-3.9, 3.2);
+  lugShape.lineTo(3.9, 3.2);
+  lugShape.lineTo(3.9, 0);
+  lugShape.absarc(0, 0, 3.9, 0, Math.PI, true);
+  lugShape.closePath();
+  const lug = createExtrudedWithCounterbores(lugShape, [[0, 0]], [], 7.6, { insetMm: 0, curveSegments: 24 });
+  lug.translate(0.5 * STUD_PITCH, -4.8, 0);
+  parts.push(lug);
+  return mergeNormalized(parts);
+}
+
+function createBeaconLightGeometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 58176 (6171764): domed beacon cover + bottom pin stem
+  const pts = [
+    new THREE.Vector2(0, -8.0 + insetMm),
+    new THREE.Vector2(Math.max(1.2, 2.34 - insetMm), -8.0 + insetMm),
+    new THREE.Vector2(Math.max(1.2, 2.34 - insetMm), 0.2),
+    new THREE.Vector2(Math.max(1.8, 3.85 - insetMm), 0.2),
+    new THREE.Vector2(Math.max(1.8, 3.85 - insetMm), 2.8),
+    new THREE.Vector2(Math.max(1.6, 3.4 - insetMm), 5.2),
+    new THREE.Vector2(Math.max(1.2, 2.3 - insetMm), 7.1),
+    new THREE.Vector2(0, 7.8 - insetMm),
+  ];
+  return new THREE.LatheGeometry(pts, insetMm > 0 ? 12 : 28);
+}
+
 function buildGeometryForPart(partTypeId: string, insetMm: number): THREE.BufferGeometry {
   const def = PARTS_CATALOG[partTypeId];
   if (!def) {
@@ -3458,6 +3800,20 @@ function buildGeometryForPart(partTypeId: string, insetMm: number): THREE.Buffer
   switch (kind) {
     case 'custom_grid':
       return createCustomGridGeometry(def, insetMm);
+    case 'quarter_ellipse_beam':
+      return createQuarterEllipseBeamGeometry(def, insetMm);
+    case 'system_plate':
+      return createSystemPlateGeometry(def, insetMm);
+    case 'plate_round_1x1':
+      return createRoundPlate1x1Geometry(insetMm);
+    case 'slope_cheese':
+      return createCheeseSlopeGeometry(insetMm);
+    case 'slope_curved_1x2':
+      return createCurvedSlope1x2Geometry(insetMm);
+    case 'plate_1x2_pin_hole':
+      return createPlate1x2PinHoleGeometry(insetMm);
+    case 'beacon_light':
+      return createBeaconLightGeometry(insetMm);
     case 'straight_beam':
       return createBeamGeometry(def, insetMm);
     case 'flipflop_beam':
