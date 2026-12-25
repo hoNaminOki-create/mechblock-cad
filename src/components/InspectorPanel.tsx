@@ -22,8 +22,9 @@ import {
 import * as THREE from 'three';
 import {
   COLOR_BY_HEX,
+  formatPartCode,
   getAvailableColorsForPart,
-  getElementIdForPartColor,
+  getShapeDesignId,
   isHalfThicknessPart,
   isMotorPart,
   PARTS_CATALOG,
@@ -699,7 +700,7 @@ export function InspectorPanel() {
                     >
                       {options.map((opt) => (
                         <option key={opt.id} value={opt.id}>
-                          {opt.name}
+                          {opt.name} ({getShapeDesignId(opt)})
                         </option>
                       ))}
                     </select>
@@ -746,9 +747,9 @@ export function InspectorPanel() {
                   <span className="line-clamp-2 break-words flex-1 font-medium text-neutral-950" title={spDef?.name ?? sp.partTypeId}>
                     {spDef?.name ?? sp.partTypeId}
                   </span>
-                  {(spDef?.elementId || spDef?.designId) && (
+                  {spDef && (
                     <span className="text-[10px] font-mono text-neutral-500 shrink-0">
-                      #{spDef.elementId ?? spDef.designId}
+                      {formatPartCode(spDef, sp.color)}
                     </span>
                   )}
                 </button>
@@ -863,9 +864,9 @@ export function InspectorPanel() {
                         <div className="text-xs font-semibold text-neutral-950 leading-snug break-words">
                           {pDef?.name ?? p.partTypeId}
                         </div>
-                        {(pDef?.elementId || pDef?.designId) && (
+                        {pDef && (
                           <div className="text-[10px] font-mono text-neutral-500">
-                            #{pDef.elementId ?? pDef.designId}
+                            {formatPartCode(pDef, p.color)}
                           </div>
                         )}
                       </div>
@@ -1002,16 +1003,9 @@ export function InspectorPanel() {
                 {def.name}
               </h2>
             </div>
-            {(() => {
-              const displayElementId = getElementIdForPartColor(def, selected.color);
-              if (!displayElementId && !def.designId) return null;
-              return (
-                <p className="text-[10px] font-mono text-neutral-500 mt-0.5">
-                  {displayElementId ? `#${displayElementId}` : ''}
-                  {displayElementId && def.designId ? ` (${def.designId})` : def.designId ? `#${def.designId}` : ''}
-                </p>
-              );
-            })()}
+            <p className="text-[10px] font-mono text-neutral-500 mt-0.5">
+              {formatPartCode(def, selected.color)}
+            </p>
           </div>
           {selected.grounded && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-900 text-white border border-neutral-900 text-[10px] font-medium shrink-0">
@@ -1160,7 +1154,7 @@ export function InspectorPanel() {
               <div className="flex items-center justify-between text-xs font-semibold text-neutral-800 mb-1.5">
                 <span>パーツカラー ({availableColors.length}色)</span>
                 <span className="font-mono text-[11px] text-neutral-500 truncate max-w-[140px]">
-                  {colorInfo ? `${colorInfo.code} (${colorInfo.name})` : selected.color}
+                  {colorInfo ? `${colorInfo.legoColorId} ${colorInfo.code} (${colorInfo.name})` : selected.color}
                 </span>
               </div>
               <div className="grid grid-cols-8 gap-1">
@@ -1168,7 +1162,7 @@ export function InspectorPanel() {
                   <button
                     key={c.code}
                     type="button"
-                    title={`${c.code} - ${c.name}`}
+                    title={`${c.legoColorId} - ${c.name} (${c.code})`}
                     onClick={() => updatePartColor(selected.instanceId, c.hex)}
                     className={`h-5 rounded border transition-transform cursor-pointer ${
                       selected.color.toUpperCase() === c.hex.toUpperCase()
@@ -1493,7 +1487,7 @@ export function InspectorPanel() {
                           ) : (
                             swapOptions.map((opt) => (
                               <option key={opt.id} value={opt.id}>
-                                {opt.name}
+                                {opt.name} ({getShapeDesignId(opt)})
                               </option>
                             ))
                           )}

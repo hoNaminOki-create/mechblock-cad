@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Anchor, Play } from 'lucide-react';
-import { PARTS_CATALOG } from '../catalog/partsCatalog';
+import { formatPartCode, PARTS_CATALOG } from '../catalog/partsCatalog';
 import { findMeshedGearPartners } from '../engine/gearMesh';
 import { sanitizeJointTypeForConnectors } from '../engine/kinematicsSolver';
 import { useCadStore } from '../store/useCadStore';
@@ -340,7 +340,7 @@ export function AssemblyGraphView() {
                   ? editExistingJoint(part.instanceId)
                   : startMovingPart(part.instanceId, 'click')
               }
-              title={`${def?.name ?? part.partTypeId}${def?.elementId ? ` #${def.elementId}` : def?.designId ? ` #${def.designId}` : ''} — クリック選択 / Shift複数選択 / ダブルクリック編集`}
+              title={`${def?.name ?? part.partTypeId}${def ? ` (${formatPartCode(def, part.color)})` : ''} — クリック選択 / Shift複数選択 / ダブルクリック編集`}
               style={{
                 left: x,
                 top: y,
@@ -361,9 +361,9 @@ export function AssemblyGraphView() {
                 <div className="text-[10px] font-medium truncate leading-tight">
                   {def?.name ?? part.partTypeId}
                 </div>
-                {(def?.elementId || def?.designId) && (
+                {def && (
                   <div className="text-[8px] text-neutral-500 truncate leading-tight font-mono">
-                    #{def.elementId ?? def.designId}
+                    {formatPartCode(def, part.color)}
                   </div>
                 )}
               </div>

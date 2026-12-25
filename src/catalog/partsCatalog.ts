@@ -24,33 +24,87 @@ export interface ColorOption {
   code: string;
   name: string;
   hex: string;
+  legoColorId: string;
 }
 
 export const PART_COLORS: ColorOption[] = [
-  { code: 'DBG', name: 'Dark Bluish Gray', hex: '#6C6E68' },
-  { code: 'LBG', name: 'Light Bluish Gray', hex: '#A0A5A9' },
-  { code: 'BLK', name: 'Black', hex: '#1B2A34' },
-  { code: 'WHT', name: 'White', hex: '#F4F4F4' },
-  { code: 'RED', name: 'Red', hex: '#C91A09' },
-  { code: 'BLU', name: 'Blue', hex: '#0055BF' },
-  { code: 'YEL', name: 'Yellow', hex: '#F2CD37' },
-  { code: 'ORG', name: 'Orange', hex: '#FE8A18' },
-  { code: 'LIM', name: 'Lime', hex: '#BBE90B' },
-  { code: 'TAN', name: 'Tan', hex: '#E4CD9E' },
-  { code: 'DTN', name: 'Dark Tan', hex: '#958A73' },
-  { code: 'RBR', name: 'Reddish Brown', hex: '#582A12' },
-  { code: 'DRD', name: 'Dark Red', hex: '#720E0F' },
-  { code: 'DBL', name: 'Dark Blue', hex: '#0A3463' },
-  { code: 'GRN', name: 'Green', hex: '#237841' },
-  { code: 'AZR', name: 'Medium Azure', hex: '#36AEBF' },
+  { code: 'DBG', name: 'Dark Bluish Gray', hex: '#6C6E68', legoColorId: '199' },
+  { code: 'LBG', name: 'Light Bluish Gray', hex: '#A0A5A9', legoColorId: '194' },
+  { code: 'BLK', name: 'Black', hex: '#1B2A34', legoColorId: '26' },
+  { code: 'WHT', name: 'White', hex: '#F4F4F4', legoColorId: '1' },
+  { code: 'RED', name: 'Red', hex: '#C91A09', legoColorId: '21' },
+  { code: 'BLU', name: 'Blue', hex: '#0055BF', legoColorId: '23' },
+  { code: 'YEL', name: 'Yellow', hex: '#F2CD37', legoColorId: '24' },
+  { code: 'ORG', name: 'Orange', hex: '#FE8A18', legoColorId: '106' },
+  { code: 'LIM', name: 'Lime', hex: '#BBE90B', legoColorId: '119' },
+  { code: 'TAN', name: 'Tan', hex: '#E4CD9E', legoColorId: '5' },
+  { code: 'DTN', name: 'Dark Tan', hex: '#958A73', legoColorId: '138' },
+  { code: 'RBR', name: 'Reddish Brown', hex: '#582A12', legoColorId: '192' },
+  { code: 'DRD', name: 'Dark Red', hex: '#720E0F', legoColorId: '154' },
+  { code: 'DBL', name: 'Dark Blue', hex: '#0A3463', legoColorId: '140' },
+  { code: 'GRN', name: 'Green', hex: '#237841', legoColorId: '28' },
+  { code: 'AZR', name: 'Medium Azure', hex: '#36AEBF', legoColorId: '322' },
 ];
 
 export const COLOR_BY_HEX: Record<string, ColorOption> = Object.fromEntries(
   PART_COLORS.map((c) => [c.hex.toUpperCase(), c]),
 );
 
+export const COLOR_BY_LEGO_ID: Record<string, ColorOption> = Object.fromEntries(
+  PART_COLORS.map((c) => [c.legoColorId, c]),
+);
+
 export function getColorByCode(code: string): ColorOption {
   return PART_COLORS.find((c) => c.code === code) ?? PART_COLORS[0];
+}
+
+/**
+ * Resolves a ColorOption by hex (`#1B2A34`), 3-letter code (`BLK`), or official LEGO Color ID (`26`).
+ */
+export function resolveColorOption(hexOrCode?: string): ColorOption | undefined {
+  if (!hexOrCode) return undefined;
+  const trimmed = hexOrCode.trim();
+  if (!trimmed) return undefined;
+  const upper = trimmed.toUpperCase();
+  if (upper.startsWith('#')) {
+    return COLOR_BY_HEX[upper];
+  }
+  return (
+    COLOR_BY_LEGO_ID[trimmed] ??
+    PART_COLORS.find((c) => c.code === upper)
+  );
+}
+
+/**
+ * Returns the canonical shape ID (`DesignID`) for a part definition.
+ * Falls back to `X0000` (using `catalogNumber`) or `def.id` when no official Design ID is set.
+ */
+export function getShapeDesignId(def: PartDefinition): string {
+  const raw = def.designId?.trim();
+  if (raw) return raw;
+  if (def.catalogNumber != null) {
+    return `X${String(def.catalogNumber).padStart(4, '0')}`;
+  }
+  return def.id;
+}
+
+/**
+ * Formats a part code using the `<DesignID>-<ColorID>` convention (e.g. `32140-106`).
+ */
+export function formatPartCode(def: PartDefinition, hexOrCode?: string): string {
+  const shapeId = getShapeDesignId(def);
+  const resolved = resolveColorOption(hexOrCode);
+  if (resolved) {
+    return `${shapeId}-${resolved.legoColorId}`;
+  }
+  if (hexOrCode && hexOrCode.trim().startsWith('#')) {
+    const hexSuffix = hexOrCode.trim().replace('#', '').toUpperCase();
+    if (hexSuffix) {
+      return `${shapeId}-${hexSuffix}`;
+    }
+  }
+  const fallback = getAvailableColorsForPart(def)[0] ?? PART_COLORS[0];
+  return `${shapeId}-${fallback.legoColorId}`;
 }
 
 /**
@@ -69,20 +123,27 @@ export function getElementIdForPartColor(def: PartDefinition, hexOrCode?: string
 }
 
 /**
- * Case-insensitive search matcher checking part name, id, designId, elementId,
- * all color-specific elementIdsByColor values, subcategory, and catalogNumber.
+ * Case-insensitive search matcher checking part name, id, `<DesignID>-<ColorID>`, designId,
+ * elementId, all color-specific elementIdsByColor values, subcategory, and catalogNumber.
  */
 export function searchMatchesPart(def: PartDefinition, queryLower: string): boolean {
   if (!queryLower) return true;
+  const shapeIdLower = getShapeDesignId(def).toLowerCase();
   if (
     def.name.toLowerCase().includes(queryLower) ||
     def.id.toLowerCase().includes(queryLower) ||
+    shapeIdLower.includes(queryLower) ||
     (def.elementId ?? '').toLowerCase().includes(queryLower) ||
     (def.designId ?? '').toLowerCase().includes(queryLower) ||
     (def.subcategory ?? '').toLowerCase().includes(queryLower) ||
     String(def.catalogNumber ?? '').includes(queryLower)
   ) {
     return true;
+  }
+  for (const c of getAvailableColorsForPart(def)) {
+    if (`${shapeIdLower}-${c.legoColorId}`.includes(queryLower)) {
+      return true;
+    }
   }
   if (def.elementIdsByColor) {
     for (const elId of Object.values(def.elementIdsByColor)) {

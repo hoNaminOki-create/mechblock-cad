@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   COLOR_BY_HEX,
+  formatPartCode,
   getAvailableColorsForPart,
   getDefaultColorHexForPart,
   PARTS_CATALOG,
@@ -75,7 +76,6 @@ export function LeftSidebar() {
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const isSearching = trimmedQuery.length > 0;
-  const isNumericSearch = isSearching && /\d/.test(trimmedQuery);
 
   const filteredParts = PARTS_LIST.filter((p) => {
     if (!isSearching) return true;
@@ -218,7 +218,7 @@ export function LeftSidebar() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="検索 (モーター, ゴム, タイヤ, 24T...)"
+            placeholder="検索 (32140-106, 32316, モーター...)"
             className="w-full pl-7 pr-2 py-1 text-[11px] bg-neutral-50 border border-neutral-300 rounded text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-red-600 focus:bg-white"
           />
         </div>
@@ -236,7 +236,7 @@ export function LeftSidebar() {
                 style={{ backgroundColor: activeColor }}
               />
               <span className="truncate font-mono text-[10px] font-semibold text-neutral-900">
-                {activeColorInfo ? `${activeColorInfo.code}` : activeColor}
+                {activeColorInfo ? `${activeColorInfo.legoColorId} ${activeColorInfo.code}` : activeColor}
               </span>
               <span className="text-[10px] text-neutral-500">({availableColors.length}色)</span>
             </span>
@@ -252,7 +252,7 @@ export function LeftSidebar() {
                 <button
                   key={c.code}
                   type="button"
-                  title={`${c.code} - ${c.name}`}
+                  title={`${c.legoColorId} - ${c.name} (${c.code})`}
                   onClick={() => setActiveColor(c.hex)}
                   className={`h-4 rounded border transition-transform cursor-pointer ${
                     activeColor.toUpperCase() === c.hex.toUpperCase()
@@ -306,10 +306,8 @@ export function LeftSidebar() {
                         )
                           ? activeColor
                           : getDefaultColorHexForPart(item);
-                        const partNumber = item.elementId ?? item.designId;
-                        const tooltip = partNumber
-                          ? `${item.name} #${partNumber}`
-                          : item.name;
+                        const partCode = formatPartCode(item, thumbColor);
+                        const tooltip = `${item.name} (${partCode})`;
                         return (
                           <div
                             key={item.id}
@@ -338,11 +336,9 @@ export function LeftSidebar() {
                             >
                               {item.name}
                             </span>
-                            {isNumericSearch && partNumber && (
-                              <span className="text-[9px] font-mono text-neutral-500 leading-none mt-0.5">
-                                #{partNumber}
-                              </span>
-                            )}
+                            <span className="text-[9px] font-mono text-neutral-500 leading-none mt-0.5">
+                              {partCode}
+                            </span>
                           </div>
                         );
                       })}

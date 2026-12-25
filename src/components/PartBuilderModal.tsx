@@ -227,12 +227,12 @@ export function PartBuilderModal() {
               </select>
             </label>
             <label className="space-y-1">
-              <span className="font-semibold text-neutral-700">Design ID (任意)</span>
+              <span className="font-semibold text-neutral-700">Design ID (任意・形状コード)</span>
               <input
                 type="text"
                 value={designId}
                 onChange={(e) => setDesignId(e.target.value)}
-                placeholder="例: 32316"
+                placeholder="例: 32316 (表示: 32316-194)"
                 className="w-full px-2 py-1.5 rounded border border-neutral-300 font-mono text-[11px]"
               />
             </label>

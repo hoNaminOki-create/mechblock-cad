@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { isHalfThicknessPart, PARTS_CATALOG, PARTS_LIST, searchMatchesPart } from '../../catalog/partsCatalog';
+import {
+  formatPartCode,
+  isHalfThicknessPart,
+  PART_COLORS,
+  PARTS_CATALOG,
+  PARTS_LIST,
+  searchMatchesPart,
+} from '../../catalog/partsCatalog';
 import { getPartAccentMeshes, getPartGeometry } from '../../scene/partGeometries';
 import {
   computeFlushPinSlideOffset,
@@ -564,5 +571,52 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(maxNormalDiffAtSharedPos).toBeLessThan(0.01);
     cyl.dispose();
     merged.dispose();
+  });
+
+  it('assigns unique official LEGO Color IDs and formats/searches parts as DesignID-ColorID', () => {
+    const expectedIds: Record<string, string> = {
+      DBG: '199',
+      LBG: '194',
+      BLK: '26',
+      WHT: '1',
+      RED: '21',
+      BLU: '23',
+      YEL: '24',
+      ORG: '106',
+      LIM: '119',
+      TAN: '5',
+      DTN: '138',
+      RBR: '192',
+      DRD: '154',
+      DBL: '140',
+      GRN: '28',
+      AZR: '322',
+    };
+    const seenIds = new Set<string>();
+    for (const c of PART_COLORS) {
+      expect(c.legoColorId).toBe(expectedIds[c.code]);
+      expect(seenIds.has(c.legoColorId)).toBe(false);
+      seenIds.add(c.legoColorId);
+    }
+
+    expect(formatPartCode(PARTS_CATALOG.beam_2x4_L, '#1B2A34')).toBe('32140-26');
+    expect(formatPartCode(PARTS_CATALOG.beam_2x4_L, '#FE8A18')).toBe('32140-106');
+    expect(formatPartCode(PARTS_CATALOG.beam_5L, '#A0A5A9')).toBe('32316-194');
+    expect(formatPartCode(PARTS_CATALOG.pin_3L, '#0055BF')).toBe('6558-23');
+    const nxtMotor = PARTS_CATALOG.motor_nxt ?? PARTS_CATALOG.motor_nxt_servo;
+    expect(formatPartCode(nxtMotor, '#F4F4F4')).toBe('53787-1');
+
+    for (const part of PARTS_LIST) {
+      const code = formatPartCode(part);
+      expect(code, `Invalid code for ${part.id}: ${code}`).toMatch(/^[^-\s]+(?:-[^-\s]+)*-\d+$/);
+      expect(code).not.toContain('undefined');
+    }
+
+    expect(searchMatchesPart(PARTS_CATALOG.beam_2x4_L, '32140-106')).toBe(true);
+    expect(searchMatchesPart(PARTS_CATALOG.beam_2x4_L, '32140-26')).toBe(true);
+    expect(searchMatchesPart(PARTS_CATALOG.pin_3L, '6558-23')).toBe(true);
+    // Preserve legacy designId & elementId search
+    expect(searchMatchesPart(PARTS_CATALOG.beam_2x4_L, '32140')).toBe(true);
+    expect(searchMatchesPart(PARTS_CATALOG.beam_2x4_L, '4508664')).toBe(true);
   });
 });
