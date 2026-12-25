@@ -25,6 +25,8 @@ export interface ColorOption {
   name: string;
   hex: string;
   legoColorId: string;
+  transparent?: boolean;
+  opacity?: number;
 }
 
 export const PART_COLORS: ColorOption[] = [
@@ -44,7 +46,18 @@ export const PART_COLORS: ColorOption[] = [
   { code: 'DBL', name: 'Dark Blue', hex: '#0A3463', legoColorId: '140' },
   { code: 'GRN', name: 'Green', hex: '#237841', legoColorId: '28' },
   { code: 'AZR', name: 'Medium Azure', hex: '#36AEBF', legoColorId: '322' },
+  // Official LEGO Translucent colors
+  { code: 'TCL', name: 'Trans-Clear', hex: '#EEF6FF', legoColorId: '40', transparent: true, opacity: 0.45 },
+  { code: 'TRD', name: 'Trans-Red', hex: '#E01B24', legoColorId: '41', transparent: true, opacity: 0.62 },
+  { code: 'TOR', name: 'Trans-Orange', hex: '#F08F1C', legoColorId: '182', transparent: true, opacity: 0.62 },
+  { code: 'TNO', name: 'Trans-Neon Orange', hex: '#FF800D', legoColorId: '47', transparent: true, opacity: 0.65 },
+  { code: 'TYL', name: 'Trans-Yellow', hex: '#F5CD2F', legoColorId: '44', transparent: true, opacity: 0.62 },
+  { code: 'TGN', name: 'Trans-Bright Green', hex: '#48C774', legoColorId: '311', transparent: true, opacity: 0.62 },
+  { code: 'TBL', name: 'Trans-Light Blue', hex: '#7CE0F4', legoColorId: '42', transparent: true, opacity: 0.62 },
+  { code: 'TDB', name: 'Trans-Dark Blue', hex: '#1A45B8', legoColorId: '43', transparent: true, opacity: 0.62 },
 ];
+
+export const TRANSLUCENT_COLOR_CODES = ['TCL', 'TRD', 'TOR', 'TNO', 'TYL', 'TGN', 'TBL', 'TDB'] as const;
 
 export const COLOR_BY_HEX: Record<string, ColorOption> = Object.fromEntries(
   PART_COLORS.map((c) => [c.hex.toUpperCase(), c]),
@@ -53,6 +66,16 @@ export const COLOR_BY_HEX: Record<string, ColorOption> = Object.fromEntries(
 export const COLOR_BY_LEGO_ID: Record<string, ColorOption> = Object.fromEntries(
   PART_COLORS.map((c) => [c.legoColorId, c]),
 );
+
+export function isTranslucentColorHex(hex?: string): boolean {
+  if (!hex) return false;
+  return Boolean(COLOR_BY_HEX[hex.trim().toUpperCase()]?.transparent);
+}
+
+export function getColorOpacity(hex?: string): number {
+  if (!hex) return 1;
+  return COLOR_BY_HEX[hex.trim().toUpperCase()]?.opacity ?? 1;
+}
 
 export function getColorByCode(code: string): ColorOption {
   return PART_COLORS.find((c) => c.code === code) ?? PART_COLORS[0];
@@ -292,7 +315,7 @@ function getAuthenticColorCodes(def: PartDefinition): string[] {
       return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'LIM', 'GRN', 'AZR', 'DRD', 'DBL'];
     case 'brick':
     case 'system':
-      return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'TAN', 'GRN', 'RBR'];
+      return ['DBG', 'LBG', 'BLK', 'WHT', 'RED', 'BLU', 'YEL', 'ORG', 'TAN', 'GRN', 'RBR', ...TRANSLUCENT_COLOR_CODES];
     case 'frame':
       return ['LBG', 'DBG', 'BLK', 'YEL', 'RED', 'WHT'];
     case 'connector':
@@ -303,7 +326,7 @@ function getAuthenticColorCodes(def: PartDefinition): string[] {
       }
       return ['LBG', 'DBG', 'BLK', 'WHT', 'YEL', 'RED'];
     case 'panel':
-      return ['ORG', 'RED', 'BLU', 'YEL', 'BLK', 'WHT', 'LIM', 'DBG', 'LBG', 'GRN', 'AZR', 'DRD', 'DBL'];
+      return ['ORG', 'RED', 'BLU', 'YEL', 'BLK', 'WHT', 'LIM', 'DBG', 'LBG', 'GRN', 'AZR', 'DRD', 'DBL', ...TRANSLUCENT_COLOR_CODES];
     case 'electronics':
       if (def.id.startsWith('pneumatic_')) {
         return ['YEL', 'DBG', 'LBG', 'BLK', 'BLU'];

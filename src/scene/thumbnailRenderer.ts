@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  COLOR_BY_HEX,
   getEdgeColorForPartColor,
   isDarkColorHex,
   isRubberPart,
@@ -93,6 +94,8 @@ function getMaterial(color: string, isRubber: boolean): THREE.Material {
   const key = `${resolvedColor.toUpperCase()}_${isRubber ? 'R' : 'P'}`;
   const cached = materialCache.get(key);
   if (cached) return cached;
+  const colorOpt = COLOR_BY_HEX[resolvedColor.toUpperCase()];
+  const isTrans = !isRubber && Boolean(colorOpt?.transparent);
   const mat = isRubber
     ? new THREE.MeshStandardMaterial({
         color: resolvedColor,
@@ -101,8 +104,11 @@ function getMaterial(color: string, isRubber: boolean): THREE.Material {
       })
     : new THREE.MeshStandardMaterial({
         color: resolvedColor,
-        roughness: 0.34,
-        metalness: 0.04,
+        roughness: isTrans ? 0.12 : 0.34,
+        metalness: isTrans ? 0.02 : 0.04,
+        transparent: isTrans,
+        opacity: isTrans ? (colorOpt?.opacity ?? 0.62) : 1,
+        depthWrite: !isTrans,
       });
   materialCache.set(key, mat);
   return mat;

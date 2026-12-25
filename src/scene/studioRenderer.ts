@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
+  COLOR_BY_HEX,
   getEdgeColorForPartColor,
   isDarkColorHex,
   isRubberPart,
@@ -160,13 +161,18 @@ function buildStudioRig(
 
     const geom = getPartGeometry(part.partTypeId);
     const rubber = isRubberPart(def);
+    const colorOpt = COLOR_BY_HEX[part.color.toUpperCase()];
+    const isTrans = !rubber && Boolean(colorOpt?.transparent);
     const mat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(part.color),
-      roughness: rubber ? 0.92 : 0.28,
+      roughness: rubber ? 0.92 : isTrans ? 0.1 : 0.28,
       metalness: rubber ? 0.0 : 0.02,
-      clearcoat: rubber ? 0 : 0.38,
-      clearcoatRoughness: rubber ? 0.9 : 0.24,
-      envMapIntensity: rubber ? 0.2 : 0.45,
+      clearcoat: rubber ? 0 : isTrans ? 0.85 : 0.38,
+      clearcoatRoughness: rubber ? 0.9 : isTrans ? 0.08 : 0.24,
+      envMapIntensity: rubber ? 0.2 : isTrans ? 0.6 : 0.45,
+      transparent: isTrans,
+      opacity: isTrans ? (colorOpt?.opacity ?? 0.62) : 1,
+      depthWrite: !isTrans,
     });
     disposables.push(mat);
 

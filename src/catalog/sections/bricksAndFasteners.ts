@@ -171,8 +171,8 @@ const SYSTEM_PLATES_AND_SLOPES_42088: PartDefinition[] = [
     elementIdsByColor: { BLU: '6055065' },
     subcategory: SUB_SYSTEM,
     connectors: [
-      antiStudConn('anti_0', '裏面 #1', [-0.5 * STUD_PITCH, -3.2, 0]),
-      antiStudConn('anti_1', '裏面 #2', [0.5 * STUD_PITCH, -3.2, 0]),
+      antiStudConn('anti_0', '裏面 #1 (前端)', [0.5 * STUD_PITCH, -3.2, 0]),
+      antiStudConn('anti_1', '裏面 #2 (段差側)', [-0.5 * STUD_PITCH, 0, 0]),
     ],
     geometrySpec: { kind: 'slope_curved_1x2' },
   },

@@ -253,14 +253,23 @@ export function LeftSidebar() {
                 <button
                   key={c.code}
                   type="button"
-                  title={`${c.legoColorId} - ${c.name} (${c.code})`}
+                  title={`${c.legoColorId} - ${c.name} (${c.code})${c.transparent ? ' (半透明)' : ''}`}
                   onClick={() => setActiveColor(c.hex)}
                   className={`h-4 rounded border transition-transform cursor-pointer ${
                     activeColor.toUpperCase() === c.hex.toUpperCase()
                       ? 'border-red-600 scale-110 ring-2 ring-red-600/30'
                       : 'border-neutral-300 hover:scale-105'
                   }`}
-                  style={{ backgroundColor: c.hex }}
+                  style={
+                    c.transparent
+                      ? {
+                          backgroundColor: c.hex,
+                          backgroundImage:
+                            `linear-gradient(${c.hex}a6, ${c.hex}a6), repeating-conic-gradient(#cbd5e1 0% 25%, #ffffff 0% 50%)`,
+                          backgroundSize: 'auto, 6px 6px',
+                        }
+                      : { backgroundColor: c.hex }
+                  }
                 />
               ))}
             </div>

@@ -3,6 +3,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  COLOR_BY_HEX,
   getEdgeColorForPartColor,
   isMotorPart,
   isRubberPart,
@@ -493,17 +494,23 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
             emissive={emissiveColor}
             emissiveIntensity={emissiveIntensity}
           />
-        ) : (
-          <meshStandardMaterial
-            color={isColliding ? '#f87171' : displayColor}
-            roughness={0.34}
-            metalness={0.04}
-            transparent={isBeingMoved}
-            opacity={isBeingMoved ? 0.2 : 1}
-            emissive={emissiveColor}
-            emissiveIntensity={emissiveIntensity}
-          />
-        )}
+        ) : (() => {
+          const colorOpt = COLOR_BY_HEX[part.color.toUpperCase()];
+          const isTrans = Boolean(colorOpt?.transparent);
+          const baseOpacity = colorOpt?.opacity ?? 1;
+          return (
+            <meshStandardMaterial
+              color={isColliding ? '#f87171' : displayColor}
+              roughness={isTrans ? 0.12 : 0.34}
+              metalness={isTrans ? 0.02 : 0.04}
+              transparent={isBeingMoved || isTrans}
+              opacity={isBeingMoved ? 0.2 : baseOpacity}
+              depthWrite={!isBeingMoved && !isTrans}
+              emissive={emissiveColor}
+              emissiveIntensity={emissiveIntensity}
+            />
+          );
+        })()}
         {showEdges && !isBeingMoved && (
           <Edges
             threshold={isRubber ? 50 : 42}

@@ -564,6 +564,7 @@ function getEffectiveJointType(
   def: PartDefinition | undefined,
   parentConnDef?: ConnectorDef,
   myConnDef?: ConnectorDef,
+  parentDef?: PartDefinition,
 ): JointType {
   const isPinMate =
     (parentConnDef?.type === 'PIN' && myConnDef?.type === 'PIN_HOLE') ||
@@ -578,7 +579,9 @@ function getEffectiveJointType(
         : parentConnDef?.type === 'WHEEL_RIM' || myConnDef?.type === 'TIRE_BORE'
           ? 'rigid'
           : isPinMate
-            ? 'revolute'
+            ? isFrictionPinJoint(parentDef, parentConnDef, def, myConnDef)
+              ? 'rigid'
+              : 'revolute'
             : def?.category === 'pin'
               ? 'rigid'
               : 'revolute';
@@ -1497,6 +1500,164 @@ function propagateGearTrainDeltas(
   return propagatedAny;
 }
 
+function collectSubtreeIdsLocal(
+  parts: Record<string, PlacedPart>,
+  rootId: string,
+): Set<string> {
+  const result = new Set<string>([rootId]);
+  const queue = [rootId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const p of Object.values(parts)) {
+      if (p.parentConnection?.parentInstanceId === cur && !result.has(p.instanceId)) {
+        result.add(p.instanceId);
+        queue.push(p.instanceId);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Synchronously rotates any other coaxial revolute/cylindrical joints that belong to the same
+ * closed-loop coupled assembly (bridged by secondaryConstraints) so multi-hinge assemblies
+ * sharing one axis rotate rigidly without distorting their shape.
+ */
+export function propagateCoaxialHingeDelta(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  changedInstanceId: string,
+  deltaAngleRad: number,
+  baseSolvedScene?: SolvedScene,
+): { parts: Record<string, PlacedPart>; rotatedIds: Set<string> } {
+  const rotatedIds = new Set<string>([changedInstanceId]);
+  if (Math.abs(deltaAngleRad) < 1e-9) {
+    return { parts, rotatedIds };
+  }
+
+  const changedPart = parts[changedInstanceId];
+  const changedPc = changedPart?.parentConnection;
+  if (!changedPart || !changedPc) {
+    return { parts, rotatedIds };
+  }
+
+  const solved = baseSolvedScene ?? evaluateForwardKinematics(parts, catalog).solvedScene;
+  const pivotSolved = solved[changedPc.parentInstanceId]?.connectors[changedPc.parentConnectorId];
+  if (!pivotSolved) {
+    return { parts, rotatedIds };
+  }
+
+  const pivotPos = new THREE.Vector3(...pivotSolved.worldPosition);
+  const pivotAxis = new THREE.Vector3(...pivotSolved.worldAxis).normalize();
+  const changedSubtree = collectSubtreeIdsLocal(parts, changedInstanceId);
+
+  // Build undirected adjacency of secondaryConstraints bridging different parts
+  const secAdj = new Map<string, Set<string>>();
+  const addSecEdge = (a: string, b: string) => {
+    if (!secAdj.has(a)) secAdj.set(a, new Set());
+    if (!secAdj.has(b)) secAdj.set(b, new Set());
+    secAdj.get(a)!.add(b);
+    secAdj.get(b)!.add(a);
+  };
+  for (const p of Object.values(parts)) {
+    for (const sc of p.secondaryConstraints) {
+      addSecEdge(p.instanceId, sc.targetInstanceId);
+    }
+  }
+
+  // BFS from changedSubtree across secondaryConstraints (staying off grounded parts)
+  // to find all parts transitively coupled to changedSubtree via closed loops
+  const coupledIds = new Set<string>(changedSubtree);
+  const queue = Array.from(changedSubtree);
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const neighbors = secAdj.get(cur);
+    if (neighbors) {
+      for (const nb of neighbors) {
+        if (!coupledIds.has(nb) && !parts[nb]?.grounded) {
+          coupledIds.add(nb);
+          queue.push(nb);
+        }
+      }
+    }
+    // Also traverse tree edges that stay within the same branch (non-grounded)
+    const pCur = parts[cur];
+    if (pCur?.parentConnection) {
+      const pid = pCur.parentConnection.parentInstanceId;
+      const pParent = parts[pid];
+      if (pParent && !pParent.grounded && !coupledIds.has(pid)) {
+        const pConnSolved = solved[pid]?.connectors[pCur.parentConnection.parentConnectorId];
+        const isPivotOnSameAxis = (() => {
+          if (!pConnSolved) return false;
+          const op = new THREE.Vector3(...pConnSolved.worldPosition);
+          const oa = new THREE.Vector3(...pConnSolved.worldAxis).normalize();
+          if (Math.abs(oa.dot(pivotAxis)) <= GEAR_AXIS_PARALLEL_DOT) return false;
+          const d = op.sub(pivotPos);
+          d.addScaledVector(pivotAxis, -d.dot(pivotAxis));
+          return d.length() < 0.6;
+        })();
+        if (!isPivotOnSameAxis) {
+          coupledIds.add(pid);
+          queue.push(pid);
+        }
+      }
+    }
+    for (const child of Object.values(parts)) {
+      if (
+        child.parentConnection?.parentInstanceId === cur &&
+        !child.grounded &&
+        !coupledIds.has(child.instanceId)
+      ) {
+        coupledIds.add(child.instanceId);
+        queue.push(child.instanceId);
+      }
+    }
+  }
+
+  let workingParts: Record<string, PlacedPart> | null = null;
+  const diff = new THREE.Vector3();
+
+  for (const [otherId, otherPart] of Object.entries(parts)) {
+    if (otherId === changedInstanceId || otherPart.grounded) continue;
+    const otherPc = otherPart.parentConnection;
+    if (!otherPc) continue;
+    if (changedSubtree.has(otherId)) continue;
+    if (!coupledIds.has(otherId)) continue;
+
+    const otherDef = catalog[otherPart.partTypeId];
+    const otherParentDef = catalog[parts[otherPc.parentInstanceId]?.partTypeId ?? ''];
+    const otherParentConnDef = otherParentDef?.connectors.find((c) => c.id === otherPc.parentConnectorId);
+    const otherMyConnDef = otherDef?.connectors.find((c) => c.id === otherPc.myConnectorId);
+    const jt = getEffectiveJointType(otherPart, otherDef, otherParentConnDef, otherMyConnDef, otherParentDef);
+    if (jt !== 'revolute' && jt !== 'cylindrical') continue;
+
+    const otherPivotSolved = solved[otherPc.parentInstanceId]?.connectors[otherPc.parentConnectorId];
+    if (!otherPivotSolved) continue;
+
+    const otherPos = new THREE.Vector3(...otherPivotSolved.worldPosition);
+    const otherAxis = new THREE.Vector3(...otherPivotSolved.worldAxis).normalize();
+    const axisDot = pivotAxis.dot(otherAxis);
+    if (Math.abs(axisDot) <= GEAR_AXIS_PARALLEL_DOT) continue;
+
+    diff.subVectors(otherPos, pivotPos);
+    diff.addScaledVector(pivotAxis, -diff.dot(pivotAxis));
+    if (diff.length() >= 0.6) continue;
+
+    const axisSign = axisDot >= 0 ? 1 : -1;
+    if (!workingParts) workingParts = { ...parts };
+    workingParts[otherId] = {
+      ...otherPart,
+      parentConnection: {
+        ...otherPc,
+        angleOffset: normalizeAngle(otherPc.angleOffset + deltaAngleRad * axisSign),
+      },
+    };
+    rotatedIds.add(otherId);
+  }
+
+  return { parts: workingParts ?? parts, rotatedIds };
+}
+
 /**
  * Propagates a manual rotation delta applied to `changedInstanceId` (e.g., via Inspector slider)
  * to all meshing gears along connected parallel / bevel / worm gear trains.
@@ -2170,6 +2331,27 @@ export function computeAssembly(
           rotatedTargets.add(target.instanceId);
           lockPartAndAncestors(target.instanceId, workingParts, lockedInstanceIds);
           lockPartAndAncestors(part.instanceId, workingParts, lockedInstanceIds);
+
+          // Synchronously rotate any coaxial coupled hinges sharing the same rotation axis
+          const coaxial = propagateCoaxialHingeDelta(
+            workingParts,
+            catalog,
+            target.instanceId,
+            appliedDelta,
+            preDriverSolved,
+          );
+          if (coaxial.rotatedIds.size > 1) {
+            for (const coId of coaxial.rotatedIds) {
+              if (coId === target.instanceId) continue;
+              const coPc = coaxial.parts[coId]?.parentConnection;
+              if (coPc && workingParts[coId]?.parentConnection) {
+                workingParts[coId].parentConnection!.angleOffset = coPc.angleOffset;
+              }
+              rotatedTargets.add(coId);
+              drivenDeltas[coId] = (drivenDeltas[coId] ?? 0) + appliedDelta;
+              lockPartAndAncestors(coId, workingParts, lockedInstanceIds);
+            }
+          }
         }
       }
     }

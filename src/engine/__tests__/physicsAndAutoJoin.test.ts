@@ -385,7 +385,7 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
     const bId = useCadStore.getState().selectedInstanceId!;
     store.attachPartToConnector(bId, 'hole_1', 'pin_2L', BLK, { myConnectorId: 'pin_a' });
     const pinId = useCadStore.getState().selectedInstanceId!;
-    expect(useCadStore.getState().parts[pinId].parentConnection?.jointType).toBe('revolute');
+    expect(useCadStore.getState().parts[pinId].parentConnection?.jointType).toBe('rigid');
   });
 
   // 3. Gear Meshing (Tooth-to-Valley Alignment, Manual Rotate, Drag IK, 90° Bevel & Worm)
@@ -672,9 +672,11 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
   it('seats beams flush on pins (0mm offset, 8mm Z gap) and omits pin_a on bush head', () => {
     expect(PARTS_CATALOG.pin_3L_bush.connectors.some((c) => c.id === 'pin_a')).toBe(false);
     expect(PARTS_CATALOG.pin_3L_bush.connectors.map((c) => c.id)).toEqual([
+      'bush_axle_hole',
       'pin_mid',
       'pin_b',
     ]);
+    expect(PARTS_CATALOG.pin_3L_bush.connectors[0].type).toBe('AXLE_HOLE');
 
     const store = useCadStore.getState();
     store.addRootPart('beam_5L', DBG, [0, 0, 0]);

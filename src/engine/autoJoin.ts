@@ -40,6 +40,10 @@ function isHoleType(t: ConnectorType): boolean {
   return t === 'PIN_HOLE' || t === 'AXLE_HOLE';
 }
 
+function isStudType(t: ConnectorType): boolean {
+  return t === 'STUD' || t === 'ANTI_STUD';
+}
+
 function makeOccKey(instanceId: string, connectorId: string): string {
   return `${instanceId}::${connectorId}`;
 }
@@ -79,7 +83,12 @@ function inferAutoJointType(
   if (fastenerType === 'AXLE' && holeType === 'PIN_HOLE') {
     return 'cylindrical';
   }
-  if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') return 'revolute';
+  if (fastenerType === 'STUD' || fastenerType === 'ANTI_STUD' || holeType === 'STUD' || holeType === 'ANTI_STUD') {
+    return 'rigid';
+  }
+  if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') {
+    return fastenerDef?.friction === true ? 'rigid' : 'revolute';
+  }
   return 'revolute';
 }
 
@@ -97,6 +106,12 @@ function snapAutoConnectionOffsets(
   let slideOffset = rawSlide;
   let angleOffset = rawAngle;
 
+  if (fastenerType === 'STUD' || fastenerType === 'ANTI_STUD' || holeType === 'STUD' || holeType === 'ANTI_STUD') {
+    return {
+      angleOffset: Math.round(rawAngle / (Math.PI / 2)) * (Math.PI / 2),
+      slideOffset: 0,
+    };
+  }
   if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') {
     if (pinConnDef && holeDef) {
       const flush = computeFlushPinSlideOffset(pinConnDef, holeDef, pinIsParent);
@@ -177,7 +192,7 @@ export function autoJoinNearbyFasteners(
     if (!partA || !solvedA || !defA) continue;
 
     for (const connDefA of defA.connectors) {
-      if (!isFastenerType(connDefA.type) && !isHoleType(connDefA.type)) continue;
+      if (!isFastenerType(connDefA.type) && !isHoleType(connDefA.type) && !isStudType(connDefA.type)) continue;
       if (occupied.has(makeOccKey(targetId, connDefA.id))) continue;
 
       const connA = solvedA.connectors[connDefA.id];
@@ -269,11 +284,14 @@ export function autoJoinNearbyFasteners(
           if (occupied.has(makeOccKey(otherId, connDefB.id))) continue;
           if (!areJointConnectorsCompatible(connA.type, connDefB.type)) continue;
 
-          // Ensure strictly one fastener (PIN/AXLE) and one hole (PIN_HOLE/AXLE_HOLE)
+          // Ensure strictly one fastener<->hole OR one STUD<->ANTI_STUD pair
           const oneFastenerOneHole =
             (isFastenerType(connA.type) && isHoleType(connDefB.type)) ||
             (isHoleType(connA.type) && isFastenerType(connDefB.type));
-          if (!oneFastenerOneHole) continue;
+          const oneStudOneAntiStud =
+            (connA.type === 'STUD' && connDefB.type === 'ANTI_STUD') ||
+            (connA.type === 'ANTI_STUD' && connDefB.type === 'STUD');
+          if (!oneFastenerOneHole && !oneStudOneAntiStud) continue;
 
           const connB = solvedB.connectors[connDefB.id];
           if (!connB) continue;
@@ -284,11 +302,13 @@ export function autoJoinNearbyFasteners(
           pB.set(...connB.worldPosition);
           diff.subVectors(pB, pA);
           const axial = Math.abs(diff.dot(axA));
-          if (axial > AXIAL_TOL_MM) continue;
+          const axialLimit = oneStudOneAntiStud ? 2.5 : AXIAL_TOL_MM;
+          if (axial > axialLimit) continue;
 
           diff.addScaledVector(axA, -diff.dot(axA));
           const radial = diff.length();
-          if (radial > RADIAL_TOL_MM) continue;
+          const radialLimit = oneStudOneAntiStud ? 2.5 : RADIAL_TOL_MM;
+          if (radial > radialLimit) continue;
 
           const distSq = radial * radial + axial * axial * 0.25;
           if (!bestCandidate || distSq < bestCandidate.distSq) {
@@ -304,13 +324,13 @@ export function autoJoinNearbyFasteners(
 
       if (!bestCandidate) continue;
 
-      const aIsFastener = isFastenerType(connA.type);
-      const fastenerId = aIsFastener ? targetId : bestCandidate.otherId;
-      const fastenerConnId = aIsFastener ? connDefA.id : bestCandidate.otherConnId;
-      const fastenerType = aIsFastener ? connA.type : bestCandidate.otherType;
-      const holeId = aIsFastener ? bestCandidate.otherId : targetId;
-      const holeConnId = aIsFastener ? bestCandidate.otherConnId : connDefA.id;
-      const holeType = aIsFastener ? bestCandidate.otherType : connA.type;
+      const aIsPrimary = isFastenerType(connA.type) || connA.type === 'STUD';
+      const fastenerId = aIsPrimary ? targetId : bestCandidate.otherId;
+      const fastenerConnId = aIsPrimary ? connDefA.id : bestCandidate.otherConnId;
+      const fastenerType = aIsPrimary ? connA.type : bestCandidate.otherType;
+      const holeId = aIsPrimary ? bestCandidate.otherId : targetId;
+      const holeConnId = aIsPrimary ? bestCandidate.otherConnId : connDefA.id;
+      const holeType = aIsPrimary ? bestCandidate.otherType : connA.type;
 
       const fastenerTree = getTreeComponentIds(workingParts, fastenerId);
       const holeTree = getTreeComponentIds(workingParts, holeId);

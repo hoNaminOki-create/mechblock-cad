@@ -3779,21 +3779,32 @@ function createCheeseSlopeGeometry(insetMm: number): THREE.BufferGeometry {
 }
 
 function createCurvedSlope1x2Geometry(insetMm: number): THREE.BufferGeometry {
+  // Authentic LEGO 11477 (2x1 curved slope with stepped underside on rear half)
   const hw = Math.max(2.0, STUD_PITCH - 0.1 - insetMm);
   const hd = Math.max(1.2, 3.9 - insetMm);
+  const yBottom = -3.2 + insetMm;
+  const yStep = 0 + insetMm * 0.5;
+  const yFrontTop = -1.6;
+  const yRearTop = 3.2 - insetMm;
+
   const s = new THREE.Shape();
-  s.moveTo(-hw, -3.2 + insetMm);
-  s.lineTo(hw, -3.2 + insetMm);
-  s.lineTo(hw, -1.4);
+  // Front low half bottom -> front vertical lip
+  s.moveTo(0, yBottom);
+  s.lineTo(hw, yBottom);
+  s.lineTo(hw, yFrontTop);
+  // Smooth convex upper slope from front (+hw, -1.6) to rear (-hw, +3.2)
   const steps = insetMm > 0 ? 8 : 20;
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const x = hw - t * (hw * 2);
-    const y = -1.4 + Math.sin(t * Math.PI * 0.5) * (4.6 - insetMm);
+    const y = yFrontTop + Math.sin(t * Math.PI * 0.5) * (yRearTop - yFrontTop);
     s.lineTo(x, y);
   }
-  s.lineTo(-hw, -3.2 + insetMm);
+  // Stepped rear underside: rear vertical wall down to y=0, step horizontally to x=0, then down to y=-3.2
+  s.lineTo(-hw, yStep);
+  s.lineTo(0, yStep);
   s.closePath();
+
   const g = new THREE.ExtrudeGeometry(s, { depth: hd * 2, bevelEnabled: false, curveSegments: 12 });
   g.translate(0, 0, -hd);
   return g;

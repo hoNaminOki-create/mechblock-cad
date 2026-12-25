@@ -1526,6 +1526,18 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
               lengthStuds: 1,
             }),
           );
+        } else {
+          // Bush head accepts AXLE only (LEGO 32054 / 6143033)
+          connectors.push(
+            createConnectorFromStuds({
+              id: 'bush_axle_hole',
+              label: 'ブッシュ軸穴 (-8mm・アクスル専用)',
+              type: 'AXLE_HOLE',
+              posStuds: [0, 0, -1],
+              direction: [0, 0, -1],
+              up: [0, 1, 0],
+            }),
+          );
         }
         connectors.push(
           createConnectorFromStuds({

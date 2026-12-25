@@ -38,6 +38,7 @@ import {
   findBestMultiPinAngleOffset,
   getDriverLimitsDeg,
   isFastenerOutOfHole,
+  propagateCoaxialHingeDelta,
   propagateManualGearDelta,
   resolveCoaxialDriveTarget,
   sanitizeJointTypeForConnectors,
@@ -1303,6 +1304,8 @@ function inferDefaultJointType(
     (conn1Type === 'PIN' && conn2Type === 'PIN_HOLE') ||
     (conn1Type === 'PIN_HOLE' && conn2Type === 'PIN')
   ) {
+    const pinDef = conn1Type === 'PIN' ? part1Def : part2Def;
+    if (pinDef?.friction === true) return 'rigid';
     return 'revolute';
   }
   return 'revolute';
@@ -3232,7 +3235,7 @@ export const useCadStore = create<CadState>((set, get) => ({
             desiredSlide,
             desiredFlipped,
           )
-        : { slideOffset: desiredSlide, flipped: desiredFlipped, hasCollision: false };
+        : { slideOffset: desiredSlide, flipped: desiredFlipped, angleOffset: desiredAngle, hasCollision: false };
 
     if (
       state.interferenceEnabled &&
@@ -3251,7 +3254,8 @@ export const useCadStore = create<CadState>((set, get) => ({
     state.pushHistorySnapshot();
     const instanceId = createInstanceId(childDef.category);
 
-    let resolvedAngle = desiredAngle;
+    let resolvedAngle =
+      overrides?.angleOffset === undefined ? resolvedOffset.angleOffset : desiredAngle;
     let multiPinMatched = 1;
     const isMultiPinToHole =
       childDef.connectors.filter((c) => c.type === 'PIN').length >= 2 &&
@@ -3391,9 +3395,17 @@ export const useCadStore = create<CadState>((set, get) => ({
         patch.angleOffset !== undefined
           ? patch.angleOffset - current.parentConnection.angleOffset
           : 0;
-      const lockedForCompute =
-        Math.abs(deltaAngle) > 1e-7 ? new Set<string>([instanceId]) : undefined;
+      let lockedForCompute: Set<string> | undefined;
       if (Math.abs(deltaAngle) > 1e-7) {
+        const coaxial = propagateCoaxialHingeDelta(
+          nextParts,
+          PARTS_CATALOG,
+          instanceId,
+          deltaAngle,
+          prev.computedAssembly.solvedScene,
+        );
+        nextParts = coaxial.parts;
+        lockedForCompute = new Set<string>(coaxial.rotatedIds);
         nextParts = propagateManualGearDelta(nextParts, PARTS_CATALOG, instanceId, deltaAngle);
       }
 
@@ -3848,7 +3860,7 @@ export const useCadStore = create<CadState>((set, get) => ({
               baseSolvedScene: solvedScene,
             },
           )
-        : { slideOffset: desiredSlide, flipped: desiredFlipped, hasCollision: false };
+        : { slideOffset: desiredSlide, flipped: desiredFlipped, angleOffset: desiredAngle, hasCollision: false };
 
     if (
       state.interferenceEnabled &&
@@ -3871,7 +3883,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       nextParts = rerootSubtreeAt(nextParts, PARTS_CATALOG, movingId);
     }
 
-    let resolvedAngle = desiredAngle;
+    let resolvedAngle = resolvedOffset.angleOffset;
     let multiPinMatched = 1;
     const isMultiPinToHole =
       movingDef.connectors.filter((c) => c.type === 'PIN').length >= 2 &&
@@ -5449,7 +5461,7 @@ export const useCadStore = create<CadState>((set, get) => ({
                 }
               : undefined,
           )
-        : { slideOffset: slideOffsetMm, flipped, hasCollision: false };
+        : { slideOffset: slideOffsetMm, flipped, angleOffset: desiredAngle, hasCollision: false };
 
     let rigidDeltaMatrix: THREE.Matrix4 | null = null;
     if (!analysis.sameGroup) {

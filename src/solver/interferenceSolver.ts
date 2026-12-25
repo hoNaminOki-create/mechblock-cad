@@ -467,7 +467,7 @@ export function findCollisionFreeConnectorOffset(
   preferredSlide: number,
   preferredFlipped: boolean,
   movingGroup?: MovingGroupCollisionContext,
-): { slideOffset: number; flipped: boolean; hasCollision: boolean } {
+): { slideOffset: number; flipped: boolean; angleOffset: number; hasCollision: boolean } {
   const parentPart = parts[parentInstanceId];
   const parentDef = parentPart ? catalog[parentPart.partTypeId] : undefined;
   const childDef = catalog[candidatePartTypeId];
@@ -475,20 +475,22 @@ export function findCollisionFreeConnectorOffset(
   const myConn = childDef?.connectors.find((c) => c.id === myConnectorId);
 
   if (!parentPart || !parentConn || !myConn || !childDef || !parentDef) {
-    return { slideOffset: preferredSlide, flipped: preferredFlipped, hasCollision: false };
+    return { slideOffset: preferredSlide, flipped: preferredFlipped, angleOffset: preferredAngle, hasCollision: false };
   }
 
   const isPinHoleMate =
     (parentConn.type === 'PIN' && myConn.type === 'PIN_HOLE') ||
     (parentConn.type === 'PIN_HOLE' && myConn.type === 'PIN');
+  const isStudMate =
+    (parentConn.type === 'STUD' && myConn.type === 'ANTI_STUD') ||
+    (parentConn.type === 'ANTI_STUD' && myConn.type === 'STUD');
   const isNoSlideMate =
     (parentConn.type === 'WHEEL_RIM' && myConn.type === 'TIRE_BORE') ||
     (parentConn.type === 'TIRE_BORE' && myConn.type === 'WHEEL_RIM') ||
-    (parentConn.type === 'STUD' && myConn.type === 'ANTI_STUD') ||
-    (parentConn.type === 'ANTI_STUD' && myConn.type === 'STUD');
+    isStudMate;
 
   const eitherHalfThick = isHalfThicknessPart(parentDef) || isHalfThicknessPart(childDef);
-  const rawCandidates: { slideOffset: number; flipped: boolean }[] = [];
+  const rawCandidates: { slideOffset: number; flipped: boolean; angleOffset?: number }[] = [];
   if (isPinHoleMate) {
     const pinIsParent = parentConn.type === 'PIN';
     const flush = computeFlushPinSlideOffset(
@@ -514,6 +516,23 @@ export function findCollisionFreeConnectorOffset(
       { slideOffset: 0, flipped: preferredFlipped },
       { slideOffset: 0, flipped: !preferredFlipped },
     );
+  } else if (isStudMate) {
+    for (const rot of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      rawCandidates.push({
+        slideOffset: preferredSlide,
+        flipped: preferredFlipped,
+        angleOffset: preferredAngle + rot,
+      });
+    }
+    if (preferredFlipped) {
+      for (const rot of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        rawCandidates.push({
+          slideOffset: preferredSlide,
+          flipped: false,
+          angleOffset: preferredAngle + rot,
+        });
+      }
+    }
   } else if (isNoSlideMate) {
     rawCandidates.push(
       { slideOffset: preferredSlide, flipped: preferredFlipped },
@@ -542,7 +561,8 @@ export function findCollisionFreeConnectorOffset(
 
   const seen = new Set<string>();
   const candidates = rawCandidates.filter((c) => {
-    const k = `${c.slideOffset.toFixed(2)}_${c.flipped}`;
+    const ang = c.angleOffset ?? preferredAngle;
+    const k = `${c.slideOffset.toFixed(2)}_${c.flipped}_${ang.toFixed(3)}`;
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -558,6 +578,7 @@ export function findCollisionFreeConnectorOffset(
       movingGroup.baseSolvedScene[movingGroup.movingInstanceId]?.connectors[myConnectorId]?.worldMatrix;
 
     for (const cand of candidates) {
+      const candAngle = cand.angleOffset ?? preferredAngle;
       const testParts: Record<string, PlacedPart> = {};
       for (const [id, p] of Object.entries(rerootedBase)) {
         testParts[id] = {
@@ -579,7 +600,7 @@ export function findCollisionFreeConnectorOffset(
         parentInstanceId,
         parentConnectorId,
         myConnectorId,
-        angleOffset: preferredAngle,
+        angleOffset: candAngle,
         slideOffset: cand.slideOffset,
         flipped: cand.flipped,
       };
@@ -587,7 +608,7 @@ export function findCollisionFreeConnectorOffset(
         const deltaMat = computeConnectorSnapDelta(
           parentConnWorld,
           movingConnWorld,
-          preferredAngle,
+          candAngle,
           {
             slideOffsetMm: cand.slideOffset,
             flipZ: cand.flipped,
@@ -604,15 +625,16 @@ export function findCollisionFreeConnectorOffset(
       }
       const solved = solveSceneGraph(testParts, catalog);
       if (!hasGroupInterference(movingGroup.movingGroupIds, testParts, solved, catalog)) {
-        return { slideOffset: cand.slideOffset, flipped: cand.flipped, hasCollision: false };
+        return { slideOffset: cand.slideOffset, flipped: cand.flipped, angleOffset: candAngle, hasCollision: false };
       }
     }
 
-    return { slideOffset: preferredSlide, flipped: preferredFlipped, hasCollision: true };
+    return { slideOffset: preferredSlide, flipped: preferredFlipped, angleOffset: preferredAngle, hasCollision: true };
   }
 
   const tempId = '__collision_probe__';
   for (const cand of candidates) {
+    const candAngle = cand.angleOffset ?? preferredAngle;
     const testParts: Record<string, PlacedPart> = {
       ...parts,
       [tempId]: {
@@ -623,7 +645,7 @@ export function findCollisionFreeConnectorOffset(
           parentInstanceId,
           parentConnectorId,
           myConnectorId,
-          angleOffset: preferredAngle,
+          angleOffset: candAngle,
           slideOffset: cand.slideOffset,
           flipped: cand.flipped,
         },
@@ -632,11 +654,11 @@ export function findCollisionFreeConnectorOffset(
     };
     const solved = solveSceneGraph(testParts, catalog);
     if (!hasPartInterference(tempId, testParts, solved, catalog)) {
-      return { slideOffset: cand.slideOffset, flipped: cand.flipped, hasCollision: false };
+      return { slideOffset: cand.slideOffset, flipped: cand.flipped, angleOffset: candAngle, hasCollision: false };
     }
   }
 
-  return { slideOffset: preferredSlide, flipped: preferredFlipped, hasCollision: true };
+  return { slideOffset: preferredSlide, flipped: preferredFlipped, angleOffset: preferredAngle, hasCollision: true };
 }
 
 /**

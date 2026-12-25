@@ -1,5 +1,5 @@
 import type { PartDefinition, PlacedPart } from '../types/cad';
-import { propagateManualGearDelta } from './kinematicsSolver';
+import { propagateCoaxialHingeDelta, propagateManualGearDelta } from './kinematicsSolver';
 
 export type MotionTrackProperty = 'rotation_deg' | 'slide_mm';
 export type MotionTrackEasing = 'linear' | 'ease_in_out';
@@ -65,6 +65,7 @@ export function applyMotionTimelineAtTime(
   }
 
   for (const { instanceId, deltaRad } of rotationDeltasRad) {
+    working = propagateCoaxialHingeDelta(working, catalog, instanceId, deltaRad).parts;
     working = propagateManualGearDelta(working, catalog, instanceId, deltaRad);
   }
 

@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
   formatPartCode,
+  getAvailableColorsForPart,
+  getColorOpacity,
   isHalfThicknessPart,
+  isTranslucentColorHex,
   PART_COLORS,
   PARTS_CATALOG,
   PARTS_LIST,
   searchMatchesPart,
+  TRANSLUCENT_COLOR_CODES,
 } from '../../catalog/partsCatalog';
+import { autoJoinNearbyFasteners } from '../autoJoin';
+import { areConnectorsCompatible } from '../../solver/mateSolver';
 import { getPartAccentMeshes, getPartGeometry } from '../../scene/partGeometries';
 import {
   computeFlushPinSlideOffset,
@@ -20,6 +26,7 @@ import {
   isAxleOutOfPinHole,
   isFastenerOutOfHole,
   isFrictionPinJoint,
+  propagateCoaxialHingeDelta,
   snapSlideOffsetMm,
 } from '../kinematicsSolver';
 import { applyMotionTimelineAtTime, evaluateTrackValue } from '../motionTimeline';
@@ -593,6 +600,14 @@ describe('Google Doc part & spec fixes verification', () => {
       DBL: '140',
       GRN: '28',
       AZR: '322',
+      TCL: '40',
+      TRD: '41',
+      TOR: '182',
+      TNO: '47',
+      TYL: '44',
+      TGN: '311',
+      TBL: '42',
+      TDB: '43',
     };
     const seenIds = new Set<string>();
     for (const c of PART_COLORS) {
@@ -880,5 +895,154 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(applied.ax1.parentConnection?.slideOffset).toBeCloseTo(4, 4);
     const qCur = new THREE.Quaternion(...applied.g2.rootTransform!.quaternion);
     expect(qCur.angleTo(new THREE.Quaternion(0, 0, 0, 1))).toBeGreaterThan(0.5);
+  });
+
+  it('adds 8 unique official translucent LEGO colors to system, brick, and panel parts', () => {
+    expect(TRANSLUCENT_COLOR_CODES).toHaveLength(8);
+    const transColors = PART_COLORS.filter((c) => c.transparent);
+    expect(transColors).toHaveLength(8);
+
+    const seenHex = new Set<string>();
+    const seenIds = new Set<string>();
+    for (const c of PART_COLORS) {
+      expect(seenHex.has(c.hex.toUpperCase())).toBe(false);
+      expect(seenIds.has(c.legoColorId)).toBe(false);
+      seenHex.add(c.hex.toUpperCase());
+      seenIds.add(c.legoColorId);
+    }
+
+    expect(isTranslucentColorHex('#EEF6FF')).toBe(true);
+    expect(isTranslucentColorHex('#1B2A34')).toBe(false);
+    expect(getColorOpacity('#EEF6FF')).toBeCloseTo(0.45, 2);
+    expect(getColorOpacity('#1B2A34')).toBe(1);
+
+    for (const pid of ['plate_round_1x1', 'beacon_light_58176', 'slope_cheese_1x1'] as const) {
+      const colors = getAvailableColorsForPart(PARTS_CATALOG[pid]);
+      expect(colors.some((c) => c.transparent)).toBe(true);
+    }
+  });
+
+  it('fixes 11477 (slope_curved_1x2) stepped underside profile and connectors', () => {
+    const def = PARTS_CATALOG.slope_curved_1x2;
+    expect(def.connectors.find((c) => c.id === 'anti_0')?.localPosition).toEqual([4, -3.2, 0]);
+    expect(def.connectors.find((c) => c.id === 'anti_1')?.localPosition).toEqual([-4, 0, 0]);
+
+    const geom = getPartGeometry('slope_curved_1x2');
+    const pos = geom.attributes.position;
+    let rearMinY = Infinity;
+    let frontMinY = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      if (x < -1.0 && y < rearMinY) rearMinY = y;
+      if (x > 1.0 && y < frontMinY) frontMinY = y;
+    }
+    expect(rearMinY).toBeGreaterThanOrEqual(-0.1);
+    expect(frontMinY).toBeCloseTo(-3.2, 1);
+  });
+
+  it('restricts pin_3L_bush (6143033) bush head to AXLE_HOLE only', () => {
+    const def = PARTS_CATALOG.pin_3L_bush;
+    const bushHole = def.connectors.find((c) => c.id === 'bush_axle_hole');
+    expect(bushHole).toBeDefined();
+    expect(bushHole?.type).toBe('AXLE_HOLE');
+    expect(bushHole?.localPosition[2]).toBeCloseTo(-8, 2);
+    expect(areConnectorsCompatible(bushHole!.type, 'AXLE')).toBe(true);
+    expect(areConnectorsCompatible(bushHole!.type, 'PIN')).toBe(false);
+  });
+
+  it('defaults friction pins to rigid jointType while smooth pins default to revolute', () => {
+    useCadStore.getState().clearScene();
+    useCadStore.getState().addRootPart('beam_5L', '#A0A5A9', [0, 0, 0]);
+    const beamId = Object.keys(useCadStore.getState().parts)[0];
+
+    useCadStore.getState().attachPartToConnector(beamId, 'hole_0', 'pin_2L', '#1B2A34');
+    const fricPin = Object.values(useCadStore.getState().parts).find((p) => p.partTypeId === 'pin_2L')!;
+    expect(fricPin.parentConnection?.jointType).toBe('rigid');
+
+    useCadStore.getState().attachPartToConnector(beamId, 'hole_2', 'pin_2L_smooth', '#A0A5A9');
+    const smoothPin = Object.values(useCadStore.getState().parts).find((p) => p.partTypeId === 'pin_2L_smooth')!;
+    expect(smoothPin.parentConnection?.jointType).toBe('revolute');
+  });
+
+  it('auto-joins aligned System STUD <-> ANTI_STUD parts without interference', () => {
+    const parts: Record<string, PlacedPart> = {
+      base: {
+        instanceId: 'base',
+        partTypeId: 'plate_1x2',
+        color: '#0055BF',
+        grounded: true,
+        rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      top: {
+        instanceId: 'top',
+        partTypeId: 'plate_round_1x1',
+        color: '#F2CD37',
+        rootTransform: { position: [4, 3.2, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+    };
+    const res = autoJoinNearbyFasteners(parts, PARTS_CATALOG, ['top']);
+    expect(res.joinedCount).toBe(1);
+    expect(res.parts.top.parentConnection?.parentInstanceId).toBe('base');
+    expect(res.parts.top.parentConnection?.jointType).toBe('rigid');
+  });
+
+  it('synchronously rotates coaxial coupled multi-hinge joints via propagateCoaxialHingeDelta', () => {
+    const parts: Record<string, PlacedPart> = {
+      frame: {
+        instanceId: 'frame',
+        partTypeId: 'beam_5L',
+        color: '#A0A5A9',
+        grounded: true,
+        rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      arm1: {
+        instanceId: 'arm1',
+        partTypeId: 'beam_3L',
+        color: '#C91A09',
+        parentConnection: {
+          parentInstanceId: 'frame',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 8,
+        },
+        secondaryConstraints: [],
+      },
+      arm2: {
+        instanceId: 'arm2',
+        partTypeId: 'beam_3L',
+        color: '#0055BF',
+        parentConnection: {
+          parentInstanceId: 'frame',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'hole_0',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 16,
+        },
+        secondaryConstraints: [
+          {
+            myConnectorId: 'hole_2',
+            targetInstanceId: 'arm1',
+            targetConnectorId: 'hole_2',
+            kind: 'revolute_mate',
+          },
+        ],
+      },
+    };
+
+    const delta = Math.PI / 4;
+    const synced = propagateCoaxialHingeDelta(parts, PARTS_CATALOG, 'arm1', delta);
+    expect(synced.rotatedIds.has('arm1')).toBe(true);
+    expect(synced.rotatedIds.has('arm2')).toBe(true);
+    expect(synced.parts.arm2.parentConnection?.angleOffset).toBeCloseTo(delta, 4);
   });
 });
