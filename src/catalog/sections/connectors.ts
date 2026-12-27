@@ -53,6 +53,7 @@ function makeAngleConnector(
   designId?: string,
   elementId?: string,
   elementIdsByColor?: Record<string, string>,
+  centerAxle = false,
 ): PartDefinition {
   const rad = (angleDeg * Math.PI) / 180;
   // Angle Connectors #1-#6 align sleeves on 1-stud (8.0mm) grid
@@ -60,7 +61,9 @@ function makeAngleConnector(
   const dir2 = unitVec(Math.cos(dir2Angle), Math.sin(dir2Angle), 0);
   const armDist = STUD_PITCH;
   const connectors = [
-    pinHole('center_pin', '中央ピン穴', [0, 0, 0]),
+    centerAxle
+      ? axleHole('center_axle', '中央アクスル穴', [0, 0, 0])
+      : pinHole('center_pin', '中央ピン穴', [0, 0, 0]),
     axleHole('axle_1', 'アクスル口 1', [-armDist, 0, 0], [-1, 0, 0], [0, 0, 1]),
   ];
   if (angleDeg > 0.01) {
@@ -86,7 +89,11 @@ function makeAngleConnector(
     ...(elementIdsByColor ? { elementIdsByColor } : {}),
     subcategory: SUB_CONN,
     connectors,
-    geometrySpec: { kind: 'angle_connector', angleDeg },
+    geometrySpec: {
+      kind: 'angle_connector',
+      angleDeg,
+      ...(centerAxle ? { variant: 'axle_center' } : {}),
+    },
   };
 }
 
@@ -100,6 +107,7 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
 
   // #150 - #155 Angle Connectors #1-#6
   makeAngleConnector('conn_angle_1', 'テクニック 十字軸/ピン アングルコネクター #1（片側）', 0, 150, '32013', '4107085', { BLK: '4107085' }),
+  makeAngleConnector('conn_angle_1_axle', 'テクニック 十字軸/十字軸 アングルコネクター #1（片側）', 0, 497, '32013A', undefined, undefined, true),
   makeAngleConnector('conn_angle_2', 'テクニック 十字軸/ピン アングルコネクター #2（180度）', 180, 151, '32034', '4107767', { ORG: '6135092', BLK: '4107767' }),
   makeAngleConnector('conn_angle_3', 'テクニック 十字軸/ピン アングルコネクター #3（157.5度）', 157.5, 152, '32016', '4211550'),
   makeAngleConnector('conn_angle_4', 'テクニック 十字軸/ピン アングルコネクター #4（135度）', 135, 153, '32192', '4107766'),
@@ -124,22 +132,6 @@ export const CONNECTORS_PARTS: PartDefinition[] = [
       axleHole('axle_hole', '直交アクスル穴', [STUD_PITCH, 0, 0], [0, 1, 0], [0, 0, 1]),
     ],
     geometrySpec: { kind: 'perp_connector', variant: 'perp_1x1' },
-  },
-  {
-    id: 'conn_perp_3L',
-    name: 'ペペンディキュラーコネクター 1 x 3（ピン穴×2・十字穴×1）',
-    category: 'connector',
-    lengthStuds: 3,
-    catalogNumber: 162,
-    designId: '32184',
-    elementId: '4211623',
-    subcategory: SUB_CONN,
-    connectors: [
-      pinHole('hole_left', '左ピン穴', [-STUD_PITCH, 0, 0]),
-      axleHole('axle_mid', '中央直交アクスル穴', [0, 0, 0], [0, 1, 0], [0, 0, 1]),
-      pinHole('hole_right', '右ピン穴', [STUD_PITCH, 0, 0]),
-    ],
-    geometrySpec: { kind: 'perp_connector', variant: 'perp_32184_pap' },
   },
   {
     id: 'conn_perp_3L_2axle',

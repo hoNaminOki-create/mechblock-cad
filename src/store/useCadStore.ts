@@ -1305,8 +1305,6 @@ function inferDefaultJointType(
     (conn1Type === 'PIN' && conn2Type === 'PIN_HOLE') ||
     (conn1Type === 'PIN_HOLE' && conn2Type === 'PIN')
   ) {
-    const pinDef = conn1Type === 'PIN' ? part1Def : part2Def;
-    if (pinDef?.friction === true) return 'rigid';
     return 'revolute';
   }
   return 'revolute';
@@ -5886,11 +5884,61 @@ export const useCadStore = create<CadState>((set, get) => ({
         computedAssembly: computed,
       };
     }),
-  advanceMotion: (deltaSec) =>
+  advanceMotion: (deltaSec) => {
+    const state = get();
+    const nextTimeSec = state.motionTimeSec + Math.min(deltaSec, 0.05) * state.playbackSpeed;
+    const prev = state.computedAssembly;
+    let res: AssemblyComputeResult;
+    if (nextTimeSec > 0) {
+      const skipWarmIds = new Set<string>();
+      for (const [id, p] of Object.entries(state.parts)) {
+        const def = PARTS_CATALOG[p.partTypeId];
+        const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
+        if (p.driver?.enabled || hasGear) {
+          skipWarmIds.add(id);
+          const driveTarget = resolveCoaxialDriveTarget(
+            id,
+            state.parts,
+            PARTS_CATALOG,
+            prev.solvedScene,
+          );
+          if (driveTarget) skipWarmIds.add(driveTarget);
+        }
+      }
+      const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
+      for (const [id, p] of Object.entries(state.parts)) {
+        if (!p.parentConnection || skipWarmIds.has(id)) continue;
+        warmOverrides[id] = {
+          angleOffset: prev.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
+          slideOffset: prev.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
+        };
+      }
+      const warmRes = computeAssembly(state.parts, PARTS_CATALOG, {
+        timeSec: nextTimeSec,
+        seedBranches: false,
+        initialStateOverrides: warmOverrides,
+        maxIterations: 15,
+      });
+      res =
+        warmRes.residualErrorMm <= 0.05
+          ? warmRes
+          : computeAssembly(state.parts, PARTS_CATALOG, {
+              timeSec: nextTimeSec,
+              seedBranches: true,
+            });
+    } else {
+      res = computeAssembly(state.parts, PARTS_CATALOG, {
+        timeSec: nextTimeSec,
+        seedBranches: true,
+      });
+    }
     set((s) => ({
-      motionTimeSec: s.motionTimeSec + Math.min(deltaSec, 0.05) * s.playbackSpeed,
-      isDirty: true,
-    })),
+      motionTimeSec: nextTimeSec,
+      computedAssembly: res,
+      isDirty: false,
+      computeVersion: s.computeVersion + 1,
+    }));
+  },
   stepMotionDeg: (deltaDeg) => {
     const state = get();
     const sel = state.selectedInstanceId ? state.parts[state.selectedInstanceId] : undefined;

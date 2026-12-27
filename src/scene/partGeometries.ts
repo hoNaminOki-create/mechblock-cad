@@ -1288,12 +1288,13 @@ function createAngleConnectorGeometry(def: PartDefinition, insetMm: number): THR
   const rad = (angleDeg * Math.PI) / 180;
   const rHub = Math.max(2.5, 3.8 - insetMm);
 
+  const isAxleCenter = def.geometrySpec?.variant === 'axle_center';
   const hub = buildHollowBarrelGeometry(
     rHub,
     HOLE_RADIUS + insetMm * 0.45,
     Math.max(3, 7.6 - insetMm * 2),
     insetMm,
-    false,
+    isAxleCenter,
   );
 
   // Sleeve 1 points along -X centered on STUD_PITCH (-8mm)
@@ -3854,17 +3855,21 @@ function createPlate1x2PinHoleGeometry(insetMm: number): THREE.BufferGeometry {
 }
 
 function createBeaconLightGeometry(insetMm: number): THREE.BufferGeometry {
-  // Authentic LEGO 58176 (6171764): domed beacon cover + bottom pin stem
-  const pts = [
-    new THREE.Vector2(0, -8.0 + insetMm),
-    new THREE.Vector2(Math.max(1.2, 2.34 - insetMm), -8.0 + insetMm),
-    new THREE.Vector2(Math.max(1.2, 2.34 - insetMm), 0.2),
-    new THREE.Vector2(Math.max(1.8, 3.85 - insetMm), 0.2),
-    new THREE.Vector2(Math.max(1.8, 3.85 - insetMm), 2.8),
-    new THREE.Vector2(Math.max(1.6, 3.4 - insetMm), 5.2),
-    new THREE.Vector2(Math.max(1.2, 2.3 - insetMm), 7.1),
-    new THREE.Vector2(0, 7.8 - insetMm),
+  // Authentic LEGO 58176 (6171764): 8mm-diameter dome + 3.1mm bar stem (fits Technic pin inner bore)
+  const barR = Math.max(0.9, 1.55 - insetMm);
+  const domeR = Math.max(2.0, 4.0 - insetMm);
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0, -6.4 + insetMm),
+    new THREE.Vector2(barR, -6.4 + insetMm),
+    new THREE.Vector2(barR, 0),
+    new THREE.Vector2(domeR, 0),
+    new THREE.Vector2(domeR, 2.4),
   ];
+  const segs = insetMm > 0 ? 5 : 10;
+  for (let i = 1; i <= segs; i++) {
+    const a = (i / segs) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(domeR * Math.cos(a), 2.4 + (4.0 - insetMm) * Math.sin(a)));
+  }
   return new THREE.LatheGeometry(pts, insetMm > 0 ? 12 : 28);
 }
 

@@ -951,18 +951,29 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(areConnectorsCompatible(bushHole!.type, 'PIN')).toBe(false);
   });
 
-  it('defaults friction pins to rigid jointType while smooth pins default to revolute', () => {
+  it('defaults both friction pins and smooth pins to revolute while keeping friction pin children stationary during motion', () => {
     useCadStore.getState().clearScene();
     useCadStore.getState().addRootPart('beam_5L', '#A0A5A9', [0, 0, 0]);
     const beamId = Object.keys(useCadStore.getState().parts)[0];
 
     useCadStore.getState().attachPartToConnector(beamId, 'hole_0', 'pin_2L', '#1B2A34');
     const fricPin = Object.values(useCadStore.getState().parts).find((p) => p.partTypeId === 'pin_2L')!;
-    expect(fricPin.parentConnection?.jointType).toBe('rigid');
+    expect(fricPin.parentConnection?.jointType).toBe('revolute');
 
     useCadStore.getState().attachPartToConnector(beamId, 'hole_2', 'pin_2L_smooth', '#A0A5A9');
     const smoothPin = Object.values(useCadStore.getState().parts).find((p) => p.partTypeId === 'pin_2L_smooth')!;
     expect(smoothPin.parentConnection?.jointType).toBe('revolute');
+
+    // Attach a beam onto pin_2L's free end and spin pin_2L: the child beam must stay stationary
+    useCadStore.getState().attachPartToConnector(fricPin.instanceId, 'pin_b', 'beam_3L', '#C91A09');
+    const parts = JSON.parse(JSON.stringify(useCadStore.getState().parts)) as Record<string, PlacedPart>;
+    const childBeamId = Object.values(parts).find((p) => p.partTypeId === 'beam_3L')!.instanceId;
+    parts[fricPin.instanceId].driver = { enabled: true, rpm: 30, direction: 1, mode: 'continuous' };
+    const f0 = computeAssembly(parts, PARTS_CATALOG, { timeSec: 0, seedBranches: true });
+    const f1 = computeAssembly(parts, PARTS_CATALOG, { timeSec: 0.5, seedBranches: true });
+    const qChild0 = new THREE.Quaternion(...f0.solvedScene[childBeamId].worldTransform.quaternion);
+    const qChild1 = new THREE.Quaternion(...f1.solvedScene[childBeamId].worldTransform.quaternion);
+    expect(qChild0.angleTo(qChild1)).toBeLessThan(1e-3);
   });
 
   it('auto-joins aligned System STUD <-> ANTI_STUD parts without interference', () => {
@@ -1083,5 +1094,33 @@ describe('Google Doc part & spec fixes verification', () => {
       expect(q0.angleTo(q1), `${id} rotated unexpectedly`).toBeLessThan(1e-3);
       expect(p0.distanceTo(p1), `${id} moved unexpectedly`).toBeLessThan(0.05);
     }
+  });
+
+  it('removes fictional conn_perp_3L, adds conn_angle_1_axle, and resizes beacon_light_58176', () => {
+    expect(PARTS_CATALOG.conn_perp_3L).toBeUndefined();
+    expect(PARTS_LIST.some((p) => p.id === 'conn_perp_3L')).toBe(false);
+
+    const a1a = PARTS_CATALOG.conn_angle_1_axle;
+    expect(a1a).toBeDefined();
+    expect(a1a.connectors.find((c) => c.id === 'center_axle')?.type).toBe('AXLE_HOLE');
+    expect(a1a.connectors.find((c) => c.id === 'axle_1')?.type).toBe('AXLE_HOLE');
+    const a1aGeom = getPartGeometry('conn_angle_1_axle');
+    expect(a1aGeom.attributes.position.count).toBeGreaterThan(0);
+
+    const beaconGeom = getPartGeometry('beacon_light_58176');
+    const bPos = beaconGeom.attributes.position;
+    let maxDomeR = 0;
+    let maxStemR = 0;
+    let minY = Infinity;
+    for (let i = 0; i < bPos.count; i++) {
+      const y = bPos.getY(i);
+      const r = Math.hypot(bPos.getX(i), bPos.getZ(i));
+      if (y < minY) minY = y;
+      if (y > 0.2) maxDomeR = Math.max(maxDomeR, r);
+      if (y < -0.5) maxStemR = Math.max(maxStemR, r);
+    }
+    expect(maxDomeR * 2).toBeCloseTo(8.0, 1);
+    expect(maxStemR).toBeCloseTo(1.55, 1);
+    expect(minY).toBeCloseTo(-6.4, 1);
   });
 });

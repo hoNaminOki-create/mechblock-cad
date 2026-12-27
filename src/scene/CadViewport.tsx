@@ -1216,6 +1216,8 @@ export function CadViewport() {
 
       <Canvas
         shadows
+        dpr={[1, 1.5]}
+        gl={{ antialias: true, powerPreference: 'high-performance' }}
         camera={{ position: [55, 45, 125], fov: 38, near: 0.5, far: 4000 }}
         onPointerMissed={() => {
           closeContextMenu();
@@ -1233,7 +1235,7 @@ export function CadViewport() {
           position={[85, 140, 95]}
           intensity={1.15}
           castShadow
-          shadow-mapSize={[2048, 2048]}
+          shadow-mapSize={[1024, 1024]}
           shadow-bias={-0.0004}
           shadow-camera-left={-180}
           shadow-camera-right={180}

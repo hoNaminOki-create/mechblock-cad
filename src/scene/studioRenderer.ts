@@ -30,6 +30,7 @@ export interface StudioImageOptions {
   showEdges: boolean;
   shadows: boolean;
   exposure?: number;
+  physicalTransmission?: boolean;
 }
 
 export interface StudioVideoOptions {
@@ -43,6 +44,7 @@ export interface StudioVideoOptions {
   showEdges: boolean;
   shadows: boolean;
   exposure?: number;
+  physicalTransmission?: boolean;
   timelineTracks?: MotionTimelineTrack[];
 }
 
@@ -115,6 +117,7 @@ function buildStudioRig(
   showEdges: boolean,
   shadows: boolean,
   exposure?: number,
+  physicalTransmission = true,
 ): StudioRig {
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -163,17 +166,37 @@ function buildStudioRig(
     const rubber = isRubberPart(def);
     const colorOpt = COLOR_BY_HEX[part.color.toUpperCase()];
     const isTrans = !rubber && Boolean(colorOpt?.transparent);
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(part.color),
-      roughness: rubber ? 0.92 : isTrans ? 0.1 : 0.28,
-      metalness: rubber ? 0.0 : 0.02,
-      clearcoat: rubber ? 0 : isTrans ? 0.85 : 0.38,
-      clearcoatRoughness: rubber ? 0.9 : isTrans ? 0.08 : 0.24,
-      envMapIntensity: rubber ? 0.2 : isTrans ? 0.6 : 0.45,
-      transparent: isTrans,
-      opacity: isTrans ? (colorOpt?.opacity ?? 0.62) : 1,
-      depthWrite: !isTrans,
-    });
+    const useTransmission = isTrans && physicalTransmission;
+    const mat = useTransmission
+      ? new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(colorOpt?.code === 'TCL' ? '#ffffff' : part.color).lerp(
+            new THREE.Color('#ffffff'),
+            0.35,
+          ),
+          attenuationColor: new THREE.Color(part.color),
+          attenuationDistance: 10,
+          transmission: colorOpt?.code === 'TCL' ? 0.92 : 0.78,
+          thickness: 6.0,
+          ior: 1.52,
+          roughness: 0.06,
+          metalness: 0.0,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05,
+          envMapIntensity: 0.85,
+          transparent: false,
+          depthWrite: true,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(part.color),
+          roughness: rubber ? 0.92 : isTrans ? 0.08 : 0.28,
+          metalness: rubber ? 0.0 : 0.02,
+          clearcoat: rubber ? 0 : isTrans ? 0.9 : 0.38,
+          clearcoatRoughness: rubber ? 0.9 : isTrans ? 0.06 : 0.24,
+          envMapIntensity: rubber ? 0.2 : isTrans ? 0.65 : 0.45,
+          transparent: isTrans,
+          opacity: isTrans ? (colorOpt?.opacity ?? 0.62) : 1,
+          depthWrite: true,
+        });
     disposables.push(mat);
 
     const mesh = new THREE.Mesh(geom, mat);
@@ -373,6 +396,7 @@ export async function renderStudioImage(
     options.showEdges,
     options.shadows,
     options.exposure,
+    options.physicalTransmission ?? true,
   );
   try {
     rig.renderer.render(rig.scene, rig.camera);
@@ -434,6 +458,7 @@ export async function renderStudioVideo(
     options.showEdges,
     options.shadows,
     options.exposure,
+    options.physicalTransmission ?? true,
   );
 
   const canvas = rig.renderer.domElement;

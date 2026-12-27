@@ -212,7 +212,7 @@ const SYSTEM_PLATES_AND_SLOPES_42088: PartDefinition[] = [
     elementIdsByColor: { ORG: '6171764' },
     subcategory: SUB_BRICK,
     connectors: [
-      pinMale('pin_stem', '下部ピン', [0, -4.0, 0], [0, -1, 0], [0, 0, 1]),
+      pinMale('pin_stem', '下部バー (3.18mm)', [0, -3.2, 0], [0, -1, 0], [0, 0, 1], 6.4),
       antiStudConn('anti_0', '裏面', [0, 0, 0]),
     ],
     geometrySpec: { kind: 'beacon_light' },

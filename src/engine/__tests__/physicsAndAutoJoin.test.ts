@@ -385,7 +385,7 @@ describe('Physics Collision Stop, Upstream Multi-Joint, Gear Meshing & Flush Pin
     const bId = useCadStore.getState().selectedInstanceId!;
     store.attachPartToConnector(bId, 'hole_1', 'pin_2L', BLK, { myConnectorId: 'pin_a' });
     const pinId = useCadStore.getState().selectedInstanceId!;
-    expect(useCadStore.getState().parts[pinId].parentConnection?.jointType).toBe('rigid');
+    expect(useCadStore.getState().parts[pinId].parentConnection?.jointType).toBe('revolute');
   });
 
   // 3. Gear Meshing (Tooth-to-Valley Alignment, Manual Rotate, Drag IK, 90° Bevel & Worm)

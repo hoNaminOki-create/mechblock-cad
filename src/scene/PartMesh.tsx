@@ -123,6 +123,73 @@ function getConnectorOriginPose(conn: ConnectorDef): {
   };
 }
 
+const MotorRotorMesh = memo(function MotorRotorMesh({
+  part,
+  def,
+  accent,
+  isBeingMoved,
+  isColliding,
+  emissiveColor,
+  emissiveIntensity,
+}: {
+  part: PlacedPart;
+  def: PartDefinition;
+  accent: ReturnType<typeof getPartAccentMeshes>[number];
+  isBeingMoved: boolean;
+  isColliding: boolean;
+  emissiveColor: string;
+  emissiveIntensity: number;
+}) {
+  const grpRef = useRef<THREE.Group | null>(null);
+  const axisRef = useRef(new THREE.Vector3());
+  useFrame(() => {
+    const grp = grpRef.current;
+    if (!grp || !accent.rotorAxis) return;
+    const state = useCadStore.getState();
+    let angleRad = state.motorManualAnglesRad[part.instanceId] ?? 0;
+    if (part.driver?.enabled && part.driver.rpm !== 0) {
+      const dir = part.driver.direction ?? 1;
+      angleRad += state.motionTimeSec * ((part.driver.rpm * Math.PI * 2) / 60) * dir;
+    } else {
+      for (const child of Object.values(state.parts)) {
+        if (child.parentConnection?.parentInstanceId !== part.instanceId) continue;
+        const pConn = def.connectors.find((c) => c.id === child.parentConnection!.parentConnectorId);
+        if (pConn?.motorOutput && child.driver?.enabled) {
+          angleRad = state.computedAssembly.activeAnglesRad[child.instanceId] ?? angleRad;
+          break;
+        }
+      }
+    }
+    axisRef.current.set(accent.rotorAxis[0], accent.rotorAxis[1], accent.rotorAxis[2]).normalize();
+    grp.quaternion.setFromAxisAngle(axisRef.current, angleRad);
+  });
+
+  const origin = accent.rotorOrigin ?? [0, 0, 0];
+  return (
+    <group position={origin}>
+      <group ref={grpRef}>
+        <mesh
+          geometry={accent.geometry}
+          position={[-origin[0], -origin[1], -origin[2]]}
+          castShadow={!isBeingMoved}
+          receiveShadow
+          raycast={() => null}
+        >
+          <meshStandardMaterial
+            color={isColliding ? '#f87171' : accent.color}
+            roughness={accent.roughness ?? 0.45}
+            metalness={accent.metalness ?? 0.05}
+            transparent={isBeingMoved}
+            opacity={isBeingMoved ? 0.2 : 1}
+            emissive={emissiveColor}
+            emissiveIntensity={emissiveIntensity * 0.6}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
+});
+
 function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
   const { camera, gl, raycaster } = useThree();
   const [hoveredPart, setHoveredPart] = useState(false);
@@ -162,40 +229,9 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
   const activeDef = PARTS_CATALOG[activePartTypeId];
   const geometry = useMemo(() => getPartGeometry(part.partTypeId), [part.partTypeId]);
   const accentMeshes = useMemo(() => getPartAccentMeshes(part.partTypeId), [part.partTypeId]);
-  const rotorGroupRefs = useRef<(THREE.Group | null)[]>([]);
-  const rotorAxisVecRef = useRef(new THREE.Vector3());
   const isSelected =
     selectedInstanceId === part.instanceId ||
     selectedInstanceIds.includes(part.instanceId);
-
-  useFrame(() => {
-    if (accentMeshes.length === 0) return;
-    const hasRotor = accentMeshes.some((a) => a.isRotor);
-    if (!hasRotor) return;
-    const state = useCadStore.getState();
-    let angleRad = state.motorManualAnglesRad[part.instanceId] ?? 0;
-    if (part.driver?.enabled && part.driver.rpm !== 0) {
-      const dir = part.driver.direction ?? 1;
-      angleRad += state.motionTimeSec * ((part.driver.rpm * Math.PI * 2) / 60) * dir;
-    } else {
-      // Check if an axle driven directly on a motorOutput connector has an active angle
-      for (const child of Object.values(state.parts)) {
-        if (child.parentConnection?.parentInstanceId !== part.instanceId) continue;
-        const pConn = def?.connectors.find((c) => c.id === child.parentConnection!.parentConnectorId);
-        if (pConn?.motorOutput && child.driver?.enabled) {
-          angleRad = state.computedAssembly.activeAnglesRad[child.instanceId] ?? angleRad;
-          break;
-        }
-      }
-    }
-    for (let i = 0; i < accentMeshes.length; i++) {
-      const accent = accentMeshes[i];
-      const grp = rotorGroupRefs.current[i];
-      if (!accent.isRotor || !grp || !accent.rotorAxis) continue;
-      rotorAxisVecRef.current.set(accent.rotorAxis[0], accent.rotorAxis[1], accent.rotorAxis[2]).normalize();
-      grp.quaternion.setFromAxisAngle(rotorAxisVecRef.current, angleRad);
-    }
-  });
 
   useEffect(() => {
     if (toolMode !== 'select' || movingInstanceId) return;
@@ -227,7 +263,7 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
   );
 
   const visibleConnectors = useMemo(() => {
-    if (!def || isBeingMoved) return [];
+    if (!def || isBeingMoved || isPlaying) return [];
     if (toolMode === 'place' && activeDef) {
       return def.connectors.filter((c) =>
         activeDef.connectors.some((ac) => areConnectorsCompatible(c.type, ac.type)),
@@ -261,6 +297,15 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
       );
     }
     if (toolMode === 'joint') {
+      if (jointDraft.component1 && jointDraft.component2) {
+        return def.connectors.filter(
+          (c) =>
+            (part.instanceId === jointDraft.component1?.instanceId &&
+              c.id === jointDraft.component1?.connectorId) ||
+            (part.instanceId === jointDraft.component2?.instanceId &&
+              c.id === jointDraft.component2?.connectorId),
+        );
+      }
       if (jointDraft.component1) {
         const comp1Part = parts[jointDraft.component1.instanceId];
         const comp1Def = comp1Part ? PARTS_CATALOG[comp1Part.partTypeId] : undefined;
@@ -278,7 +323,13 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
           );
         }
       }
-      return def.connectors.filter((c) => c.type !== 'GEAR');
+      // Show joint captures only on the selected part (or hovered part if nothing selected) first
+      if (selectedInstanceId) {
+        return part.instanceId === selectedInstanceId
+          ? def.connectors.filter((c) => c.type !== 'GEAR')
+          : [];
+      }
+      return hoveredPart ? def.connectors.filter((c) => c.type !== 'GEAR') : [];
     }
     if (toolMode === 'select' && isSelected) {
       return def.connectors;
@@ -290,7 +341,11 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
     def,
     isSelected,
     isBeingMoved,
+    isPlaying,
+    selectedInstanceId,
+    hoveredPart,
     jointDraft.component1,
+    jointDraft.component2,
     mateFirstSelection,
     parts,
     part.instanceId,
@@ -299,6 +354,11 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
   if (!def) return null;
 
   const handleMeshPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (toolMode === 'joint' && !jointDraft.component1 && e.button === 0 && !e.altKey && !e.nativeEvent.altKey) {
+      e.stopPropagation();
+      selectPart(part.instanceId);
+      return;
+    }
     if (toolMode !== 'select' || movingInstanceId) return;
 
     if (e.button === 0) {
@@ -498,14 +558,31 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
           const colorOpt = COLOR_BY_HEX[part.color.toUpperCase()];
           const isTrans = Boolean(colorOpt?.transparent);
           const baseOpacity = colorOpt?.opacity ?? 1;
+          if (isTrans && !isBeingMoved) {
+            return (
+              <meshPhysicalMaterial
+                color={isColliding ? '#f87171' : displayColor}
+                transparent
+                opacity={baseOpacity}
+                roughness={0.08}
+                metalness={0.0}
+                clearcoat={0.9}
+                clearcoatRoughness={0.06}
+                ior={1.5}
+                depthWrite
+                emissive={isColliding ? '#f87171' : emissiveIntensity > 0 ? emissiveColor : displayColor}
+                emissiveIntensity={emissiveIntensity > 0 ? emissiveIntensity : 0.08}
+              />
+            );
+          }
           return (
             <meshStandardMaterial
               color={isColliding ? '#f87171' : displayColor}
-              roughness={isTrans ? 0.12 : 0.34}
-              metalness={isTrans ? 0.02 : 0.04}
-              transparent={isBeingMoved || isTrans}
+              roughness={0.34}
+              metalness={0.04}
+              transparent={isBeingMoved}
               opacity={isBeingMoved ? 0.2 : baseOpacity}
-              depthWrite={!isBeingMoved && !isTrans}
+              depthWrite={!isBeingMoved}
               emissive={emissiveColor}
               emissiveIntensity={emissiveIntensity}
             />
@@ -527,34 +604,18 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
 
       {/* Multi-color Accent Sub-Meshes (authentic motor rotors, hubs, sensors) */}
       {accentMeshes.map((accent, idx) => {
-        const origin = accent.rotorOrigin ?? [0, 0, 0];
         if (accent.isRotor) {
           return (
-            <group key={`acc_r_${idx}`} position={origin}>
-              <group
-                ref={(el) => {
-                  rotorGroupRefs.current[idx] = el;
-                }}
-              >
-                <mesh
-                  geometry={accent.geometry}
-                  position={[-origin[0], -origin[1], -origin[2]]}
-                  castShadow={!isBeingMoved}
-                  receiveShadow
-                  raycast={() => null}
-                >
-                  <meshStandardMaterial
-                    color={isColliding ? '#f87171' : accent.color}
-                    roughness={accent.roughness ?? 0.45}
-                    metalness={accent.metalness ?? 0.05}
-                    transparent={isBeingMoved}
-                    opacity={isBeingMoved ? 0.2 : 1}
-                    emissive={emissiveColor}
-                    emissiveIntensity={emissiveIntensity * 0.6}
-                  />
-                </mesh>
-              </group>
-            </group>
+            <MotorRotorMesh
+              key={`acc_r_${idx}`}
+              part={part}
+              def={def}
+              accent={accent}
+              isBeingMoved={isBeingMoved}
+              isColliding={isColliding}
+              emissiveColor={emissiveColor}
+              emissiveIntensity={emissiveIntensity}
+            />
           );
         }
         return (

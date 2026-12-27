@@ -564,7 +564,7 @@ function getEffectiveJointType(
   def: PartDefinition | undefined,
   parentConnDef?: ConnectorDef,
   myConnDef?: ConnectorDef,
-  parentDef?: PartDefinition,
+  _parentDef?: PartDefinition,
 ): JointType {
   const isPinMate =
     (parentConnDef?.type === 'PIN' && myConnDef?.type === 'PIN_HOLE') ||
@@ -579,9 +579,7 @@ function getEffectiveJointType(
         : parentConnDef?.type === 'WHEEL_RIM' || myConnDef?.type === 'TIRE_BORE'
           ? 'rigid'
           : isPinMate
-            ? isFrictionPinJoint(parentDef, parentConnDef, def, myConnDef)
-              ? 'rigid'
-              : 'revolute'
+            ? 'revolute'
             : def?.category === 'pin'
               ? 'rigid'
               : 'revolute';

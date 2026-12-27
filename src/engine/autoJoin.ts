@@ -87,7 +87,7 @@ function inferAutoJointType(
     return 'rigid';
   }
   if (fastenerType === 'PIN' && holeType === 'PIN_HOLE') {
-    return fastenerDef?.friction === true ? 'rigid' : 'revolute';
+    return 'revolute';
   }
   return 'revolute';
 }

@@ -50,6 +50,7 @@ export function RenderModal() {
   const [cameraAngle, setCameraAngle] = useState<StudioCameraAngle>('current');
   const [showEdges, setShowEdges] = useState<boolean>(storeShowEdges);
   const [shadows, setShadows] = useState<boolean>(true);
+  const [physicalTransmission, setPhysicalTransmission] = useState<boolean>(true);
   const [animationMode, setAnimationMode] = useState<StudioVideoAnimation>('motion_turntable');
   const [durationSec, setDurationSec] = useState<number>(5);
   const [fps, setFps] = useState<number>(30);
@@ -126,6 +127,7 @@ export function RenderModal() {
         showEdges,
         shadows,
         exposure,
+        physicalTransmission,
       });
       setImagePreviewUrl(result.dataUrl);
     } catch (err) {
@@ -156,6 +158,7 @@ export function RenderModal() {
           showEdges,
           shadows,
           exposure,
+          physicalTransmission,
           timelineTracks,
         },
         (p) => setProgress(p),
@@ -557,6 +560,16 @@ export function RenderModal() {
                   checked={showEdges}
                   disabled={isRendering}
                   onChange={(e) => setShowEdges(e.target.checked)}
+                  className="accent-red-600 w-3.5 h-3.5 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-neutral-800 font-medium">物理透過・屈折 (半透明高品質)</span>
+                <input
+                  type="checkbox"
+                  checked={physicalTransmission}
+                  disabled={isRendering}
+                  onChange={(e) => setPhysicalTransmission(e.target.checked)}
                   className="accent-red-600 w-3.5 h-3.5 cursor-pointer"
                 />
               </label>
