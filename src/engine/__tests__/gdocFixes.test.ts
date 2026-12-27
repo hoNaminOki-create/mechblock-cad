@@ -1045,4 +1045,43 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(synced.rotatedIds.has('arm2')).toBe(true);
     expect(synced.parts.arm2.parentConnection?.angleOffset).toBeCloseTo(delta, 4);
   });
+
+  it('spins pin_my27lci0_31 (6089119) in the 42088 demo without rotating pin_my27l7pr_30 or the rest of the assembly', () => {
+    useCadStore.getState().loadPreset('cherry_picker_42088');
+    const parts = JSON.parse(JSON.stringify(useCadStore.getState().parts)) as Record<string, PlacedPart>;
+    expect(Object.keys(parts)).toHaveLength(78);
+    expect(parts.pin_my27lci0_31?.partTypeId).toBe('pin_3L_axle_2L');
+
+    parts.pin_my27lci0_31.driver = {
+      enabled: true,
+      rpm: 30,
+      direction: 1,
+      mode: 'continuous',
+    };
+
+    const f0 = computeAssembly(parts, PARTS_CATALOG, { timeSec: 0, seedBranches: true });
+    const f1 = computeAssembly(parts, PARTS_CATALOG, { timeSec: 0.5, seedBranches: true });
+    expect(f1.warnings).toEqual([]);
+
+    const qPin0 = new THREE.Quaternion(...f0.solvedScene.pin_my27lci0_31.worldTransform.quaternion);
+    const qPin1 = new THREE.Quaternion(...f1.solvedScene.pin_my27lci0_31.worldTransform.quaternion);
+    expect(qPin0.angleTo(qPin1)).toBeGreaterThan(0.5);
+
+    const stationaryIds = [
+      'pin_my27l7pr_30',
+      'beam_my27iaaw_23',
+      'beam_my27vfz0_39',
+      'connector_my27lurv_32',
+      'connector_my27m15d_33',
+      'beam_my27dhqu_19',
+    ] as const;
+    for (const id of stationaryIds) {
+      const q0 = new THREE.Quaternion(...f0.solvedScene[id].worldTransform.quaternion);
+      const q1 = new THREE.Quaternion(...f1.solvedScene[id].worldTransform.quaternion);
+      const p0 = new THREE.Vector3(...f0.solvedScene[id].worldTransform.position);
+      const p1 = new THREE.Vector3(...f1.solvedScene[id].worldTransform.position);
+      expect(q0.angleTo(q1), `${id} rotated unexpectedly`).toBeLessThan(1e-3);
+      expect(p0.distanceTo(p1), `${id} moved unexpectedly`).toBeLessThan(0.05);
+    }
+  });
 });

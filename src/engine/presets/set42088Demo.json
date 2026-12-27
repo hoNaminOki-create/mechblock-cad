@@ -1,0 +1,1399 @@
+{
+  "app": "mechblock-cad",
+  "version": 2,
+  "exportedAt": "2026-12-25T03:08:52.157Z",
+  "parts": {
+    "beam_my27bz2j_13": {
+      "instanceId": "beam_my27bz2j_13",
+      "partTypeId": "beam_9L",
+      "color": "#1B2A34",
+      "rootTransform": {
+        "position": [
+          -56,
+          0,
+          0
+        ],
+        "quaternion": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "parentConnection": null,
+      "secondaryConstraints": [],
+      "grounded": true
+    },
+    "pin_my27c8ib_14": {
+      "instanceId": "pin_my27c8ib_14",
+      "partTypeId": "pin_3L_center_hole",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "beam_my27bz2j_13",
+        "parentConnectorId": "hole_8",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27cf1y_15": {
+      "instanceId": "pin_my27cf1y_15",
+      "partTypeId": "pin_3L_smooth",
+      "color": "#E4CD9E",
+      "parentConnection": {
+        "parentInstanceId": "beam_my27bz2j_13",
+        "parentConnectorId": "hole_7",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "pin_my27cnk2_16": {
+      "instanceId": "pin_my27cnk2_16",
+      "partTypeId": "pin_3L_smooth",
+      "color": "#E4CD9E",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "beam_my27bz2j_13",
+        "parentConnectorId": "hole_0",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27cyni_17": {
+      "instanceId": "pin_my27cyni_17",
+      "partTypeId": "pin_3L",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "beam_my27bz2j_13",
+        "parentConnectorId": "hole_3",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_b",
+          "targetInstanceId": "beam_my27dhqu_19",
+          "targetConnectorId": "hole_3",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "pin_my27d12x_18": {
+      "instanceId": "pin_my27d12x_18",
+      "partTypeId": "pin_double_32138",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "beam_my27bz2j_13",
+        "parentConnectorId": "hole_1",
+        "myConnectorId": "pin_a1",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_b1",
+          "targetInstanceId": "beam_my27dhqu_19",
+          "targetConnectorId": "hole_1",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "beam_my27dhqu_19": {
+      "instanceId": "beam_my27dhqu_19",
+      "partTypeId": "beam_9L",
+      "color": "#1B2A34",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my27c8ib_14",
+        "parentConnectorId": "pin_b",
+        "myConnectorId": "hole_8",
+        "jointType": "revolute",
+        "angleOffset": 1.5707957983811278,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27drp3_20": {
+      "instanceId": "pin_my27drp3_20",
+      "partTypeId": "pin_3L_smooth",
+      "color": "#E4CD9E",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "beam_my27dhqu_19",
+        "parentConnectorId": "hole_0",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -3.141592653589793,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27dvaj_21": {
+      "instanceId": "pin_my27dvaj_21",
+      "partTypeId": "pin_3L_smooth",
+      "color": "#E4CD9E",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "beam_my27dhqu_19",
+        "parentConnectorId": "hole_7",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -0.45441904798085053,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "beam_my27iaaw_23": {
+      "instanceId": "beam_my27iaaw_23",
+      "partTypeId": "beam_13L",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "pin_my27ipp3_25",
+        "parentConnectorId": "pin_a",
+        "myConnectorId": "hole_10",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27ioi3_24": {
+      "instanceId": "pin_my27ioi3_24",
+      "partTypeId": "pin_3L",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "beam_my27iaaw_23",
+        "parentConnectorId": "hole_11",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_mid",
+          "targetInstanceId": "connector_my27kkyc_29",
+          "targetConnectorId": "hole_r",
+          "solutionIndex": 0
+        },
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_b",
+          "targetInstanceId": "beam_my27vfz0_39",
+          "targetConnectorId": "hole_11",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "pin_my27ipp3_25": {
+      "instanceId": "pin_my27ipp3_25",
+      "partTypeId": "pin_3L",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my27kkyc_29",
+        "parentConnectorId": "hole_l",
+        "myConnectorId": "pin_mid",
+        "jointType": "revolute",
+        "angleOffset": -4.440892098500626e-16,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_b",
+          "targetInstanceId": "beam_my27vfz0_39",
+          "targetConnectorId": "hole_10",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "pin_my27iuch_27": {
+      "instanceId": "pin_my27iuch_27",
+      "partTypeId": "pin_3L",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "beam_my27iaaw_23",
+        "parentConnectorId": "hole_3",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27j1i3_28": {
+      "instanceId": "pin_my27j1i3_28",
+      "partTypeId": "pin_3L_center_hole",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "beam_my27iaaw_23",
+        "parentConnectorId": "hole_8",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -3.141592653589793,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_b",
+          "targetInstanceId": "beam_my27vfz0_39",
+          "targetConnectorId": "hole_8",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "connector_my27kkyc_29": {
+      "instanceId": "connector_my27kkyc_29",
+      "partTypeId": "conn_perp_double_split_41678",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2945ud_1",
+        "parentConnectorId": "axle_stem",
+        "myConnectorId": "axle_r",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": -4,
+        "flipped": true
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "pin_my27l7pr_30": {
+      "instanceId": "pin_my27l7pr_30",
+      "partTypeId": "pin_3L_center_hole",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "pin_my27lci0_31",
+        "parentConnectorId": "pin_a",
+        "myConnectorId": "hole_center",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27lci0_31": {
+      "instanceId": "pin_my27lci0_31",
+      "partTypeId": "pin_3L_axle_2L",
+      "color": "#1B2A34",
+      "parentConnection": {
+        "parentInstanceId": "pin_my27j1i3_28",
+        "parentConnectorId": "hole_center",
+        "myConnectorId": "axle_mid",
+        "jointType": "cylindrical",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": true
+      },
+      "secondaryConstraints": [],
+      "grounded": false,
+      "driver": {
+        "enabled": false,
+        "rpm": 10,
+        "direction": 1,
+        "mode": "continuous"
+      }
+    },
+    "connector_my27lurv_32": {
+      "instanceId": "connector_my27lurv_32",
+      "partTypeId": "conn_perp_1x1",
+      "color": "#F4F4F4",
+      "parentConnection": {
+        "parentInstanceId": "pin_my27l7pr_30",
+        "parentConnectorId": "pin_a",
+        "myConnectorId": "pin_hole",
+        "jointType": "revolute",
+        "angleOffset": 1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my27m15d_33": {
+      "instanceId": "connector_my27m15d_33",
+      "partTypeId": "conn_perp_1x1",
+      "color": "#F4F4F4",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my27l7pr_30",
+        "parentConnectorId": "pin_b",
+        "myConnectorId": "pin_hole",
+        "jointType": "revolute",
+        "angleOffset": 1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "axle_my27sduf_34": {
+      "instanceId": "axle_my27sduf_34",
+      "partTypeId": "axle_3L",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "connector_my27m15d_33",
+        "parentConnectorId": "axle_hole",
+        "myConnectorId": "axle_1",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "axle_0",
+          "targetInstanceId": "beam_my27iaaw_23",
+          "targetConnectorId": "hole_9",
+          "solutionIndex": 0
+        },
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "axle_2",
+          "targetInstanceId": "beam_my27vfz0_39",
+          "targetConnectorId": "hole_9",
+          "solutionIndex": 0
+        }
+      ],
+      "grounded": false
+    },
+    "axle_my27sf02_35": {
+      "instanceId": "axle_my27sf02_35",
+      "partTypeId": "axle_3L",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my27lurv_32",
+        "parentConnectorId": "axle_hole",
+        "myConnectorId": "axle_1",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "axle_0",
+          "targetInstanceId": "beam_my27iaaw_23",
+          "targetConnectorId": "hole_7",
+          "solutionIndex": 0
+        },
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "axle_2",
+          "targetInstanceId": "beam_my27vfz0_39",
+          "targetConnectorId": "hole_7",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "connector_my27t63p_36": {
+      "instanceId": "connector_my27t63p_36",
+      "partTypeId": "conn_perp_double_split_41678",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my27iuch_27",
+        "parentConnectorId": "pin_mid",
+        "myConnectorId": "hole_l",
+        "jointType": "revolute",
+        "angleOffset": 1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27tvwe_37": {
+      "instanceId": "pin_my27tvwe_37",
+      "partTypeId": "pin_3L_smooth",
+      "color": "#E4CD9E",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my27t63p_36",
+        "parentConnectorId": "hole_r",
+        "myConnectorId": "pin_mid",
+        "jointType": "revolute",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "beam_my27vfz0_39": {
+      "instanceId": "beam_my27vfz0_39",
+      "partTypeId": "beam_13L",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my27iuch_27",
+        "parentConnectorId": "pin_b",
+        "myConnectorId": "hole_3",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27wa9x_40": {
+      "instanceId": "pin_my27wa9x_40",
+      "partTypeId": "pin_with_axle",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "beam_my27vfz0_39",
+        "parentConnectorId": "hole_0",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my27wt99_43": {
+      "instanceId": "pin_my27wt99_43",
+      "partTypeId": "pin_with_axle",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "beam_my27iaaw_23",
+        "parentConnectorId": "hole_0",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "axle_my27zc7q_44": {
+      "instanceId": "axle_my27zc7q_44",
+      "partTypeId": "axle_4L",
+      "color": "#1B2A34",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2945ud_1",
+        "parentConnectorId": "axle_hole",
+        "myConnectorId": "axle_1",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": -4,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my280at8_45": {
+      "instanceId": "connector_my280at8_45",
+      "partTypeId": "conn_angle_1",
+      "color": "#1B2A34",
+      "parentConnection": {
+        "parentInstanceId": "axle_my27zc7q_44",
+        "parentConnectorId": "axle_3",
+        "myConnectorId": "axle_1",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my280i5g_46": {
+      "instanceId": "connector_my280i5g_46",
+      "partTypeId": "conn_angle_1",
+      "color": "#1B2A34",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my27zc7q_44",
+        "parentConnectorId": "axle_0",
+        "myConnectorId": "axle_1",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my280uja_47": {
+      "instanceId": "pin_my280uja_47",
+      "partTypeId": "bush_half",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "axle_my27zc7q_44",
+        "parentConnectorId": "axle_2",
+        "myConnectorId": "center",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 2,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "connector_my2945ud_1": {
+      "instanceId": "connector_my2945ud_1",
+      "partTypeId": "conn_pole_reverser_6553",
+      "color": "#1B2A34",
+      "parentConnection": {
+        "parentInstanceId": "pin_my27c8ib_14",
+        "parentConnectorId": "hole_center",
+        "myConnectorId": "axle_stem",
+        "jointType": "cylindrical",
+        "angleOffset": -9.515055410247442e-12,
+        "slideOffset": 1.8000000012028177,
+        "axleSlideMode": "snapped",
+        "flipped": true
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "pin_my294jm0_2": {
+      "instanceId": "pin_my294jm0_2",
+      "partTypeId": "bush_half",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my27zc7q_44",
+        "parentConnectorId": "axle_1",
+        "myConnectorId": "center",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": -2,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "brick_my2cmjec_2": {
+      "instanceId": "brick_my2cmjec_2",
+      "partTypeId": "plate_1x2_pin_hole_18677",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "pin_my27tvwe_37",
+        "parentConnectorId": "pin_a",
+        "myConnectorId": "hole_under",
+        "jointType": "revolute",
+        "angleOffset": -1.3264502315156905,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "stud_1",
+          "targetInstanceId": "system_my2de9ml_12",
+          "targetConnectorId": "anti_2",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "brick_my2cmm7p_3": {
+      "instanceId": "brick_my2cmm7p_3",
+      "partTypeId": "plate_1x2_pin_hole_18677",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my27tvwe_37",
+        "parentConnectorId": "pin_b",
+        "myConnectorId": "hole_under",
+        "jointType": "revolute",
+        "angleOffset": -1.3264502315156905,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2ctbmw_4": {
+      "instanceId": "pin_my2ctbmw_4",
+      "partTypeId": "pin_half_smooth",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "connector_my280at8_45",
+        "parentConnectorId": "center_pin",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2ctov8_5": {
+      "instanceId": "system_my2ctov8_5",
+      "partTypeId": "plate_round_1x1",
+      "color": "#C91A09",
+      "parentConnection": {
+        "parentInstanceId": "pin_my2ctbmw_4",
+        "parentConnectorId": "stud_b",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2ctx99_6": {
+      "instanceId": "pin_my2ctx99_6",
+      "partTypeId": "pin_half_smooth",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my280i5g_46",
+        "parentConnectorId": "center_pin",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2ctz4u_7": {
+      "instanceId": "system_my2ctz4u_7",
+      "partTypeId": "plate_round_1x1",
+      "color": "#C91A09",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my2ctx99_6",
+        "parentConnectorId": "stud_b",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2daafj_9": {
+      "instanceId": "system_my2daafj_9",
+      "partTypeId": "plate_1x2",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "brick_my2cmm7p_3",
+        "parentConnectorId": "anti_0",
+        "myConnectorId": "stud_0",
+        "jointType": "rigid",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "stud_1",
+          "targetInstanceId": "system_my2ejtts_3",
+          "targetConnectorId": "anti_0",
+          "solutionIndex": 0
+        }
+      ],
+      "grounded": false
+    },
+    "system_my2daiii_10": {
+      "instanceId": "system_my2daiii_10",
+      "partTypeId": "plate_1x2",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "brick_my2cmjec_2",
+        "parentConnectorId": "anti_0",
+        "myConnectorId": "stud_0",
+        "jointType": "rigid",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "stud_1",
+          "targetInstanceId": "system_my2elq6d_4",
+          "targetConnectorId": "anti_0",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "system_my2de9ml_12": {
+      "instanceId": "system_my2de9ml_12",
+      "partTypeId": "plate_1x3",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "brick_my2cmm7p_3",
+        "parentConnectorId": "stud_1",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": 1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "system_my2deokm_13": {
+      "instanceId": "system_my2deokm_13",
+      "partTypeId": "slope_cheese_1x1",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "system_my2de9ml_12",
+        "parentConnectorId": "stud_2",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2deq2u_14": {
+      "instanceId": "system_my2deq2u_14",
+      "partTypeId": "slope_cheese_1x1",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "system_my2de9ml_12",
+        "parentConnectorId": "stud_1",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2detbu_15": {
+      "instanceId": "system_my2detbu_15",
+      "partTypeId": "slope_cheese_1x1",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "system_my2de9ml_12",
+        "parentConnectorId": "stud_0",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my2dj28g_16": {
+      "instanceId": "connector_my2dj28g_16",
+      "partTypeId": "conn_perp_offset_2pin",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "pin_my27wa9x_40",
+        "parentConnectorId": "axle_b",
+        "myConnectorId": "axle_2",
+        "jointType": "rigid",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "pin_my2dk765_17": {
+      "instanceId": "pin_my2dk765_17",
+      "partTypeId": "pin_half_smooth",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dj28g_16",
+        "parentConnectorId": "hole_0",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2dk9k7_18": {
+      "instanceId": "system_my2dk9k7_18",
+      "partTypeId": "plate_round_1x1",
+      "color": "#F4F4F4",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my2dk765_17",
+        "parentConnectorId": "stud_b",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2dkk2v_19": {
+      "instanceId": "pin_my2dkk2v_19",
+      "partTypeId": "pin_2L",
+      "color": "#1B2A34",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dj28g_16",
+        "parentConnectorId": "hole_1",
+        "myConnectorId": "pin_b",
+        "jointType": "revolute",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "connector_my2dkw4r_20": {
+      "instanceId": "connector_my2dkw4r_20",
+      "partTypeId": "conn_perp_offset_2pin",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my27wt99_43",
+        "parentConnectorId": "axle_b",
+        "myConnectorId": "axle_2",
+        "jointType": "rigid",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2dkw4r_21": {
+      "instanceId": "pin_my2dkw4r_21",
+      "partTypeId": "pin_half_smooth",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dkw4r_20",
+        "parentConnectorId": "hole_0",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2dkw4r_22": {
+      "instanceId": "system_my2dkw4r_22",
+      "partTypeId": "plate_round_1x1",
+      "color": "#F4F4F4",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my2dkw4r_21",
+        "parentConnectorId": "stud_b",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2dkw4r_23": {
+      "instanceId": "pin_my2dkw4r_23",
+      "partTypeId": "pin_2L",
+      "color": "#1B2A34",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dkw4r_20",
+        "parentConnectorId": "hole_1",
+        "myConnectorId": "pin_b",
+        "jointType": "revolute",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my2dq6k5_24": {
+      "instanceId": "connector_my2dq6k5_24",
+      "partTypeId": "conn_perp_double_2x2",
+      "color": "#1B2A34",
+      "parentConnection": {
+        "parentInstanceId": "pin_my2dqnml_25",
+        "parentConnectorId": "pin_a",
+        "myConnectorId": "hole_b",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2dqnml_25": {
+      "instanceId": "pin_my2dqnml_25",
+      "partTypeId": "pin_3L",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2ds3wm_28",
+        "parentConnectorId": "hole_a",
+        "myConnectorId": "pin_b",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_mid",
+          "targetInstanceId": "beam_my2drth1_27",
+          "targetConnectorId": "hole_1",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "pin_my2dqt5l_26": {
+      "instanceId": "pin_my2dqt5l_26",
+      "partTypeId": "pin_3L",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dq6k5_24",
+        "parentConnectorId": "hole_a",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "pin_b",
+          "targetInstanceId": "connector_my2ds3wm_28",
+          "targetConnectorId": "hole_b",
+          "solutionIndex": 0
+        }
+      ]
+    },
+    "beam_my2drth1_27": {
+      "instanceId": "beam_my2drth1_27",
+      "partTypeId": "beam_2x4_L",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "pin_my2dqt5l_26",
+        "parentConnectorId": "pin_mid",
+        "myConnectorId": "hole_0",
+        "jointType": "revolute",
+        "angleOffset": -3.141592653589793,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "connector_my2ds3wm_28": {
+      "instanceId": "connector_my2ds3wm_28",
+      "partTypeId": "conn_perp_double_2x2",
+      "color": "#1B2A34",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my2dtrt3_30",
+        "parentConnectorId": "axle_0",
+        "myConnectorId": "axle_a",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 4,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my2dt5w2_29": {
+      "instanceId": "connector_my2dt5w2_29",
+      "partTypeId": "conn_perp_double_split_41678",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "pin_my2dkk2v_19",
+        "parentConnectorId": "pin_a",
+        "myConnectorId": "hole_r",
+        "jointType": "revolute",
+        "angleOffset": -3.141592653589793,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "axle_my2dtrt3_30": {
+      "instanceId": "axle_my2dtrt3_30",
+      "partTypeId": "axle_2L",
+      "color": "#C91A09",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dt5w2_29",
+        "parentConnectorId": "axle_l",
+        "myConnectorId": "axle_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": -10,
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "connector_my2duk3w_31": {
+      "instanceId": "connector_my2duk3w_31",
+      "partTypeId": "conn_perp_double_split_41678",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my2dulxc_32",
+        "parentConnectorId": "axle_0",
+        "myConnectorId": "axle_l",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 10,
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "axle_my2dulxc_32": {
+      "instanceId": "axle_my2dulxc_32",
+      "partTypeId": "axle_2L",
+      "color": "#C91A09",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dq6k5_24",
+        "parentConnectorId": "axle_a",
+        "myConnectorId": "axle_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": -4,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my2dzz9y_33": {
+      "instanceId": "connector_my2dzz9y_33",
+      "partTypeId": "conn_angle_1",
+      "color": "#1B2A34",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my2e04rh_34",
+        "parentConnectorId": "axle_3",
+        "myConnectorId": "axle_1",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "axle_my2e04rh_34": {
+      "instanceId": "axle_my2e04rh_34",
+      "partTypeId": "axle_4L",
+      "color": "#1B2A34",
+      "parentConnection": {
+        "parentInstanceId": "beam_my2drth1_27",
+        "parentConnectorId": "hole_3",
+        "myConnectorId": "axle_2",
+        "jointType": "rigid",
+        "angleOffset": 1.5707963267948966,
+        "slideOffset": 4,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "pin_my2e0d9c_35": {
+      "instanceId": "pin_my2e0d9c_35",
+      "partTypeId": "pin_half_smooth",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dzz9y_33",
+        "parentConnectorId": "center_pin",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -3.141592653589793,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my2e0uot_36": {
+      "instanceId": "connector_my2e0uot_36",
+      "partTypeId": "conn_angle_1",
+      "color": "#1B2A34",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my2e04rh_34",
+        "parentConnectorId": "axle_0",
+        "myConnectorId": "axle_1",
+        "jointType": "rigid",
+        "angleOffset": -1.5707963267948966,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2e0uot_37": {
+      "instanceId": "pin_my2e0uot_37",
+      "partTypeId": "pin_half_smooth",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2e0uot_36",
+        "parentConnectorId": "center_pin",
+        "myConnectorId": "pin_a",
+        "jointType": "revolute",
+        "angleOffset": -3.141592653589793,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2e1m5h_38": {
+      "instanceId": "system_my2e1m5h_38",
+      "partTypeId": "plate_round_1x1",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my2e0d9c_35",
+        "parentConnectorId": "stud_b",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2e1prb_39": {
+      "instanceId": "system_my2e1prb_39",
+      "partTypeId": "plate_round_1x1",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "pin_my2e0uot_37",
+        "parentConnectorId": "stud_b",
+        "myConnectorId": "anti_0",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2e1uh7_40": {
+      "instanceId": "pin_my2e1uh7_40",
+      "partTypeId": "bush_half",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my2e04rh_34",
+        "parentConnectorId": "axle_2",
+        "myConnectorId": "center",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 2,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2e25rl_41": {
+      "instanceId": "pin_my2e25rl_41",
+      "partTypeId": "bush_half",
+      "color": "#A0A5A9",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "axle_my2e04rh_34",
+        "parentConnectorId": "axle_1",
+        "myConnectorId": "center",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": -2,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my2e3wm7_42": {
+      "instanceId": "connector_my2e3wm7_42",
+      "partTypeId": "conn_axle_3L_pin_hole",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2e4562_43",
+        "parentConnectorId": "axle_x",
+        "myConnectorId": "axle_hole_b",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "connector_my2e4562_43": {
+      "instanceId": "connector_my2e4562_43",
+      "partTypeId": "conn_hub_2axle_90_10197",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "pin_my2em5k4_5",
+        "parentConnectorId": "bush_axle_hole",
+        "myConnectorId": "axle_y",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "connector_my2e4r7x_44": {
+      "instanceId": "connector_my2e4r7x_44",
+      "partTypeId": "conn_hub_2axle_90_10197",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2e3wm7_42",
+        "parentConnectorId": "axle_hole_a",
+        "myConnectorId": "axle_y",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": []
+    },
+    "system_my2ejtts_3": {
+      "instanceId": "system_my2ejtts_3",
+      "partTypeId": "slope_curved_1x2",
+      "color": "#0055BF",
+      "parentConnection": {
+        "parentInstanceId": "brick_my2cmm7p_3",
+        "parentConnectorId": "stud_0",
+        "myConnectorId": "anti_1",
+        "jointType": "rigid",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "system_my2elq6d_4": {
+      "instanceId": "system_my2elq6d_4",
+      "partTypeId": "slope_curved_1x2",
+      "color": "#0055BF",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "brick_my2cmjec_2",
+        "parentConnectorId": "stud_0",
+        "myConnectorId": "anti_1",
+        "jointType": "rigid",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "pin_my2em5k4_5": {
+      "instanceId": "pin_my2em5k4_5",
+      "partTypeId": "pin_3L_bush",
+      "color": "#FE8A18",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2dt5w2_29",
+        "parentConnectorId": "hole_l",
+        "myConnectorId": "pin_b",
+        "jointType": "rigid",
+        "angleOffset": 1.5707963267948966,
+        "slideOffset": 0,
+        "flipped": false
+      },
+      "secondaryConstraints": [],
+      "grounded": false
+    },
+    "pin_my2emfw8_6": {
+      "instanceId": "pin_my2emfw8_6",
+      "partTypeId": "pin_3L_bush",
+      "color": "#FE8A18",
+      "grounded": false,
+      "parentConnection": {
+        "parentInstanceId": "connector_my2e4r7x_44",
+        "parentConnectorId": "axle_x",
+        "myConnectorId": "bush_axle_hole",
+        "jointType": "rigid",
+        "angleOffset": 0,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": true
+      },
+      "secondaryConstraints": []
+    },
+    "axle_my2ep5w2_7": {
+      "instanceId": "axle_my2ep5w2_7",
+      "partTypeId": "axle_5L",
+      "color": "#A0A5A9",
+      "parentConnection": {
+        "parentInstanceId": "connector_my2e3wm7_42",
+        "parentConnectorId": "pin_hole_mid",
+        "myConnectorId": "axle_3",
+        "jointType": "cylindrical",
+        "angleOffset": 3.141592653589793,
+        "slideOffset": 0,
+        "axleSlideMode": "snapped",
+        "flipped": false
+      },
+      "secondaryConstraints": [
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "axle_0",
+          "targetInstanceId": "pin_my27d12x_18",
+          "targetConnectorId": "axle_center",
+          "solutionIndex": 0
+        },
+        {
+          "kind": "revolute_mate",
+          "myConnectorId": "axle_1",
+          "targetInstanceId": "connector_my27t63p_36",
+          "targetConnectorId": "axle_l",
+          "solutionIndex": 0
+        }
+      ],
+      "grounded": false
+    }
+  }
+}

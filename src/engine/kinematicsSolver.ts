@@ -1519,6 +1519,83 @@ function collectSubtreeIdsLocal(
 }
 
 /**
+ * Counter-rotates direct coaxial free-bearing children (revolute/cylindrical, non-cross-locked,
+ * non-motorOutput) when a shaft/pin rotates around its own axis so stationary parts mounted on
+ * its free pin/round-hole bearing do not spin or drag connected closed-loop assemblies.
+ */
+export function counterRotateCoaxialFreeChildren(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  drivenInstanceId: string,
+  deltaAngleRad: number,
+  baseSolvedScene?: SolvedScene,
+): { parts: Record<string, PlacedPart>; counterRotatedIds: Set<string> } {
+  const counterRotatedIds = new Set<string>();
+  if (Math.abs(deltaAngleRad) < 1e-9) {
+    return { parts, counterRotatedIds };
+  }
+
+  const drivenPart = parts[drivenInstanceId];
+  const drivenPc = drivenPart?.parentConnection;
+  if (!drivenPart || !drivenPc) {
+    return { parts, counterRotatedIds };
+  }
+
+  const solved = baseSolvedScene ?? evaluateForwardKinematics(parts, catalog).solvedScene;
+  const pivotSolved = solved[drivenPc.parentInstanceId]?.connectors[drivenPc.parentConnectorId];
+  if (!pivotSolved) {
+    return { parts, counterRotatedIds };
+  }
+
+  const pivotPos = new THREE.Vector3(...pivotSolved.worldPosition);
+  const pivotAxis = new THREE.Vector3(...pivotSolved.worldAxis).normalize();
+  const drivenDef = catalog[drivenPart.partTypeId];
+  const diff = new THREE.Vector3();
+  let workingParts: Record<string, PlacedPart> | null = null;
+
+  for (const [childId, child] of Object.entries(parts)) {
+    const childPc = child.parentConnection;
+    if (!childPc || childPc.parentInstanceId !== drivenInstanceId) continue;
+    if (child.grounded) continue;
+
+    const childDef = catalog[child.partTypeId];
+    const parentConnDef = drivenDef?.connectors.find((c) => c.id === childPc.parentConnectorId);
+    const myConnDef = childDef?.connectors.find((c) => c.id === childPc.myConnectorId);
+
+    if (parentConnDef?.motorOutput || myConnDef?.motorOutput) continue;
+    if (isAxleCrossLocked(parentConnDef?.type, myConnDef?.type, parentConnDef, myConnDef)) continue;
+
+    const jt = getEffectiveJointType(child, childDef, parentConnDef, myConnDef, drivenDef);
+    if (jt !== 'revolute' && jt !== 'cylindrical') continue;
+
+    const childPivotSolved = solved[drivenInstanceId]?.connectors[childPc.parentConnectorId];
+    if (!childPivotSolved) continue;
+
+    const childPos = new THREE.Vector3(...childPivotSolved.worldPosition);
+    const childAxis = new THREE.Vector3(...childPivotSolved.worldAxis).normalize();
+    const axisDot = pivotAxis.dot(childAxis);
+    if (Math.abs(axisDot) <= GEAR_AXIS_PARALLEL_DOT) continue;
+
+    diff.subVectors(childPos, pivotPos);
+    diff.addScaledVector(pivotAxis, -diff.dot(pivotAxis));
+    if (diff.length() >= 0.6) continue;
+
+    const axisSign = axisDot >= 0 ? 1 : -1;
+    if (!workingParts) workingParts = { ...parts };
+    workingParts[childId] = {
+      ...child,
+      parentConnection: {
+        ...childPc,
+        angleOffset: normalizeAngle(childPc.angleOffset - deltaAngleRad * axisSign),
+      },
+    };
+    counterRotatedIds.add(childId);
+  }
+
+  return { parts: workingParts ?? parts, counterRotatedIds };
+}
+
+/**
  * Synchronously rotates any other coaxial revolute/cylindrical joints that belong to the same
  * closed-loop coupled assembly (bridged by secondaryConstraints) so multi-hinge assemblies
  * sharing one axis rotate rigidly without distorting their shape.
@@ -2331,6 +2408,24 @@ export function computeAssembly(
           rotatedTargets.add(target.instanceId);
           lockPartAndAncestors(target.instanceId, workingParts, lockedInstanceIds);
           lockPartAndAncestors(part.instanceId, workingParts, lockedInstanceIds);
+
+          // Counter-rotate coaxial free-bearing children so they stay stationary in world space
+          const freeKids = counterRotateCoaxialFreeChildren(
+            workingParts,
+            catalog,
+            target.instanceId,
+            appliedDelta,
+            preDriverSolved,
+          );
+          if (freeKids.counterRotatedIds.size > 0) {
+            for (const kidId of freeKids.counterRotatedIds) {
+              const kidPc = freeKids.parts[kidId]?.parentConnection;
+              if (kidPc && workingParts[kidId]?.parentConnection) {
+                workingParts[kidId].parentConnection!.angleOffset = kidPc.angleOffset;
+                lockedInstanceIds.add(kidId);
+              }
+            }
+          }
 
           // Synchronously rotate any coaxial coupled hinges sharing the same rotation axis
           const coaxial = propagateCoaxialHingeDelta(

@@ -35,6 +35,7 @@ import {
   computeAssembly,
   computeDriverDeltaRad,
   computeDriverTimeForDeg,
+  counterRotateCoaxialFreeChildren,
   findBestMultiPinAngleOffset,
   getDriverLimitsDeg,
   isFastenerOutOfHole,
@@ -3397,6 +3398,14 @@ export const useCadStore = create<CadState>((set, get) => ({
           : 0;
       let lockedForCompute: Set<string> | undefined;
       if (Math.abs(deltaAngle) > 1e-7) {
+        const freeKids = counterRotateCoaxialFreeChildren(
+          nextParts,
+          PARTS_CATALOG,
+          instanceId,
+          deltaAngle,
+          prev.computedAssembly.solvedScene,
+        );
+        nextParts = freeKids.parts;
         const coaxial = propagateCoaxialHingeDelta(
           nextParts,
           PARTS_CATALOG,
@@ -3405,7 +3414,10 @@ export const useCadStore = create<CadState>((set, get) => ({
           prev.computedAssembly.solvedScene,
         );
         nextParts = coaxial.parts;
-        lockedForCompute = new Set<string>(coaxial.rotatedIds);
+        lockedForCompute = new Set<string>([
+          ...coaxial.rotatedIds,
+          ...freeKids.counterRotatedIds,
+        ]);
         nextParts = propagateManualGearDelta(nextParts, PARTS_CATALOG, instanceId, deltaAngle);
       }
 
