@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Download, Film, Image as ImageIcon, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { formatPartCode, PARTS_CATALOG } from '../catalog/partsCatalog';
-import type {
-  MotionTimelineTrack,
-  MotionTrackEasing,
-  MotionTrackProperty,
+import {
+  getDrivenJointCandidates,
+  type MotionTimelineTrack,
+  type MotionTrackEasing,
+  type MotionTrackProperty,
 } from '../engine/motionTimeline';
 import {
   renderStudioImage,
@@ -41,8 +42,9 @@ export function RenderModal() {
   const renderModalOpen = useCadStore((s) => s.renderModalOpen);
   const setRenderModalOpen = useCadStore((s) => s.setRenderModalOpen);
   const parts = useCadStore((s) => s.parts);
+  const solvedScene = useCadStore((s) => s.computedAssembly.solvedScene);
   const storeShowEdges = useCadStore((s) => s.showEdges);
-  const timelineTracks = useCadStore((s) => s.motionTimelineTracks);
+  const rawTimelineTracks = useCadStore((s) => s.motionTimelineTracks);
   const storeTimelineDurationSec = useCadStore((s) => s.motionTimelineDurationSec);
   const addMotionTimelineTrack = useCadStore((s) => s.addMotionTimelineTrack);
   const updateMotionTimelineTrack = useCadStore((s) => s.updateMotionTimelineTrack);
@@ -69,6 +71,10 @@ export function RenderModal() {
 
   const abortRef = useRef<AbortController | null>(null);
   const prevOpenRef = useRef(false);
+
+  const drivenCandidates = getDrivenJointCandidates(parts, PARTS_CATALOG, solvedScene);
+  const drivenIdSet = new Set(drivenCandidates.map((c) => c.instanceId));
+  const timelineTracks = rawTimelineTracks.filter((t) => drivenIdSet.has(t.instanceId));
 
   useEffect(() => {
     if (renderModalOpen && !prevOpenRef.current) {
@@ -100,21 +106,20 @@ export function RenderModal() {
   const effectiveBackdrop: Exclude<StudioBackdrop, 'transparent'> =
     backdrop === 'transparent' ? 'studio_white' : backdrop;
 
-  const movableParts = Object.values(parts).filter((p) => p.parentConnection !== null);
   const showTimelineEditor =
     tab === 'video' &&
     (animationMode === 'timeline' || animationMode === 'timeline_turntable');
 
   const handleAddTrack = () => {
-    const first = movableParts[0];
+    const first = drivenCandidates[0];
     if (!first) return;
     addMotionTimelineTrack({
       instanceId: first.instanceId,
-      property: first.parentConnection?.jointType === 'slider' ? 'slide_mm' : 'rotation_deg',
+      property: first.defaultProperty,
       startSec: 0,
       endSec: durationSec,
       fromValue: 0,
-      toValue: first.parentConnection?.jointType === 'slider' ? 16 : 360,
+      toValue: first.defaultProperty === 'slide_mm' ? 16 : 360,
       inputMode: 'delta',
       easing: 'ease_in_out',
     });
@@ -387,7 +392,7 @@ export function RenderModal() {
                   </span>
                   <button
                     type="button"
-                    disabled={isRendering || movableParts.length === 0}
+                    disabled={isRendering || drivenCandidates.length === 0}
                     onClick={handleAddTrack}
                     className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-neutral-900 hover:bg-red-600 disabled:bg-neutral-300 text-white text-[10px] font-semibold cursor-pointer"
                   >
@@ -396,9 +401,9 @@ export function RenderModal() {
                   </button>
                 </div>
 
-                {movableParts.length === 0 ? (
+                {drivenCandidates.length === 0 ? (
                   <p className="text-[10px] text-neutral-500 leading-snug">
-                    ジョイント接続されたパーツがありません。先にパーツを接続してください。
+                    駆動ONのパーツがありません。右パネルの「駆動」タブで対象パーツの駆動をONにしてください。
                   </p>
                 ) : timelineTracks.length === 0 ? (
                   <p className="text-[10px] text-neutral-500 leading-snug">
@@ -422,11 +427,14 @@ export function RenderModal() {
                               onChange={(e) => handleUpdateTrack(track.id, { instanceId: e.target.value })}
                               className="flex-1 min-w-0 px-1 py-0.5 rounded bg-white border border-neutral-300 text-[10px]"
                             >
-                              {movableParts.map((mp) => {
-                                const mpDef = PARTS_CATALOG[mp.partTypeId];
+                              {drivenCandidates.map((cand) => {
+                                const mp = parts[cand.instanceId];
+                                const mpDef = mp ? PARTS_CATALOG[mp.partTypeId] : undefined;
                                 return (
-                                  <option key={mp.instanceId} value={mp.instanceId}>
-                                    {mpDef ? `${mpDef.name} (${formatPartCode(mpDef, mp.color)})` : mp.instanceId}
+                                  <option key={cand.instanceId} value={cand.instanceId}>
+                                    {mp && mpDef
+                                      ? `${cand.label} (${formatPartCode(mpDef, mp.color)})`
+                                      : cand.label}
                                   </option>
                                 );
                               })}

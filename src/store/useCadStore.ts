@@ -52,7 +52,8 @@ import {
 } from '../scene/liveMotionBridge';
 import {
   computeTimelineAssembly,
-  getMovableJointCandidates,
+  getDrivenInstanceIdSet,
+  getDrivenJointCandidates,
   normalizeMotionTrack,
   type MotionTimelineTrack,
   type MotionTrackProperty,
@@ -1597,9 +1598,11 @@ function computeMotionFrameForState(
   prevResult?: AssemblyComputeResult | null,
 ): AssemblyComputeResult {
   if (state.motionStudyMode === 'timeline') {
+    const drivenIds = getDrivenInstanceIdSet(state.parts, PARTS_CATALOG);
+    const drivenTracks = state.motionTimelineTracks.filter((t) => drivenIds.has(t.instanceId));
     return computeTimelineAssembly(
       state.parts,
-      state.motionTimelineTracks,
+      drivenTracks,
       timeSec,
       PARTS_CATALOG,
       { prevResult: prevResult ?? null },
@@ -1690,7 +1693,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   motionTimelineTracks: [],
   motionTimelineDurationSec: 6,
   motionTimelineLoop: true,
-  motionTimelineExpanded: true,
+  motionTimelineExpanded: false,
   selectedMotionTrackId: null,
   interferenceEnabled: true,
   showEdges: true,
@@ -3962,9 +3965,21 @@ export const useCadStore = create<CadState>((set, get) => ({
           driver: null,
         };
       }
-      const computed = computeWithState(nextParts, prev.motionTimeSec);
+      const computed =
+        prev.motionStudyMode === 'timeline'
+          ? computeMotionFrameForState({ ...prev, parts: nextParts }, prev.motionTimeSec)
+          : computeWithState(nextParts, prev.motionTimeSec);
+      let nextSelectedTrackId = prev.selectedMotionTrackId;
+      if (nextSelectedTrackId) {
+        const drivenIds = getDrivenInstanceIdSet(nextParts, PARTS_CATALOG);
+        const selTrack = prev.motionTimelineTracks.find((t) => t.id === nextSelectedTrackId);
+        if (!selTrack || !drivenIds.has(selTrack.instanceId)) {
+          nextSelectedTrackId = null;
+        }
+      }
       return {
         parts: nextParts,
+        selectedMotionTrackId: nextSelectedTrackId,
         isDirty: false,
         computeVersion: prev.computeVersion + 1,
         computedAssembly: computed,
@@ -6586,15 +6601,26 @@ export const useCadStore = create<CadState>((set, get) => ({
 
   addMotionTimelineTrack: (partial) => {
     const state = get();
-    const candidates = getMovableJointCandidates(
+    const candidates = getDrivenJointCandidates(
       state.parts,
       PARTS_CATALOG,
       state.computedAssembly.solvedScene,
     );
+    const drivenIds = new Set(candidates.map((c) => c.instanceId));
 
     let targetId: string | null = null;
-    if (partial?.instanceId && state.parts[partial.instanceId]?.parentConnection) {
-      targetId = partial.instanceId;
+    if (partial?.instanceId) {
+      if (drivenIds.has(partial.instanceId)) {
+        targetId = partial.instanceId;
+      } else {
+        set({
+          statusMessage: {
+            type: 'info',
+            text: '駆動ONのパーツのみタイムラインで操作できます。右パネルの「駆動」タブで駆動をONにしてください。',
+          },
+        });
+        return null;
+      }
     } else if (state.selectedInstanceId && state.parts[state.selectedInstanceId]) {
       const resolved = resolveCoaxialDriveTarget(
         state.selectedInstanceId,
@@ -6602,12 +6628,9 @@ export const useCadStore = create<CadState>((set, get) => ({
         PARTS_CATALOG,
         state.computedAssembly.solvedScene,
       );
-      if (resolved && state.parts[resolved]?.parentConnection && !state.parts[resolved].grounded) {
+      if (resolved && drivenIds.has(resolved)) {
         targetId = resolved;
-      } else if (
-        state.parts[state.selectedInstanceId].parentConnection &&
-        !state.parts[state.selectedInstanceId].grounded
-      ) {
+      } else if (drivenIds.has(state.selectedInstanceId)) {
         targetId = state.selectedInstanceId;
       }
     }
@@ -6618,7 +6641,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       set({
         statusMessage: {
           type: 'info',
-          text: '可動ジョイント（回転・スライダ等）で接続されたパーツがありません。',
+          text: '駆動ONのパーツがありません。右パネルの「駆動」タブで対象パーツの駆動をONにしてください。',
         },
       });
       return null;
@@ -6695,13 +6718,24 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     let targetId = nextInstanceId;
     if (!targetId) {
-      const candidates = getMovableJointCandidates(
+      const candidates = getDrivenJointCandidates(
         state.parts,
         PARTS_CATALOG,
         state.computedAssembly.solvedScene,
       );
       const other = candidates.find((c) => c.instanceId !== prev.instanceId);
-      targetId = other?.instanceId ?? prev.instanceId;
+      targetId =
+        other?.instanceId ??
+        (candidates.some((c) => c.instanceId === prev.instanceId) ? prev.instanceId : undefined);
+    }
+    if (!targetId) {
+      set({
+        statusMessage: {
+          type: 'info',
+          text: '駆動ONのパーツがありません。右パネルの「駆動」タブで対象パーツの駆動をONにしてください。',
+        },
+      });
+      return null;
     }
 
     const targetPart = state.parts[targetId];

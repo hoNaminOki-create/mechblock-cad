@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Copy,
   Cpu,
+  Film,
   FlipHorizontal2,
   FolderOpen,
   GitCommitHorizontal,
@@ -1039,13 +1040,19 @@ export function InspectorPanel() {
       ? expandedJointKey
       : null;
 
-  const driveTargetId = resolveCoaxialDriveTarget(
+  const resolvedCoaxialDriveTargetId = resolveCoaxialDriveTarget(
     selected.instanceId,
     parts,
     PARTS_CATALOG,
     computedAssembly.solvedScene,
   );
+  const driveTargetId =
+    resolvedCoaxialDriveTargetId ??
+    (!selected.grounded && selected.parentConnection?.jointType === 'slider'
+      ? selected.instanceId
+      : null);
   const driveTargetPart = driveTargetId ? parts[driveTargetId] : undefined;
+  const isSliderDriver = driveTargetPart?.parentConnection?.jointType === 'slider';
   const canDrive = Boolean(driveTargetPart);
   const driverTargetInstanceId = driveTargetPart?.instanceId ?? selected.instanceId;
   const driverAngleDeg = driveTargetPart?.parentConnection
@@ -2030,7 +2037,11 @@ export function InspectorPanel() {
                       accentColor={driver.enabled && canDrive ? '#dc2626' : '#737373'}
                     />
                     <span className="truncate">
-                      {isSelectedMotor ? 'モーター駆動設定' : '軸回転ドライバ'}
+                      {isSelectedMotor
+                        ? 'モーター駆動設定'
+                        : isSliderDriver
+                          ? 'スライダ駆動ドライバ'
+                          : '軸回転ドライバ'}
                     </span>
                   </span>
 
@@ -2132,15 +2143,46 @@ export function InspectorPanel() {
                 {canDrive && !driver.enabled && (
                   <button
                     type="button"
-                    onClick={() => enableDriverAndPlay(driverTargetInstanceId, def.motorSpec)}
+                    onClick={() => {
+                      if (isSliderDriver) {
+                        updatePartDriver(driverTargetInstanceId, {
+                          ...driver,
+                          enabled: true,
+                          rpm: driver.rpm || 30,
+                          direction: driver.direction ?? 1,
+                        });
+                      } else {
+                        enableDriverAndPlay(driverTargetInstanceId, def.motorSpec);
+                      }
+                    }}
                     className="w-full flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5" />
-                    <span>駆動ONにして回転</span>
+                    <span>{isSliderDriver ? 'スライダ駆動をON' : '駆動ONにして回転'}</span>
                   </button>
                 )}
 
-                {canDrive && driver.enabled && (
+                {canDrive && driver.enabled && isSliderDriver && (
+                  <div className="space-y-2 pt-0.5">
+                    <p className="text-[11px] text-neutral-600 leading-relaxed">
+                      スライダの移動速度（mm/s）や動作タイミングは、画面右下の「タイムライン編集」で設定できます。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const st = useCadStore.getState();
+                        st.setMotionStudyMode('timeline');
+                        st.setMotionTimelineExpanded(true);
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white cursor-pointer"
+                    >
+                      <Film className="w-3.5 h-3.5 text-red-400" />
+                      <span>タイムライン編集を開く</span>
+                    </button>
+                  </div>
+                )}
+
+                {canDrive && driver.enabled && !isSliderDriver && (
                   <>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
@@ -2376,6 +2418,19 @@ export function InspectorPanel() {
                         )}
                       </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const st = useCadStore.getState();
+                        st.setMotionStudyMode('timeline');
+                        st.setMotionTimelineExpanded(true);
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[11px] font-semibold bg-white hover:bg-red-50 text-neutral-900 border border-neutral-300 hover:border-red-300 cursor-pointer"
+                    >
+                      <Film className="w-3.5 h-3.5 text-red-600" />
+                      <span>タイムライン編集で制御</span>
+                    </button>
                   </>
                 )}
               </div>

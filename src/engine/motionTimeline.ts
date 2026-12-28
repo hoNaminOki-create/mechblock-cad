@@ -314,3 +314,128 @@ export function getMovableJointCandidates(
   };
   return Array.from(byId.values()).sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, 'ja'));
 }
+
+/**
+ * Returns the set of instanceIds whose drive is currently turned ON (`driver.enabled === true`),
+ * including child axles plugged into a driven motor's `motorOutput` connector.
+ * Fast allocation-free check when `solvedScene` is omitted.
+ */
+export function getDrivenInstanceIdSet(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  solvedScene?: SolvedScene,
+): Set<string> {
+  const driven = new Set<string>();
+  const allParts = Object.values(parts);
+
+  for (const part of allParts) {
+    if (!part.driver?.enabled) continue;
+    if (part.parentConnection && !part.grounded) {
+      driven.add(part.instanceId);
+    }
+    const def = catalog[part.partTypeId];
+    if (isMotorPart(def) || def?.connectors.some((c) => c.motorOutput)) {
+      if (solvedScene) {
+        const targetId = resolveCoaxialDriveTarget(part.instanceId, parts, catalog, solvedScene);
+        const target = targetId ? parts[targetId] : undefined;
+        if (target?.parentConnection && !target.grounded) {
+          driven.add(target.instanceId);
+        }
+      } else {
+        for (const child of allParts) {
+          if (child.parentConnection?.parentInstanceId !== part.instanceId) continue;
+          const pConn = def?.connectors.find(
+            (c) => c.id === child.parentConnection!.parentConnectorId,
+          );
+          if (pConn?.motorOutput && !child.grounded) {
+            driven.add(child.instanceId);
+          }
+        }
+      }
+    }
+  }
+
+  return driven;
+}
+
+/**
+ * Returns deduplicated joint targets whose drive is currently turned ON (`driver.enabled === true`),
+ * suitable for the Motion Study Timeline Editor and RenderModal.
+ */
+export function getDrivenJointCandidates(
+  parts: Record<string, PlacedPart>,
+  catalog: Record<string, PartDefinition>,
+  solvedScene: SolvedScene,
+): MovableJointCandidate[] {
+  const byId = new Map<string, MovableJointCandidate>();
+  const allParts = Object.values(parts);
+
+  const register = (instanceId: string, viaMotorId?: string, motorName?: string) => {
+    const part = parts[instanceId];
+    if (!part?.parentConnection || part.grounded) return;
+    const def = catalog[part.partTypeId];
+    const jt: JointType = part.parentConnection.jointType ?? 'rigid';
+    const baseLabel = def?.name ?? part.partTypeId;
+    const existing = byId.get(instanceId);
+    if (existing) {
+      if (viaMotorId && !existing.viaMotorId) {
+        existing.viaMotorId = viaMotorId;
+        existing.label = `${baseLabel} (${motorName ?? 'モーター'})`;
+      }
+      return;
+    }
+    const supportedProperties: MotionTrackProperty[] =
+      jt === 'cylindrical'
+        ? ['rotation_deg', 'slide_mm']
+        : jt === 'slider'
+          ? ['slide_mm']
+          : ['rotation_deg'];
+    const defaultProperty: MotionTrackProperty =
+      jt === 'slider' ? 'slide_mm' : 'rotation_deg';
+    byId.set(instanceId, {
+      instanceId,
+      label: viaMotorId ? `${baseLabel} (${motorName ?? 'モーター'})` : baseLabel,
+      jointType: jt,
+      defaultProperty,
+      supportedProperties,
+      viaMotorId,
+    });
+  };
+
+  for (const part of allParts) {
+    if (!part.driver?.enabled) continue;
+    const def = catalog[part.partTypeId];
+    if (isMotorPart(def) || def?.connectors.some((c) => c.motorOutput)) {
+      const targetId = resolveCoaxialDriveTarget(part.instanceId, parts, catalog, solvedScene);
+      if (targetId) {
+        register(targetId, part.instanceId, def?.name ?? 'モーター');
+      }
+    }
+    register(part.instanceId);
+  }
+
+  // Also annotate driven axles attached to a motor (even if drive is toggled on the axle itself)
+  for (const part of allParts) {
+    const def = catalog[part.partTypeId];
+    if (!isMotorPart(def)) continue;
+    const targetId = resolveCoaxialDriveTarget(part.instanceId, parts, catalog, solvedScene);
+    if (!targetId) continue;
+    const existing = byId.get(targetId);
+    if (existing && !existing.viaMotorId) {
+      const targetDef = catalog[parts[targetId]?.partTypeId];
+      existing.viaMotorId = part.instanceId;
+      existing.label = `${targetDef?.name ?? targetId} (${def?.name ?? 'モーター'})`;
+    }
+  }
+
+  const rank = (c: MovableJointCandidate): number => {
+    if (c.viaMotorId) return 0;
+    if (c.jointType === 'revolute') return 1;
+    if (c.jointType === 'cylindrical') return 2;
+    if (c.jointType === 'slider') return 3;
+    return 4;
+  };
+  return Array.from(byId.values()).sort(
+    (a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, 'ja'),
+  );
+}

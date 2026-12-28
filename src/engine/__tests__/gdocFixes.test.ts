@@ -42,6 +42,7 @@ import {
   applyMotionTimelineAtTime,
   computeTimelineAssembly,
   evaluateTrackValue,
+  getDrivenJointCandidates,
   normalizeMotionTrack,
 } from '../motionTimeline';
 import { buildPartDefinitionFromGrid } from '../../parts/loadCustomParts';
@@ -1922,7 +1923,7 @@ describe('Google Doc part & spec fixes verification', () => {
     // Sequential clips on axisA accumulate: +180° - 45° = +135°
     expect(rad2deg(r45.activeAnglesRad.axisA)).toBeCloseTo(135, 2);
 
-    // 2. Store integration: add, sequential chain, speed resize, loop/stop, pose bake, JSON round-trip
+    // 2. Store integration: driven-only restriction, sequential chain, speed resize, toggle OFF/ON, pose bake, JSON round-trip
     const store = useCadStore.getState();
     store.clearScene();
     store.setAutoPinJoinEnabled(false);
@@ -1933,11 +1934,51 @@ describe('Google Doc part & spec fixes verification', () => {
       jointType: 'revolute',
     });
     const axA = useCadStore.getState().selectedInstanceId!;
-    store.attachPartToConnector(baseId, 'hole_4', 'axle_4L', '#1B2A34', {
+    store.attachPartToConnector(baseId, 'hole_3', 'axle_4L', '#1B2A34', {
       myConnectorId: 'axle_0',
       jointType: 'revolute',
     });
     const axB = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(baseId, 'hole_5', 'axle_4L', '#A0A5A9', {
+      myConnectorId: 'axle_0',
+      jointType: 'slider',
+    });
+    const slC = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(baseId, 'hole_6', 'axle_4L', '#C91A09', {
+      myConnectorId: 'axle_0',
+      jointType: 'revolute',
+    });
+    const axOff = useCadStore.getState().selectedInstanceId!;
+
+    // No part has drive ON yet -> adding tracks must be rejected
+    expect(
+      getDrivenJointCandidates(
+        useCadStore.getState().parts,
+        PARTS_CATALOG,
+        useCadStore.getState().computedAssembly.solvedScene,
+      ),
+    ).toHaveLength(0);
+    expect(store.addMotionTimelineTrack()).toBeNull();
+    expect(store.addMotionTimelineTrack({ instanceId: axOff })).toBeNull();
+
+    // Enable drive ONLY on axA, axB, and slider slC (keep axOff OFF)
+    store.updatePartDriver(axA, { enabled: true, rpm: 30, direction: 1 });
+    store.updatePartDriver(axB, { enabled: true, rpm: 30, direction: 1 });
+    store.updatePartDriver(slC, { enabled: true, rpm: 30, direction: 1 });
+
+    const drivenCands = getDrivenJointCandidates(
+      useCadStore.getState().parts,
+      PARTS_CATALOG,
+      useCadStore.getState().computedAssembly.solvedScene,
+    );
+    const drivenIds = drivenCands.map((c) => c.instanceId);
+    expect(drivenIds).toContain(axA);
+    expect(drivenIds).toContain(axB);
+    expect(drivenIds).toContain(slC);
+    expect(drivenIds).not.toContain(axOff);
+
+    // Requesting a non-driven part explicitly is rejected
+    expect(store.addMotionTimelineTrack({ instanceId: axOff })).toBeNull();
 
     const t1Id = store.addMotionTimelineTrack({
       instanceId: axA,
@@ -1955,19 +1996,38 @@ describe('Google Doc part & spec fixes verification', () => {
     const resized = useCadStore.getState().motionTimelineTracks.find((t) => t.id === t1Id)!;
     expect(resized.toValue).toBeCloseTo(270, 3);
 
-    // One-click sequential add picks the other movable axis and starts right after t1
+    // One-click sequential add picks another driven axis (never axOff) and starts right after t1
     const t2Id = store.addSequentialTrackAfter(t1Id!);
     expect(t2Id).not.toBeNull();
     const t2 = useCadStore.getState().motionTimelineTracks.find((t) => t.id === t2Id)!;
-    expect(t2.instanceId).toBe(axB);
+    expect(t2.instanceId).not.toBe(axOff);
+    expect(t2.instanceId).not.toBe(axA);
     expect(t2.startSec).toBeCloseTo(3, 3);
     expect(t2.endSec).toBeCloseTo(6, 3);
 
-    // Scrub & bake pose into base parts
+    // Turning drive OFF on axB excludes it from timeline evaluation immediately
+    store.updateMotionTimelineTrack(t2Id!, {
+      instanceId: axB,
+      property: 'rotation_deg',
+      startSec: 0,
+      endSec: 2,
+      inputMode: 'speed',
+      speedPerSec: 90,
+    });
+    store.setMotionTimeSec(1);
+    expect(rad2deg(useCadStore.getState().computedAssembly.activeAnglesRad[axB])).toBeCloseTo(90, 2);
+    store.updatePartDriver(axB, { enabled: false, rpm: 30, direction: 1 });
+    expect(rad2deg(useCadStore.getState().computedAssembly.activeAnglesRad[axB])).toBeCloseTo(0, 2);
+    expect(rad2deg(useCadStore.getState().computedAssembly.activeAnglesRad[axA])).toBeCloseTo(90, 2);
+    // Turning drive back ON restores its timeline motion
+    store.updatePartDriver(axB, { enabled: true, rpm: 30, direction: 1 });
+    expect(rad2deg(useCadStore.getState().computedAssembly.activeAnglesRad[axB])).toBeCloseTo(90, 2);
+
+    // Scrub & bake pose into base parts (180° wraps to ±180° modulo 360°)
     store.setMotionTimeSec(2);
-    expect(rad2deg(useCadStore.getState().computedAssembly.activeAnglesRad[axA])).toBeCloseTo(180, 2);
+    expect(Math.abs(rad2deg(useCadStore.getState().computedAssembly.activeAnglesRad[axA]))).toBeCloseTo(180, 2);
     store.applyCurrentMotionPose();
-    expect(useCadStore.getState().parts[axA].parentConnection?.angleOffset).toBeCloseTo(deg2rad(180), 3);
+    expect(Math.abs(useCadStore.getState().parts[axA].parentConnection?.angleOffset ?? 0)).toBeCloseTo(deg2rad(180), 3);
 
     // JSON round-trip preserves timeline tracks, mode, duration, and loop flag
     store.setMotionTimelineLoop(false);
