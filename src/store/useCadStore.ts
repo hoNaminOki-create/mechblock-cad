@@ -51,6 +51,13 @@ import {
   setLiveMotionFrame,
 } from '../scene/liveMotionBridge';
 import {
+  computeTimelineAssembly,
+  getMovableJointCandidates,
+  normalizeMotionTrack,
+  type MotionTimelineTrack,
+  type MotionTrackProperty,
+} from '../engine/motionTimeline';
+import {
   createInitialMindstormsProgram,
   createMindstormsPresetSteps,
   nextMindstormsStepId,
@@ -281,6 +288,12 @@ interface CadState {
   isPlaying: boolean;
   motionTimeSec: number;
   playbackSpeed: number;
+  motionStudyMode: 'driver' | 'timeline';
+  motionTimelineTracks: MotionTimelineTrack[];
+  motionTimelineDurationSec: number;
+  motionTimelineLoop: boolean;
+  motionTimelineExpanded: boolean;
+  selectedMotionTrackId: string | null;
 
   // BVH Interference toggle & CAD View options
   interferenceEnabled: boolean;
@@ -492,6 +505,7 @@ interface CadState {
   togglePlay: () => void;
   setPlaying: (playing: boolean) => void;
   setMotionTimeSec: (t: number) => void;
+  scrubMotionTimeLive: (t: number) => void;
   advanceMotion: (deltaSec: number) => void;
   advanceMotionLive: (deltaSec: number) => void;
   flushLiveMotionToStore: () => void;
@@ -500,6 +514,26 @@ interface CadState {
   setPlaybackSpeed: (speed: number) => void;
   applyCurrentMotionPose: () => void;
   setDrivenAxisAngle: (instanceId: string, angleDeg: number) => void;
+  setMotionStudyMode: (mode: 'driver' | 'timeline') => void;
+  setMotionTimelineExpanded: (expanded: boolean) => void;
+  setMotionTimelineDurationSec: (sec: number) => void;
+  setMotionTimelineLoop: (loop: boolean) => void;
+  selectMotionTrack: (trackId: string | null) => void;
+  addMotionTimelineTrack: (partial?: Partial<MotionTimelineTrack>) => string | null;
+  addSequentialTrackAfter: (
+    prevTrackId: string,
+    nextInstanceId?: string,
+    nextProperty?: MotionTrackProperty,
+  ) => string | null;
+  updateMotionTimelineTrack: (id: string, patch: Partial<MotionTimelineTrack>) => void;
+  removeMotionTimelineTrack: (id: string) => void;
+  duplicateMotionTimelineTrack: (id: string) => string | null;
+  setMotionLaneEnabled: (
+    instanceId: string,
+    property: MotionTrackProperty,
+    enabled: boolean,
+  ) => void;
+  clearMotionTimelineTracks: () => void;
 
   motorControlPanelOpen: boolean;
   motorManualAnglesRad: Record<string, number>;
@@ -1557,6 +1591,82 @@ function computeWithState(
   });
 }
 
+function computeMotionFrameForState(
+  state: Pick<CadState, 'parts' | 'motionStudyMode' | 'motionTimelineTracks'>,
+  timeSec: number,
+  prevResult?: AssemblyComputeResult | null,
+): AssemblyComputeResult {
+  if (state.motionStudyMode === 'timeline') {
+    return computeTimelineAssembly(
+      state.parts,
+      state.motionTimelineTracks,
+      timeSec,
+      PARTS_CATALOG,
+      { prevResult: prevResult ?? null },
+    );
+  }
+  if (prevResult && timeSec > 0) {
+    const skipWarmIds = new Set<string>();
+    for (const [id, p] of Object.entries(state.parts)) {
+      const def = PARTS_CATALOG[p.partTypeId];
+      const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
+      if (p.driver?.enabled || hasGear) {
+        skipWarmIds.add(id);
+        const driveTarget = resolveCoaxialDriveTarget(
+          id,
+          state.parts,
+          PARTS_CATALOG,
+          prevResult.solvedScene,
+        );
+        if (driveTarget) skipWarmIds.add(driveTarget);
+      }
+    }
+    const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
+    for (const [id, p] of Object.entries(state.parts)) {
+      if (!p.parentConnection || skipWarmIds.has(id)) continue;
+      warmOverrides[id] = {
+        angleOffset: prevResult.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
+        slideOffset: prevResult.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
+      };
+    }
+    const warmRes = computeAssembly(state.parts, PARTS_CATALOG, {
+      timeSec,
+      seedBranches: false,
+      initialStateOverrides: warmOverrides,
+      maxIterations: 15,
+    });
+    if (warmRes.residualErrorMm <= 0.05) {
+      return warmRes;
+    }
+  }
+  return computeAssembly(state.parts, PARTS_CATALOG, {
+    timeSec,
+    seedBranches: true,
+  });
+}
+
+const TRACK_PALETTE = [
+  '#dc2626',
+  '#2563eb',
+  '#059669',
+  '#d97706',
+  '#7c3aed',
+  '#0891b2',
+  '#db2777',
+  '#4f46e5',
+];
+
+function pickTrackColor(
+  tracks: MotionTimelineTrack[],
+  instanceId: string,
+  property: MotionTrackProperty,
+): string {
+  const sameLane = tracks.find((t) => t.instanceId === instanceId && t.property === property);
+  if (sameLane?.color) return sameLane.color;
+  const usedLanes = new Set(tracks.map((t) => `${t.instanceId}:${t.property}`));
+  return TRACK_PALETTE[usedLanes.size % TRACK_PALETTE.length];
+}
+
 const initialPreset = createPresetParts('crank_rocker');
 const initialComputed = computeWithState(initialPreset.parts, 0);
 
@@ -1576,6 +1686,12 @@ export const useCadStore = create<CadState>((set, get) => ({
   isPlaying: false,
   motionTimeSec: 0,
   playbackSpeed: 1.0,
+  motionStudyMode: 'driver',
+  motionTimelineTracks: [],
+  motionTimelineDurationSec: 6,
+  motionTimelineLoop: true,
+  motionTimelineExpanded: true,
+  selectedMotionTrackId: null,
   interferenceEnabled: true,
   showEdges: true,
   showFloor: true,
@@ -2080,10 +2196,17 @@ export const useCadStore = create<CadState>((set, get) => ({
     const computed = computeWithState(finalParts, 0);
     set((prev) => {
       const pruned = pruneSubmodelsForParts(prev.submodels, finalParts, prev.activeSubmodelId);
+      const prunedTracks = prev.motionTimelineTracks.filter((t) => Boolean(finalParts[t.instanceId]));
+      const nextSelectedTrackId =
+        prev.selectedMotionTrackId && prunedTracks.some((t) => t.id === prev.selectedMotionTrackId)
+          ? prev.selectedMotionTrackId
+          : null;
       return {
         parts: finalParts,
         submodels: pruned.submodels,
         activeSubmodelId: pruned.activeSubmodelId,
+        motionTimelineTracks: prunedTracks,
+        selectedMotionTrackId: nextSelectedTrackId,
         selectedInstanceId: null,
         selectedInstanceIds: [],
         contextMenu: null,
@@ -3170,6 +3293,9 @@ export const useCadStore = create<CadState>((set, get) => ({
       jointDraft: { ...INITIAL_JOINT_DRAFT },
       isPlaying: false,
       motionTimeSec: 0,
+      motionStudyMode: 'driver',
+      motionTimelineTracks: [],
+      selectedMotionTrackId: null,
       dragTarget: null,
       isDirty: false,
       computeVersion: s.computeVersion + 1,
@@ -3201,6 +3327,9 @@ export const useCadStore = create<CadState>((set, get) => ({
       jointDraft: { ...INITIAL_JOINT_DRAFT },
       isPlaying: false,
       motionTimeSec: 0,
+      motionStudyMode: 'driver',
+      motionTimelineTracks: [],
+      selectedMotionTrackId: null,
       dragTarget: null,
       isDirty: false,
       computeVersion: s.computeVersion + 1,
@@ -3877,10 +4006,17 @@ export const useCadStore = create<CadState>((set, get) => ({
     const computed = computeWithState(finalParts, 0);
     set((prev) => {
       const pruned = pruneSubmodelsForParts(prev.submodels, finalParts, prev.activeSubmodelId);
+      const prunedTracks = prev.motionTimelineTracks.filter((t) => Boolean(finalParts[t.instanceId]));
+      const nextSelectedTrackId =
+        prev.selectedMotionTrackId && prunedTracks.some((t) => t.id === prev.selectedMotionTrackId)
+          ? prev.selectedMotionTrackId
+          : null;
       return {
         parts: finalParts,
         submodels: pruned.submodels,
         activeSubmodelId: pruned.activeSubmodelId,
+        motionTimelineTracks: prunedTracks,
+        selectedMotionTrackId: nextSelectedTrackId,
         contextMenu: null,
         isPlaying: false,
         motionTimeSec: 0,
@@ -6039,6 +6175,22 @@ export const useCadStore = create<CadState>((set, get) => ({
             : {}),
         };
       }
+      if (
+        s.motionStudyMode === 'timeline' &&
+        s.motionTimeSec >= s.motionTimelineDurationSec - 1e-3
+      ) {
+        clearLiveMotionFrame();
+        const resetComputed = computeMotionFrameForState(s, 0);
+        return {
+          isPlaying: true,
+          motionTimeSec: 0,
+          computedAssembly: resetComputed,
+          computeVersion: s.computeVersion + 1,
+          movingInstanceId: null,
+          moveMode: null,
+          groupDrag: null,
+        };
+      }
       return {
         isPlaying: true,
         movingInstanceId: null,
@@ -6169,70 +6321,76 @@ export const useCadStore = create<CadState>((set, get) => ({
       });
       return;
     }
-    set({ isPlaying: true });
+    set((s) => {
+      if (
+        s.motionStudyMode === 'timeline' &&
+        s.motionTimeSec >= s.motionTimelineDurationSec - 1e-3
+      ) {
+        clearLiveMotionFrame();
+        return {
+          isPlaying: true,
+          motionTimeSec: 0,
+          computedAssembly: computeMotionFrameForState(s, 0),
+          computeVersion: s.computeVersion + 1,
+        };
+      }
+      return { isPlaying: true };
+    });
   },
   setMotionTimeSec: (t) =>
     set((s) => {
       clearLiveMotionFrame();
-      const nextT = Math.max(0, t);
-      const computed = computeWithState(s.parts, nextT);
+      const clampedT =
+        s.motionStudyMode === 'timeline'
+          ? Math.max(0, Math.min(s.motionTimelineDurationSec, t))
+          : Math.max(0, t);
+      const computed = computeMotionFrameForState(s, clampedT);
       return {
-        motionTimeSec: nextT,
+        motionTimeSec: clampedT,
         isDirty: false,
         computeVersion: s.computeVersion + 1,
         computedAssembly: computed,
       };
     }),
+  scrubMotionTimeLive: (t) => {
+    const state = get();
+    const clampedT =
+      state.motionStudyMode === 'timeline'
+        ? Math.max(0, Math.min(state.motionTimelineDurationSec, t))
+        : Math.max(0, t);
+    const hasLive =
+      liveMotionBridge.active &&
+      liveMotionBridge.computedAssembly !== null &&
+      liveMotionBridge.sourcePartsRef === state.parts;
+    const prev = hasLive ? liveMotionBridge.computedAssembly! : state.computedAssembly;
+    const res = computeMotionFrameForState(state, clampedT, prev);
+    setLiveMotionFrame(clampedT, res, state.parts);
+  },
   advanceMotion: (deltaSec) => {
     clearLiveMotionFrame();
     const state = get();
-    const nextTimeSec = state.motionTimeSec + Math.min(deltaSec, 0.05) * state.playbackSpeed;
-    const prev = state.computedAssembly;
-    let res: AssemblyComputeResult;
-    if (nextTimeSec > 0) {
-      const skipWarmIds = new Set<string>();
-      for (const [id, p] of Object.entries(state.parts)) {
-        const def = PARTS_CATALOG[p.partTypeId];
-        const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
-        if (p.driver?.enabled || hasGear) {
-          skipWarmIds.add(id);
-          const driveTarget = resolveCoaxialDriveTarget(
-            id,
-            state.parts,
-            PARTS_CATALOG,
-            prev.solvedScene,
-          );
-          if (driveTarget) skipWarmIds.add(driveTarget);
+    const dt = Math.min(deltaSec, 0.05) * state.playbackSpeed;
+    const rawNext = state.motionTimeSec + dt;
+    let nextTimeSec = rawNext;
+    let prevForCompute: AssemblyComputeResult | null = state.computedAssembly;
+    let stopAtEnd = false;
+
+    if (state.motionStudyMode === 'timeline') {
+      const dur = Math.max(0.1, state.motionTimelineDurationSec);
+      if (rawNext >= dur) {
+        if (state.motionTimelineLoop) {
+          nextTimeSec = rawNext % dur;
+          prevForCompute = null;
+        } else {
+          nextTimeSec = dur;
+          stopAtEnd = true;
         }
       }
-      const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
-      for (const [id, p] of Object.entries(state.parts)) {
-        if (!p.parentConnection || skipWarmIds.has(id)) continue;
-        warmOverrides[id] = {
-          angleOffset: prev.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
-          slideOffset: prev.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
-        };
-      }
-      const warmRes = computeAssembly(state.parts, PARTS_CATALOG, {
-        timeSec: nextTimeSec,
-        seedBranches: false,
-        initialStateOverrides: warmOverrides,
-        maxIterations: 15,
-      });
-      res =
-        warmRes.residualErrorMm <= 0.05
-          ? warmRes
-          : computeAssembly(state.parts, PARTS_CATALOG, {
-              timeSec: nextTimeSec,
-              seedBranches: true,
-            });
-    } else {
-      res = computeAssembly(state.parts, PARTS_CATALOG, {
-        timeSec: nextTimeSec,
-        seedBranches: true,
-      });
     }
+
+    const res = computeMotionFrameForState(state, nextTimeSec, prevForCompute);
     set((s) => ({
+      isPlaying: stopAtEnd ? false : s.isPlaying,
       motionTimeSec: nextTimeSec,
       computedAssembly: res,
       isDirty: false,
@@ -6247,52 +6405,33 @@ export const useCadStore = create<CadState>((set, get) => ({
       liveMotionBridge.sourcePartsRef === state.parts;
     const baseTimeSec = hasLive ? liveMotionBridge.timeSec : state.motionTimeSec;
     const prev = hasLive ? liveMotionBridge.computedAssembly! : state.computedAssembly;
-    const nextTimeSec = baseTimeSec + Math.min(deltaSec, 0.05) * state.playbackSpeed;
-    let res: AssemblyComputeResult;
-    if (nextTimeSec > 0) {
-      const skipWarmIds = new Set<string>();
-      for (const [id, p] of Object.entries(state.parts)) {
-        const def = PARTS_CATALOG[p.partTypeId];
-        const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
-        if (p.driver?.enabled || hasGear) {
-          skipWarmIds.add(id);
-          const driveTarget = resolveCoaxialDriveTarget(
-            id,
-            state.parts,
-            PARTS_CATALOG,
-            prev.solvedScene,
-          );
-          if (driveTarget) skipWarmIds.add(driveTarget);
+    const dt = Math.min(deltaSec, 0.05) * state.playbackSpeed;
+    const rawNext = baseTimeSec + dt;
+
+    if (state.motionStudyMode === 'timeline') {
+      const dur = Math.max(0.1, state.motionTimelineDurationSec);
+      if (rawNext >= dur) {
+        if (state.motionTimelineLoop) {
+          const wrappedTime = rawNext % dur;
+          const res = computeMotionFrameForState(state, wrappedTime, null);
+          setLiveMotionFrame(wrappedTime, res, state.parts);
+          return;
         }
+        const finalRes = computeMotionFrameForState(state, dur, prev);
+        clearLiveMotionFrame();
+        set((s) => ({
+          isPlaying: false,
+          motionTimeSec: dur,
+          computedAssembly: finalRes,
+          isDirty: false,
+          computeVersion: s.computeVersion + 1,
+        }));
+        return;
       }
-      const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
-      for (const [id, p] of Object.entries(state.parts)) {
-        if (!p.parentConnection || skipWarmIds.has(id)) continue;
-        warmOverrides[id] = {
-          angleOffset: prev.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
-          slideOffset: prev.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
-        };
-      }
-      const warmRes = computeAssembly(state.parts, PARTS_CATALOG, {
-        timeSec: nextTimeSec,
-        seedBranches: false,
-        initialStateOverrides: warmOverrides,
-        maxIterations: 15,
-      });
-      res =
-        warmRes.residualErrorMm <= 0.05
-          ? warmRes
-          : computeAssembly(state.parts, PARTS_CATALOG, {
-              timeSec: nextTimeSec,
-              seedBranches: true,
-            });
-    } else {
-      res = computeAssembly(state.parts, PARTS_CATALOG, {
-        timeSec: nextTimeSec,
-        seedBranches: true,
-      });
     }
-    setLiveMotionFrame(nextTimeSec, res, state.parts);
+
+    const res = computeMotionFrameForState(state, rawNext, prev);
+    setLiveMotionFrame(rawNext, res, state.parts);
   },
   flushLiveMotionToStore: () => {
     const state = get();
@@ -6366,7 +6505,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         motionTimeSec: 0,
         isDirty: false,
         computeVersion: s.computeVersion + 1,
-        computedAssembly: computeWithState(s.parts, 0),
+        computedAssembly: computeMotionFrameForState(s, 0),
       };
     }),
   setPlaybackSpeed: (speed) => set({ playbackSpeed: speed }),
@@ -6378,7 +6517,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         ? liveMotionBridge.timeSec
         : state.motionTimeSec;
     clearLiveMotionFrame();
-    const frame = computeWithState(state.parts, effectiveTimeSec);
+    const frame = computeMotionFrameForState(state, effectiveTimeSec);
     state.pushHistorySnapshot();
     const nextParts = cloneParts(state.parts);
     for (const [id, p] of Object.entries(nextParts)) {
@@ -6405,6 +6544,277 @@ export const useCadStore = create<CadState>((set, get) => ({
         text: '現在のモーション姿勢をモデルに適用しました。',
       },
     }));
+  },
+
+  setMotionStudyMode: (mode) =>
+    set((s) => {
+      if (s.motionStudyMode === mode) return {};
+      clearLiveMotionFrame();
+      const nextState = { ...s, motionStudyMode: mode };
+      const clampedT =
+        mode === 'timeline'
+          ? Math.max(0, Math.min(s.motionTimelineDurationSec, s.motionTimeSec))
+          : s.motionTimeSec;
+      return {
+        motionStudyMode: mode,
+        isPlaying: false,
+        motionTimeSec: clampedT,
+        motionBarOpen: true,
+        ...(mode === 'timeline' ? { motionTimelineExpanded: true } : {}),
+        computedAssembly: computeMotionFrameForState(nextState, clampedT),
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+      };
+    }),
+
+  setMotionTimelineExpanded: (expanded) => set({ motionTimelineExpanded: expanded }),
+
+  setMotionTimelineDurationSec: (sec) =>
+    set((s) => {
+      const nextDur = Math.max(0.5, Math.min(120, Math.round(sec * 10) / 10));
+      const clampedT =
+        s.motionStudyMode === 'timeline' ? Math.min(s.motionTimeSec, nextDur) : s.motionTimeSec;
+      return {
+        motionTimelineDurationSec: nextDur,
+        motionTimeSec: clampedT,
+      };
+    }),
+
+  setMotionTimelineLoop: (loop) => set({ motionTimelineLoop: loop }),
+
+  selectMotionTrack: (trackId) => set({ selectedMotionTrackId: trackId }),
+
+  addMotionTimelineTrack: (partial) => {
+    const state = get();
+    const candidates = getMovableJointCandidates(
+      state.parts,
+      PARTS_CATALOG,
+      state.computedAssembly.solvedScene,
+    );
+
+    let targetId: string | null = null;
+    if (partial?.instanceId && state.parts[partial.instanceId]?.parentConnection) {
+      targetId = partial.instanceId;
+    } else if (state.selectedInstanceId && state.parts[state.selectedInstanceId]) {
+      const resolved = resolveCoaxialDriveTarget(
+        state.selectedInstanceId,
+        state.parts,
+        PARTS_CATALOG,
+        state.computedAssembly.solvedScene,
+      );
+      if (resolved && state.parts[resolved]?.parentConnection && !state.parts[resolved].grounded) {
+        targetId = resolved;
+      } else if (
+        state.parts[state.selectedInstanceId].parentConnection &&
+        !state.parts[state.selectedInstanceId].grounded
+      ) {
+        targetId = state.selectedInstanceId;
+      }
+    }
+    if (!targetId) {
+      targetId = candidates[0]?.instanceId ?? null;
+    }
+    if (!targetId) {
+      set({
+        statusMessage: {
+          type: 'info',
+          text: '可動ジョイント（回転・スライダ等）で接続されたパーツがありません。',
+        },
+      });
+      return null;
+    }
+
+    const targetPart = state.parts[targetId];
+    const jt = targetPart?.parentConnection?.jointType;
+    const property: MotionTrackProperty =
+      partial?.property ?? (jt === 'slider' ? 'slide_mm' : 'rotation_deg');
+    const startSec =
+      partial?.startSec !== undefined
+        ? Math.max(0, Math.round(partial.startSec * 100) / 100)
+        : Math.round(state.motionTimeSec * 10) / 10;
+    const endSec =
+      partial?.endSec !== undefined
+        ? Math.max(startSec + 0.05, partial.endSec)
+        : Math.round((startSec + 2) * 100) / 100;
+    const inputMode = partial?.inputMode ?? 'speed';
+    const defaultSpeed = property === 'slide_mm' ? 8 : 90;
+    const speedPerSec = partial?.speedPerSec ?? defaultSpeed;
+    const fromValue = partial?.fromValue ?? 0;
+    const toValue =
+      partial?.toValue ??
+      (inputMode === 'speed' ? fromValue + speedPerSec * (endSec - startSec) : property === 'slide_mm' ? 16 : 180);
+
+    const newTrack = normalizeMotionTrack({
+      id: `track_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      instanceId: targetId,
+      property,
+      startSec,
+      endSec,
+      fromValue,
+      toValue,
+      easing: partial?.easing ?? 'linear',
+      inputMode,
+      speedPerSec,
+      enabled: partial?.enabled ?? true,
+      color: partial?.color ?? pickTrackColor(state.motionTimelineTracks, targetId, property),
+      label: partial?.label,
+    });
+
+    clearLiveMotionFrame();
+    set((s) => {
+      const nextTracks = [...s.motionTimelineTracks, newTrack];
+      const nextDuration = Math.max(s.motionTimelineDurationSec, Math.ceil(newTrack.endSec));
+      const nextState = {
+        ...s,
+        motionStudyMode: 'timeline' as const,
+        motionTimelineTracks: nextTracks,
+      };
+      return {
+        motionStudyMode: 'timeline',
+        motionBarOpen: true,
+        motionTimelineExpanded: true,
+        motionTimelineTracks: nextTracks,
+        motionTimelineDurationSec: nextDuration,
+        selectedMotionTrackId: newTrack.id,
+        isPlaying: false,
+        computedAssembly: computeMotionFrameForState(nextState, s.motionTimeSec),
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+      };
+    });
+    return newTrack.id;
+  },
+
+  addSequentialTrackAfter: (prevTrackId, nextInstanceId, nextProperty) => {
+    const state = get();
+    const prev = state.motionTimelineTracks.find((t) => t.id === prevTrackId);
+    if (!prev) return null;
+    const duration = Math.max(0.5, Math.round((prev.endSec - prev.startSec) * 100) / 100);
+    const startSec = prev.endSec;
+    const endSec = Math.round((startSec + duration) * 100) / 100;
+
+    let targetId = nextInstanceId;
+    if (!targetId) {
+      const candidates = getMovableJointCandidates(
+        state.parts,
+        PARTS_CATALOG,
+        state.computedAssembly.solvedScene,
+      );
+      const other = candidates.find((c) => c.instanceId !== prev.instanceId);
+      targetId = other?.instanceId ?? prev.instanceId;
+    }
+
+    const targetPart = state.parts[targetId];
+    const jt = targetPart?.parentConnection?.jointType;
+    const property: MotionTrackProperty =
+      nextProperty ?? (jt === 'slider' ? 'slide_mm' : 'rotation_deg');
+    const speedPerSec = property === 'slide_mm' ? 8 : 90;
+
+    return state.addMotionTimelineTrack({
+      instanceId: targetId,
+      property,
+      startSec,
+      endSec,
+      fromValue: 0,
+      inputMode: 'speed',
+      speedPerSec,
+      easing: prev.easing,
+    });
+  },
+
+  updateMotionTimelineTrack: (id, patch) => {
+    clearLiveMotionFrame();
+    set((s) => {
+      let updatedEndSec = 0;
+      const nextTracks = s.motionTimelineTracks.map((t) => {
+        if (t.id !== id) return t;
+        const merged = normalizeMotionTrack({ ...t, ...patch });
+        updatedEndSec = merged.endSec;
+        return merged;
+      });
+      const nextDuration = Math.max(s.motionTimelineDurationSec, Math.ceil(updatedEndSec));
+      const nextState = { ...s, motionTimelineTracks: nextTracks };
+      return {
+        motionTimelineTracks: nextTracks,
+        motionTimelineDurationSec: nextDuration,
+        computedAssembly:
+          s.motionStudyMode === 'timeline'
+            ? computeMotionFrameForState(nextState, s.motionTimeSec)
+            : s.computedAssembly,
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+      };
+    });
+  },
+
+  removeMotionTimelineTrack: (id) => {
+    clearLiveMotionFrame();
+    set((s) => {
+      const nextTracks = s.motionTimelineTracks.filter((t) => t.id !== id);
+      const nextSelected = s.selectedMotionTrackId === id ? null : s.selectedMotionTrackId;
+      const nextState = { ...s, motionTimelineTracks: nextTracks };
+      return {
+        motionTimelineTracks: nextTracks,
+        selectedMotionTrackId: nextSelected,
+        computedAssembly:
+          s.motionStudyMode === 'timeline'
+            ? computeMotionFrameForState(nextState, s.motionTimeSec)
+            : s.computedAssembly,
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+      };
+    });
+  },
+
+  duplicateMotionTimelineTrack: (id) => {
+    const state = get();
+    const orig = state.motionTimelineTracks.find((t) => t.id === id);
+    if (!orig) return null;
+    const duration = Math.max(0.1, orig.endSec - orig.startSec);
+    return state.addMotionTimelineTrack({
+      ...orig,
+      id: undefined,
+      startSec: orig.endSec,
+      endSec: Math.round((orig.endSec + duration) * 100) / 100,
+    });
+  },
+
+  setMotionLaneEnabled: (instanceId, property, enabled) => {
+    clearLiveMotionFrame();
+    set((s) => {
+      const nextTracks = s.motionTimelineTracks.map((t) =>
+        t.instanceId === instanceId && t.property === property ? { ...t, enabled } : t,
+      );
+      const nextState = { ...s, motionTimelineTracks: nextTracks };
+      return {
+        motionTimelineTracks: nextTracks,
+        computedAssembly:
+          s.motionStudyMode === 'timeline'
+            ? computeMotionFrameForState(nextState, s.motionTimeSec)
+            : s.computedAssembly,
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+      };
+    });
+  },
+
+  clearMotionTimelineTracks: () => {
+    clearLiveMotionFrame();
+    set((s) => {
+      const nextState = { ...s, motionTimelineTracks: [] };
+      return {
+        motionTimelineTracks: [],
+        selectedMotionTrackId: null,
+        isPlaying: false,
+        motionTimeSec: 0,
+        computedAssembly:
+          s.motionStudyMode === 'timeline'
+            ? computeMotionFrameForState(nextState, 0)
+            : s.computedAssembly,
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+      };
+    });
   },
 
   setDrivenAxisAngle: (instanceId, angleDeg) => {
@@ -6496,7 +6906,14 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   exportProjectJson: () => {
-    const { parts, submodels } = get();
+    const {
+      parts,
+      submodels,
+      motionStudyMode,
+      motionTimelineDurationSec,
+      motionTimelineLoop,
+      motionTimelineTracks,
+    } = get();
     return JSON.stringify(
       {
         app: 'mechblock-cad',
@@ -6504,6 +6921,12 @@ export const useCadStore = create<CadState>((set, get) => ({
         exportedAt: new Date().toISOString(),
         parts,
         submodels,
+        motionTimeline: {
+          mode: motionStudyMode,
+          durationSec: motionTimelineDurationSec,
+          loop: motionTimelineLoop,
+          tracks: motionTimelineTracks,
+        },
       },
       null,
       2,
@@ -6836,6 +7259,12 @@ export const useCadStore = create<CadState>((set, get) => ({
       const parsed = JSON.parse(jsonText) as {
         parts?: Record<string, PlacedPart>;
         submodels?: Record<string, SubmodelDefinition>;
+        motionTimeline?: {
+          mode?: 'driver' | 'timeline';
+          durationSec?: number;
+          loop?: boolean;
+          tracks?: MotionTimelineTrack[];
+        };
       };
       if (!parsed || typeof parsed.parts !== 'object' || parsed.parts === null) {
         throw new Error('Invalid project structure');
@@ -6848,8 +7277,24 @@ export const useCadStore = create<CadState>((set, get) => ({
       const rawSubmodels =
         parsed.submodels && typeof parsed.submodels === 'object' ? parsed.submodels : {};
       const pruned = pruneSubmodelsForParts(rawSubmodels, loadedParts, null);
+      const rawMt = parsed.motionTimeline;
+      const loadedTracks = Array.isArray(rawMt?.tracks)
+        ? rawMt.tracks
+            .filter((t) => Boolean(t && typeof t.instanceId === 'string' && loadedParts[t.instanceId]))
+            .map((t) => normalizeMotionTrack(t))
+        : [];
+      const loadedMode: 'driver' | 'timeline' =
+        rawMt?.mode === 'timeline' && loadedTracks.length > 0 ? 'timeline' : 'driver';
+      const loadedDuration =
+        typeof rawMt?.durationSec === 'number' && Number.isFinite(rawMt.durationSec)
+          ? Math.max(0.5, Math.min(120, rawMt.durationSec))
+          : 6;
+      const loadedLoop = typeof rawMt?.loop === 'boolean' ? rawMt.loop : true;
       const ids = Object.keys(loadedParts);
-      const computed = computeWithState(loadedParts, 0);
+      const computed =
+        loadedMode === 'timeline'
+          ? computeTimelineAssembly(loadedParts, loadedTracks, 0, PARTS_CATALOG)
+          : computeWithState(loadedParts, 0);
       set((s) => ({
         parts: loadedParts,
         submodels: pruned.submodels,
@@ -6864,6 +7309,11 @@ export const useCadStore = create<CadState>((set, get) => ({
         jointDraft: { ...INITIAL_JOINT_DRAFT },
         isPlaying: false,
         motionTimeSec: 0,
+        motionStudyMode: loadedMode,
+        motionTimelineTracks: loadedTracks,
+        motionTimelineDurationSec: loadedDuration,
+        motionTimelineLoop: loadedLoop,
+        selectedMotionTrackId: loadedTracks[0]?.id ?? null,
         dragTarget: null,
         isDirty: false,
         computeVersion: s.computeVersion + 1,

@@ -8,7 +8,7 @@ import {
   PARTS_CATALOG,
 } from '../catalog/partsCatalog';
 import { computeAssembly, resolveCoaxialDriveTarget } from '../engine/kinematicsSolver';
-import { applyMotionTimelineAtTime, type MotionTimelineTrack } from '../engine/motionTimeline';
+import { computeTimelineAssembly, type MotionTimelineTrack } from '../engine/motionTimeline';
 import type { PlacedPart, SolvedScene } from '../types/cad';
 import { getPartAccentMeshes, getPartGeometry } from './partGeometries';
 import { liveViewportCamera } from './viewportCameraRef';
@@ -511,20 +511,25 @@ export async function renderStudioVideo(
         options.animationMode === 'motion' ||
         options.animationMode === 'motion_turntable'
       ) {
-        const frameParts = isTimeline
-          ? applyMotionTimelineAtTime(parts, options.timelineTracks ?? [], timeSec, PARTS_CATALOG)
-          : parts;
         let frameResult: ReturnType<typeof computeAssembly>;
-        if (!isTimeline && prevMotionResult && timeSec > 0) {
+        if (isTimeline) {
+          frameResult = computeTimelineAssembly(
+            parts,
+            options.timelineTracks ?? [],
+            timeSec,
+            PARTS_CATALOG,
+            { prevResult: timeSec > 0 ? prevMotionResult : null },
+          );
+        } else if (prevMotionResult && timeSec > 0) {
           const skipWarmIds = new Set<string>();
-          for (const [id, p] of Object.entries(frameParts)) {
+          for (const [id, p] of Object.entries(parts)) {
             const def = PARTS_CATALOG[p.partTypeId];
             const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
             if (p.driver?.enabled || hasGear) {
               skipWarmIds.add(id);
               const driveTarget = resolveCoaxialDriveTarget(
                 id,
-                frameParts,
+                parts,
                 PARTS_CATALOG,
                 prevMotionResult.solvedScene,
               );
@@ -532,14 +537,14 @@ export async function renderStudioVideo(
             }
           }
           const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
-          for (const [id, p] of Object.entries(frameParts)) {
+          for (const [id, p] of Object.entries(parts)) {
             if (!p.parentConnection || skipWarmIds.has(id)) continue;
             warmOverrides[id] = {
               angleOffset: prevMotionResult.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
               slideOffset: prevMotionResult.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
             };
           }
-          const warmRes = computeAssembly(frameParts, PARTS_CATALOG, {
+          const warmRes = computeAssembly(parts, PARTS_CATALOG, {
             timeSec,
             seedBranches: false,
             initialStateOverrides: warmOverrides,
@@ -548,19 +553,17 @@ export async function renderStudioVideo(
           frameResult =
             warmRes.residualErrorMm <= 0.05
               ? warmRes
-              : computeAssembly(frameParts, PARTS_CATALOG, {
+              : computeAssembly(parts, PARTS_CATALOG, {
                   timeSec,
                   seedBranches: true,
                 });
         } else {
-          frameResult = computeAssembly(frameParts, PARTS_CATALOG, {
+          frameResult = computeAssembly(parts, PARTS_CATALOG, {
             timeSec,
             seedBranches: true,
           });
         }
-        if (!isTimeline) {
-          prevMotionResult = frameResult;
-        }
+        prevMotionResult = frameResult;
         const solved = frameResult.solvedScene;
         for (const [id, mesh] of rig.partMeshes) {
           const s = solved[id];

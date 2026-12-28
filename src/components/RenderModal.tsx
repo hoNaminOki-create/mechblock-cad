@@ -42,6 +42,11 @@ export function RenderModal() {
   const setRenderModalOpen = useCadStore((s) => s.setRenderModalOpen);
   const parts = useCadStore((s) => s.parts);
   const storeShowEdges = useCadStore((s) => s.showEdges);
+  const timelineTracks = useCadStore((s) => s.motionTimelineTracks);
+  const storeTimelineDurationSec = useCadStore((s) => s.motionTimelineDurationSec);
+  const addMotionTimelineTrack = useCadStore((s) => s.addMotionTimelineTrack);
+  const updateMotionTimelineTrack = useCadStore((s) => s.updateMotionTimelineTrack);
+  const removeMotionTimelineTrack = useCadStore((s) => s.removeMotionTimelineTrack);
 
   const [tab, setTab] = useState<RenderTab>('image');
   const [resId, setResId] = useState<string>('fhd');
@@ -54,7 +59,6 @@ export function RenderModal() {
   const [durationSec, setDurationSec] = useState<number>(5);
   const [fps, setFps] = useState<number>(30);
   const [exposure, setExposure] = useState<number>(0.82);
-  const [timelineTracks, setTimelineTracks] = useState<MotionTimelineTrack[]>([]);
 
   const [isRendering, setIsRendering] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -64,6 +68,17 @@ export function RenderModal() {
   const [videoExt, setVideoExt] = useState<'mp4' | 'webm'>('webm');
 
   const abortRef = useRef<AbortController | null>(null);
+  const prevOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (renderModalOpen && !prevOpenRef.current) {
+      if (timelineTracks.length > 0) {
+        setAnimationMode((cur) => (cur === 'motion_turntable' ? 'timeline' : cur));
+        setDurationSec(storeTimelineDurationSec);
+      }
+    }
+    prevOpenRef.current = renderModalOpen;
+  }, [renderModalOpen, timelineTracks.length, storeTimelineDurationSec]);
 
   useEffect(() => {
     return () => {
@@ -93,25 +108,24 @@ export function RenderModal() {
   const handleAddTrack = () => {
     const first = movableParts[0];
     if (!first) return;
-    const newTrack: MotionTimelineTrack = {
-      id: `track_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    addMotionTimelineTrack({
       instanceId: first.instanceId,
-      property: 'rotation_deg',
+      property: first.parentConnection?.jointType === 'slider' ? 'slide_mm' : 'rotation_deg',
       startSec: 0,
       endSec: durationSec,
       fromValue: 0,
-      toValue: 360,
+      toValue: first.parentConnection?.jointType === 'slider' ? 16 : 360,
+      inputMode: 'delta',
       easing: 'ease_in_out',
-    };
-    setTimelineTracks((prev) => [...prev, newTrack]);
+    });
   };
 
   const handleUpdateTrack = (id: string, patch: Partial<MotionTimelineTrack>) => {
-    setTimelineTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    updateMotionTimelineTrack(id, patch);
   };
 
   const handleRemoveTrack = (id: string) => {
-    setTimelineTracks((prev) => prev.filter((t) => t.id !== id));
+    removeMotionTimelineTrack(id);
   };
 
   const handleRenderImage = async () => {
@@ -520,7 +534,10 @@ export function RenderModal() {
                                 value={track.toValue}
                                 disabled={isRendering}
                                 onChange={(e) =>
-                                  handleUpdateTrack(track.id, { toValue: Number(e.target.value) || 0 })
+                                  handleUpdateTrack(track.id, {
+                                    inputMode: 'delta',
+                                    toValue: Number(e.target.value) || 0,
+                                  })
                                 }
                                 className="w-full px-1 py-0.5 rounded bg-white border border-neutral-300 font-mono"
                               />
@@ -530,9 +547,27 @@ export function RenderModal() {
 
                           <div className="relative h-2 rounded-full bg-neutral-200 overflow-hidden">
                             <div
-                              className="absolute top-0 bottom-0 bg-red-500 rounded-full"
-                              style={{ left: `${leftPct}%`, width: `${Math.max(2, rightPct - leftPct)}%` }}
+                              className="absolute top-0 bottom-0 rounded-full"
+                              style={{
+                                left: `${leftPct}%`,
+                                width: `${Math.max(2, rightPct - leftPct)}%`,
+                                backgroundColor:
+                                  track.enabled === false ? '#9ca3af' : (track.color ?? '#ef4444'),
+                              }}
                             />
+                          </div>
+                          <div className="flex items-center justify-between text-[9px] font-mono text-neutral-500">
+                            <span>
+                              {track.enabled === false ? 'ミュート' : track.easing === 'ease_in_out' ? 'スムーズ' : 'リニア'}
+                            </span>
+                            <span>
+                              {(() => {
+                                const dur = Math.max(0.05, track.endSec - track.startSec);
+                                const delta = track.toValue - track.fromValue;
+                                const spd = track.speedPerSec ?? delta / dur;
+                                return `${spd >= 0 ? '+' : ''}${spd.toFixed(1)}${unit}/s (${delta >= 0 ? '+' : ''}${delta.toFixed(0)}${unit})`;
+                              })()}
+                            </span>
                           </div>
                         </div>
                       );

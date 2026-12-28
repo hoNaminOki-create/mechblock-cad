@@ -38,7 +38,12 @@ import {
   propagateCoaxialHingeDelta,
   snapSlideOffsetMm,
 } from '../kinematicsSolver';
-import { applyMotionTimelineAtTime, evaluateTrackValue } from '../motionTimeline';
+import {
+  applyMotionTimelineAtTime,
+  computeTimelineAssembly,
+  evaluateTrackValue,
+  normalizeMotionTrack,
+} from '../motionTimeline';
 import { buildPartDefinitionFromGrid } from '../../parts/loadCustomParts';
 import { mergeNormalized, stripOpenFaces } from '../../scene/geometryUtils';
 import { useCadStore } from '../../store/useCadStore';
@@ -1761,5 +1766,227 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(useCadStore.getState().groupDrag?.snapTarget?.flipped).toBe(true);
     store.endGroupDrag();
     expect(useCadStore.getState().parts[pB1].parentConnection?.parentInstanceId).toBe(pA1);
+  });
+
+  it('supports multi-track independent rotations, sliders, sequential clips, mute, loop, pose bake, and JSON round-trip', () => {
+    const deg2rad = (d: number) => (d * Math.PI) / 180;
+    const rad2deg = (r: number) => (r * 180) / Math.PI;
+
+    // 1. Engine test: 2 independent rotations + 1 slider + sequential clip on same axis + muted clip
+    const scene: Record<string, PlacedPart> = {
+      base: {
+        instanceId: 'base',
+        partTypeId: 'beam_7L',
+        color: '#6C6E68',
+        grounded: true,
+        rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      axisA: {
+        instanceId: 'axisA',
+        partTypeId: 'axle_4L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_0',
+          myConnectorId: 'axle_0',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      axisB: {
+        instanceId: 'axisB',
+        partTypeId: 'axle_4L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_3',
+          myConnectorId: 'axle_0',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      sliderC: {
+        instanceId: 'sliderC',
+        partTypeId: 'axle_4L',
+        color: '#A0A5A9',
+        parentConnection: {
+          parentInstanceId: 'base',
+          parentConnectorId: 'hole_6',
+          myConnectorId: 'axle_0',
+          jointType: 'slider',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+
+    const tracks = [
+      normalizeMotionTrack({
+        id: 'tA1',
+        instanceId: 'axisA',
+        property: 'rotation_deg',
+        startSec: 0,
+        endSec: 2,
+        fromValue: 0,
+        toValue: 0,
+        inputMode: 'speed',
+        speedPerSec: 90,
+        easing: 'linear',
+      }),
+      normalizeMotionTrack({
+        id: 'tB1',
+        instanceId: 'axisB',
+        property: 'rotation_deg',
+        startSec: 2,
+        endSec: 4,
+        fromValue: 0,
+        toValue: 0,
+        inputMode: 'speed',
+        speedPerSec: 180,
+        easing: 'linear',
+      }),
+      normalizeMotionTrack({
+        id: 'tC1',
+        instanceId: 'sliderC',
+        property: 'slide_mm',
+        startSec: 1,
+        endSec: 3,
+        fromValue: 0,
+        toValue: 0,
+        inputMode: 'speed',
+        speedPerSec: 10,
+        easing: 'linear',
+      }),
+      normalizeMotionTrack({
+        id: 'tA2',
+        instanceId: 'axisA',
+        property: 'rotation_deg',
+        startSec: 2.5,
+        endSec: 4.5,
+        fromValue: 0,
+        toValue: -45,
+        inputMode: 'delta',
+        easing: 'linear',
+      }),
+      normalizeMotionTrack({
+        id: 'tMuted',
+        instanceId: 'axisB',
+        property: 'rotation_deg',
+        startSec: 0,
+        endSec: 4,
+        fromValue: 0,
+        toValue: 720,
+        enabled: false,
+        easing: 'linear',
+      }),
+    ];
+
+    expect(tracks[0].toValue).toBeCloseTo(180, 4);
+    expect(tracks[1].toValue).toBeCloseTo(360, 4);
+    expect(tracks[2].toValue).toBeCloseTo(20, 4);
+    expect(tracks[3].speedPerSec).toBeCloseTo(-22.5, 4);
+
+    const r0 = computeTimelineAssembly(scene, tracks, 0, PARTS_CATALOG);
+    expect(rad2deg(r0.activeAnglesRad.axisA)).toBeCloseTo(0, 3);
+    expect(rad2deg(r0.activeAnglesRad.axisB)).toBeCloseTo(0, 3);
+    expect(r0.activeSlidesMm.sliderC).toBeCloseTo(0, 3);
+
+    const r1 = computeTimelineAssembly(scene, tracks, 1, PARTS_CATALOG);
+    expect(rad2deg(r1.activeAnglesRad.axisA)).toBeCloseTo(90, 3);
+    expect(rad2deg(r1.activeAnglesRad.axisB)).toBeCloseTo(0, 3);
+    expect(r1.activeSlidesMm.sliderC).toBeCloseTo(0, 3);
+
+    const r2 = computeTimelineAssembly(scene, tracks, 2, PARTS_CATALOG);
+    expect(rad2deg(r2.activeAnglesRad.axisA)).toBeCloseTo(180, 3);
+    expect(rad2deg(r2.activeAnglesRad.axisB)).toBeCloseTo(0, 3);
+    expect(r2.activeSlidesMm.sliderC).toBeCloseTo(10, 3);
+
+    const r3 = computeTimelineAssembly(scene, tracks, 3, PARTS_CATALOG, { prevResult: r2 });
+    // Axis A holds +180° from tA1 and adds -11.25° from tA2 (0.5s out of 2s of -45°)
+    expect(rad2deg(r3.activeAnglesRad.axisA)).toBeCloseTo(168.75, 2);
+    expect(rad2deg(r3.activeAnglesRad.axisB)).toBeCloseTo(180, 2);
+    expect(r3.activeSlidesMm.sliderC).toBeCloseTo(20, 3);
+
+    const r4 = computeTimelineAssembly(scene, tracks, 4, PARTS_CATALOG, { prevResult: r3 });
+    expect(rad2deg(r4.activeAnglesRad.axisB)).toBeCloseTo(360, 2);
+    expect(r4.activeSlidesMm.sliderC).toBeCloseTo(20, 3);
+
+    const r45 = computeTimelineAssembly(scene, tracks, 4.5, PARTS_CATALOG, { prevResult: r4 });
+    // Sequential clips on axisA accumulate: +180° - 45° = +135°
+    expect(rad2deg(r45.activeAnglesRad.axisA)).toBeCloseTo(135, 2);
+
+    // 2. Store integration: add, sequential chain, speed resize, loop/stop, pose bake, JSON round-trip
+    const store = useCadStore.getState();
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+    store.addRootPart('beam_7L', '#6C6E68', [0, 0, 0]);
+    const baseId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(baseId, 'hole_0', 'axle_4L', '#1B2A34', {
+      myConnectorId: 'axle_0',
+      jointType: 'revolute',
+    });
+    const axA = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(baseId, 'hole_4', 'axle_4L', '#1B2A34', {
+      myConnectorId: 'axle_0',
+      jointType: 'revolute',
+    });
+    const axB = useCadStore.getState().selectedInstanceId!;
+
+    const t1Id = store.addMotionTimelineTrack({
+      instanceId: axA,
+      property: 'rotation_deg',
+      startSec: 0,
+      endSec: 2,
+      inputMode: 'speed',
+      speedPerSec: 90,
+    });
+    expect(t1Id).not.toBeNull();
+    expect(useCadStore.getState().motionStudyMode).toBe('timeline');
+
+    // Resizing duration in speed mode recalculates toValue automatically
+    store.updateMotionTimelineTrack(t1Id!, { endSec: 3 });
+    const resized = useCadStore.getState().motionTimelineTracks.find((t) => t.id === t1Id)!;
+    expect(resized.toValue).toBeCloseTo(270, 3);
+
+    // One-click sequential add picks the other movable axis and starts right after t1
+    const t2Id = store.addSequentialTrackAfter(t1Id!);
+    expect(t2Id).not.toBeNull();
+    const t2 = useCadStore.getState().motionTimelineTracks.find((t) => t.id === t2Id)!;
+    expect(t2.instanceId).toBe(axB);
+    expect(t2.startSec).toBeCloseTo(3, 3);
+    expect(t2.endSec).toBeCloseTo(6, 3);
+
+    // Scrub & bake pose into base parts
+    store.setMotionTimeSec(2);
+    expect(rad2deg(useCadStore.getState().computedAssembly.activeAnglesRad[axA])).toBeCloseTo(180, 2);
+    store.applyCurrentMotionPose();
+    expect(useCadStore.getState().parts[axA].parentConnection?.angleOffset).toBeCloseTo(deg2rad(180), 3);
+
+    // JSON round-trip preserves timeline tracks, mode, duration, and loop flag
+    store.setMotionTimelineLoop(false);
+    const json = store.exportProjectJson();
+    store.clearScene();
+    expect(useCadStore.getState().motionTimelineTracks).toHaveLength(0);
+    store.importProjectJson(json);
+    const afterImport = useCadStore.getState();
+    expect(afterImport.motionStudyMode).toBe('timeline');
+    expect(afterImport.motionTimelineLoop).toBe(false);
+    expect(afterImport.motionTimelineTracks).toHaveLength(2);
+    expect(afterImport.motionTimelineDurationSec).toBeGreaterThanOrEqual(6);
+
+    // Non-looping advance stops at durationSec
+    store.setMotionTimeSec(afterImport.motionTimelineDurationSec - 0.01);
+    store.setPlaying(true);
+    store.advanceMotionLive(0.05);
+    expect(useCadStore.getState().isPlaying).toBe(false);
+    expect(useCadStore.getState().motionTimeSec).toBeCloseTo(afterImport.motionTimelineDurationSec, 3);
+    clearLiveMotionFrame();
   });
 });
