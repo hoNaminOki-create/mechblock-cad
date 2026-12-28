@@ -131,7 +131,8 @@ function isPinOrAxleInHole(
   const isFastenerPart =
     pinDef.category === 'pin' ||
     pinDef.category === 'axle' ||
-    pinDef.geometrySpec?.kind === 'pin_double_block';
+    pinDef.geometrySpec?.kind === 'pin_double_block' ||
+    pinDef.geometrySpec?.kind === 'beacon_light';
   if (!isFastenerPart) return false;
 
   const pinConns = pinDef.connectors.filter((c) => c.type === 'PIN' || c.type === 'AXLE');
@@ -212,6 +213,11 @@ function shouldExcludePair(
   solvedA: SolvedPart,
   solvedB: SolvedPart,
 ): boolean {
+  const isBeaconA = defA.id === 'beacon_light_58176' || defA.geometrySpec?.kind === 'beacon_light';
+  const isBeaconB = defB.id === 'beacon_light_58176' || defB.geometrySpec?.kind === 'beacon_light';
+  if ((isBeaconA && defB.category === 'pin') || (isBeaconB && defA.category === 'pin')) {
+    return true;
+  }
   if (isLegitimateDirectMate(partA, partB, defA, defB)) {
     // For multi-pin connector blocks (e.g. 4211888 / 32138 / 65098) mated directly to a beam,
     // verify secondary pins aren't ramming into solid beam plastic.
@@ -524,11 +530,18 @@ export function findCollisionFreeConnectorOffset(
         angleOffset: preferredAngle + rot,
       });
     }
-    if (preferredFlipped) {
+    for (const rot of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      rawCandidates.push({
+        slideOffset: preferredSlide,
+        flipped: !preferredFlipped,
+        angleOffset: preferredAngle + rot,
+      });
+    }
+    if (!preferredFlipped) {
       for (const rot of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
         rawCandidates.push({
           slideOffset: preferredSlide,
-          flipped: false,
+          flipped: true,
           angleOffset: preferredAngle + rot,
         });
       }

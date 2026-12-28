@@ -1,5 +1,5 @@
 import type { PartDefinition } from '../../types/cad';
-import { antiStudConn, createPartsFromSpecs, pinMale, studConn, type ParametricPartSpec } from '../partFactory';
+import { antiStudConn, createPartsFromSpecs, pinHole, pinMale, studConn, type ParametricPartSpec } from '../partFactory';
 
 const STUD_PITCH = 8.0;
 
@@ -212,8 +212,9 @@ const SYSTEM_PLATES_AND_SLOPES_42088: PartDefinition[] = [
     elementIdsByColor: { ORG: '6171764' },
     subcategory: SUB_BRICK,
     connectors: [
-      pinMale('pin_stem', '下部バー (3.18mm)', [0, -3.2, 0], [0, -1, 0], [0, 0, 1], 6.4),
-      antiStudConn('anti_0', '裏面', [0, 0, 0]),
+      pinHole('pin_bore', 'ピン先端差込 (バー)', [0, -4.0, 0], [0, 1, 0], [0, 0, 1]),
+      pinMale('pin_stem', '下部バー (3.18mm・穴用)', [0, -4.0, 0], [0, -1, 0], [0, 0, 1], 6.4),
+      antiStudConn('anti_0', '裏面 (スタッド用)', [0, 0, 0]),
     ],
     geometrySpec: { kind: 'beacon_light' },
   },

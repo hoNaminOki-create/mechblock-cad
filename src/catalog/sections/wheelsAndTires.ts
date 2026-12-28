@@ -15,9 +15,10 @@ function makeWheel(
   subcategory = SUB_WHEEL,
   meta?: { designId?: string; elementId?: string; elementIdsByColor?: Record<string, string> },
 ): PartDefinition {
+  const pinHoleZ = -(widthMm / 2) + 4.0;
   const connectors = [
     hubType === 'pin' || hubType === 'idler'
-      ? pinHole('center', '中心ピン穴', [0, 0, 0])
+      ? pinHole('center', '中心ピン穴', [0, 0, pinHoleZ])
       : axleHole('center', '中心アクスル穴', [0, 0, 0]),
     wheelRimConn('rim', 'タイヤ装着リム'),
   ];
@@ -25,9 +26,9 @@ function makeWheel(
   if (hubType === '3pin' || hubType === '6pin') {
     const r = hubType === '6pin' ? 1.5 * STUD_PITCH : STUD_PITCH;
     connectors.push(
-      pinHole('pin_0', 'ハブ穴 1', [r, 0, 0]),
-      pinHole('pin_1', 'ハブ穴 2', [-r, 0, 0]),
-      pinHole('pin_2', 'ハブ穴 3', [0, r, 0]),
+      pinHole('pin_0', 'ハブ穴 1', [r, 0, pinHoleZ]),
+      pinHole('pin_1', 'ハブ穴 2', [-r, 0, pinHoleZ]),
+      pinHole('pin_2', 'ハブ穴 3', [0, r, pinHoleZ]),
     );
   }
 
@@ -84,7 +85,7 @@ function makeTire(
   };
 }
 
-export const WHEELS_AND_TIRES_PARTS: PartDefinition[] = [
+const RAW_WHEELS_AND_TIRES_PARTS: PartDefinition[] = [
   // 14. ホイール・タイヤ（定番形状） #286 - #300
   makeWheel('wheel_hub_18', 'ホイール 18 x 14（ピン穴）', 18.0, 14.0, 'pin', 286),
   makeWheel('wheel_hub_30', 'ホイール 30.4 x 14（十字穴）', 30.4, 14.0, 'axle', 287),
@@ -176,3 +177,26 @@ export const WHEELS_AND_TIRES_PARTS: PartDefinition[] = [
     geometrySpec: { kind: 'rubber_track_belt', widthMm: 24, spanStuds: 6, outerRadiusMm: 15 },
   },
 ];
+
+function getWheelGroupRank(part: PartDefinition): number {
+  const kind = part.geometrySpec?.kind;
+  if (kind === 'wheel_hub') return 0;
+  if (kind === 'tire') return 1;
+  return 2;
+}
+
+export const WHEELS_AND_TIRES_PARTS: PartDefinition[] = [...RAW_WHEELS_AND_TIRES_PARTS].sort(
+  (a, b) => {
+    const groupDiff = getWheelGroupRank(a) - getWheelGroupRank(b);
+    if (groupDiff !== 0) return groupDiff;
+    if (a.geometrySpec?.kind === 'wheel_hub' || a.geometrySpec?.kind === 'tire') {
+      const dA = a.geometrySpec?.outerDiameterMm ?? 0;
+      const dB = b.geometrySpec?.outerDiameterMm ?? 0;
+      if (dA !== dB) return dA - dB;
+      const wA = a.geometrySpec?.widthMm ?? 0;
+      const wB = b.geometrySpec?.widthMm ?? 0;
+      if (wA !== wB) return wA - wB;
+    }
+    return (a.catalogNumber ?? 0) - (b.catalogNumber ?? 0);
+  },
+);

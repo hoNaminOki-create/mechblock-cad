@@ -5257,7 +5257,10 @@ export const useCadStore = create<CadState>((set, get) => ({
           snapAngleRad: isAxleToAxleHole ? Math.PI / 2 : undefined,
         });
         initialAngleOffsetDeg = Math.round(((closest.angleOffset * 180) / Math.PI) * 10) / 10;
-        initialFlipped = closest.flipped;
+        const isStudAntiStud =
+          (conn1.type === 'STUD' && conn2.type === 'ANTI_STUD') ||
+          (conn1.type === 'ANTI_STUD' && conn2.type === 'STUD');
+        initialFlipped = isStudAntiStud ? true : closest.flipped;
       }
     }
 

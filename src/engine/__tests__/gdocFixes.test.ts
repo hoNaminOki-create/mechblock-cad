@@ -1123,4 +1123,222 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(maxStemR).toBeCloseTo(1.55, 1);
     expect(minY).toBeCloseTo(-6.4, 1);
   });
+
+  it('beacon_light_58176 has updated joint captures and zero interference with pins/beams', () => {
+    const beaconDef = PARTS_CATALOG.beacon_light_58176;
+    const pinBore = beaconDef.connectors.find((c) => c.id === 'pin_bore');
+    const pinStem = beaconDef.connectors.find((c) => c.id === 'pin_stem');
+    const anti0 = beaconDef.connectors.find((c) => c.id === 'anti_0');
+
+    expect(pinBore?.type).toBe('PIN_HOLE');
+    expect(pinBore?.localPosition).toEqual([0, -4.0, 0]);
+    expect(pinStem?.type).toBe('PIN');
+    expect(pinStem?.localPosition).toEqual([0, -4.0, 0]);
+    expect(anti0?.type).toBe('ANTI_STUD');
+    expect(anti0?.localPosition).toEqual([0, 0, 0]);
+
+    // Case 1: Attach beacon_light_58176 onto pin_2L stuck in beam_5L (pin_bore <-> pin_b)
+    const pin2lParts: Record<string, PlacedPart> = {
+      beam: {
+        instanceId: 'beam',
+        partTypeId: 'beam_5L',
+        color: '#FE8A18',
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      pin: {
+        instanceId: 'pin',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        parentConnection: {
+          parentInstanceId: 'beam',
+          parentConnectorId: 'hole_2',
+          myConnectorId: 'pin_a',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+      beacon: {
+        instanceId: 'beacon',
+        partTypeId: 'beacon_light_58176',
+        color: '#F08F1C',
+        parentConnection: {
+          parentInstanceId: 'pin',
+          parentConnectorId: 'pin_b',
+          myConnectorId: 'pin_bore',
+          jointType: 'rigid',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const pin2lSolved = computeAssembly(pin2lParts, PARTS_CATALOG).solvedScene;
+    expect(pin2lSolved.beacon.worldTransform.position[2]).toBeGreaterThanOrEqual(8.0 - 1e-3);
+    expect(detectInterferences(pin2lParts, pin2lSolved, PARTS_CATALOG)).toEqual([]);
+
+    // Case 2: Joint beacon_light_58176 onto pin_half stuck in beam_5L via selectConnectorForJoint + commitJoint
+    const store = useCadStore.getState();
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+    store.addRootPart('beam_5L', '#FE8A18', [0, 0, 0]);
+    const beamId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(beamId, 'hole_2', 'pin_half', '#0055BF', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+      slideOffset: 0,
+    });
+    const pinHalfId = useCadStore.getState().selectedInstanceId!;
+    store.addRootPart('beacon_light_58176', '#F08F1C', [0, 0, 32]);
+    const beaconId = useCadStore.getState().selectedInstanceId!;
+
+    store.openJointTool();
+    store.selectConnectorForJoint({ instanceId: beaconId, connectorId: 'anti_0' });
+    store.selectConnectorForJoint({ instanceId: pinHalfId, connectorId: 'stud_b' });
+    expect(useCadStore.getState().jointDraft.flipped).toBe(true);
+    store.commitJoint();
+
+    const afterState = useCadStore.getState();
+    expect(afterState.computedAssembly.solvedScene[beaconId].worldTransform.position[2]).toBeGreaterThan(4.0);
+    expect(detectInterferences(afterState.parts, afterState.computedAssembly.solvedScene, PARTS_CATALOG)).toEqual([]);
+
+    // Case 3: Beacon never reports interference with pins (pin_2L, pin_3L, pin_half) even when overlapping
+    for (const pinTypeId of ['pin_2L', 'pin_3L', 'pin_half'] as const) {
+      const overlapParts: Record<string, PlacedPart> = {
+        pin: {
+          instanceId: 'pin',
+          partTypeId: pinTypeId,
+          color: '#1B2A34',
+          grounded: true,
+          rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+          parentConnection: null,
+          secondaryConstraints: [],
+        },
+        beacon: {
+          instanceId: 'beacon',
+          partTypeId: 'beacon_light_58176',
+          color: '#F08F1C',
+          rootTransform: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+          parentConnection: null,
+          secondaryConstraints: [],
+        },
+      };
+      const overlapSolved = computeAssembly(overlapParts, PARTS_CATALOG).solvedScene;
+      expect(detectInterferences(overlapParts, overlapSolved, PARTS_CATALOG)).toEqual([]);
+    }
+  });
+
+  it('offsets pin-mounted wheel joint captures by thickness and clears beam with mounted tires', () => {
+    for (const id of ['wheel_hub_11', 'wheel_hub_18', 'wheel_hub_30_20_pin', 'wheel_idler_track'] as const) {
+      const def = PARTS_CATALOG[id];
+      const w = def.geometrySpec?.widthMm ?? 0;
+      const center = def.connectors.find((c) => c.id === 'center');
+      expect(center?.type).toBe('PIN_HOLE');
+      expect(center?.localPosition[2]).toBeCloseTo(-(w / 2) + 4.0, 5);
+    }
+
+    for (const id of ['wheel_hub_43', 'wheel_hub_56', 'wheel_hub_75', 'wheel_56x26_racing'] as const) {
+      const def = PARTS_CATALOG[id];
+      const w = def.geometrySpec?.widthMm ?? 0;
+      for (const pinId of ['pin_0', 'pin_1', 'pin_2'] as const) {
+        const pinConn = def.connectors.find((c) => c.id === pinId);
+        expect(pinConn?.type).toBe('PIN_HOLE');
+        expect(pinConn?.localPosition[2]).toBeCloseTo(-(w / 2) + 4.0, 5);
+      }
+    }
+
+    const pairs = [
+      { wheelId: 'wheel_hub_18', tireId: 'tire_24x14' },
+      { wheelId: 'wheel_hub_30_20_pin', tireId: 'tire_30_4x20' },
+    ];
+    for (const { wheelId, tireId } of pairs) {
+      const wheelW = PARTS_CATALOG[wheelId].geometrySpec?.widthMm ?? 0;
+      const tireW = PARTS_CATALOG[tireId].geometrySpec?.widthMm ?? 0;
+      const parts: Record<string, PlacedPart> = {
+        beam: {
+          instanceId: 'beam',
+          partTypeId: 'beam_5L',
+          color: '#6C6E68',
+          grounded: true,
+          parentConnection: null,
+          secondaryConstraints: [],
+        },
+        pin: {
+          instanceId: 'pin',
+          partTypeId: 'pin_2L',
+          color: '#A0A5A9',
+          parentConnection: {
+            parentInstanceId: 'beam',
+            parentConnectorId: 'hole_2',
+            myConnectorId: 'pin_a',
+            jointType: 'rigid',
+            angleOffset: 0,
+            slideOffset: 0,
+          },
+          secondaryConstraints: [],
+        },
+        wheel: {
+          instanceId: 'wheel',
+          partTypeId: wheelId,
+          color: '#A0A5A9',
+          parentConnection: {
+            parentInstanceId: 'pin',
+            parentConnectorId: 'pin_b',
+            myConnectorId: 'center',
+            jointType: 'revolute',
+            angleOffset: 0,
+            slideOffset: 0,
+          },
+          secondaryConstraints: [],
+        },
+        tire: {
+          instanceId: 'tire',
+          partTypeId: tireId,
+          color: '#1B2A34',
+          parentConnection: {
+            parentInstanceId: 'wheel',
+            parentConnectorId: 'rim',
+            myConnectorId: 'bore',
+            jointType: 'rigid',
+            angleOffset: 0,
+            slideOffset: 0,
+          },
+          secondaryConstraints: [],
+        },
+      };
+      const solved = computeAssembly(parts, PARTS_CATALOG).solvedScene;
+      const wheelInnerZ = solved.wheel.worldTransform.position[2] - wheelW / 2;
+      const tireInnerZ = solved.tire.worldTransform.position[2] - tireW / 2;
+      expect(wheelInnerZ).toBeGreaterThanOrEqual(3.8 - 1e-3);
+      expect(tireInnerZ).toBeGreaterThanOrEqual(3.8 - 1e-3);
+      expect(detectInterferences(parts, solved, PARTS_CATALOG)).toEqual([]);
+    }
+  });
+
+  it('sorts tires and wheels in PARTS_LIST by outer diameter ascending then width ascending', () => {
+    const tires = PARTS_LIST.filter((p) => p.geometrySpec?.kind === 'tire');
+    const wheels = PARTS_LIST.filter((p) => p.geometrySpec?.kind === 'wheel_hub');
+    expect(tires.length).toBeGreaterThan(10);
+    expect(wheels.length).toBeGreaterThan(5);
+
+    const assertSorted = (items: typeof tires) => {
+      for (let i = 1; i < items.length; i++) {
+        const prevD = items[i - 1].geometrySpec?.outerDiameterMm ?? 0;
+        const curD = items[i].geometrySpec?.outerDiameterMm ?? 0;
+        const prevW = items[i - 1].geometrySpec?.widthMm ?? 0;
+        const curW = items[i].geometrySpec?.widthMm ?? 0;
+        if (prevD === curD) {
+          expect(prevW).toBeLessThanOrEqual(curW);
+        } else {
+          expect(prevD).toBeLessThan(curD);
+        }
+      }
+    };
+
+    assertSorted(wheels);
+    assertSorted(tires);
+  });
 });

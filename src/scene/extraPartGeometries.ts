@@ -83,6 +83,10 @@ export function createEnhancedWheelHubGeometry(
   }
 
   const centerDepth = Math.min(widthMm * 0.72, 10.0);
+  const hubZ =
+    (hubType === 'pin' || hubType === 'idler') && widthMm > 10.0
+      ? Math.min(0, Math.max(-halfW + centerDepth / 2 + 0.4, -(widthMm / 2) + 4.0))
+      : 0;
   const centerHub = new THREE.ExtrudeGeometry(centerShape, {
     depth: centerDepth,
     bevelEnabled: true,
@@ -91,7 +95,7 @@ export function createEnhancedWheelHubGeometry(
     bevelSegments: 1,
     curveSegments: 20,
   });
-  centerHub.translate(0, 0, -centerDepth / 2);
+  centerHub.translate(0, 0, -centerDepth / 2 + hubZ);
   parts.push(centerHub);
 
   // Spokes connecting center hub to rim barrel
@@ -104,7 +108,7 @@ export function createEnhancedWheelHubGeometry(
     const spoke = new THREE.BoxGeometry(spokeLen, spokeW, spokeD);
     spoke.rotateZ(ang);
     const midR = (hubDiscR + rimInnerR) * 0.5;
-    spoke.translate(Math.cos(ang) * midR, Math.sin(ang) * midR, 0);
+    spoke.translate(Math.cos(ang) * midR, Math.sin(ang) * midR, hubZ);
     parts.push(spoke);
   }
 
