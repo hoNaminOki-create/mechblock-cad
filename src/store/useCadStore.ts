@@ -1462,10 +1462,47 @@ export function hasGroundedInComponent(
  * 固定パーツに繋がったグループ内の非固定子パーツを掴んだ場合はその部分木だけを切り離して移動し、
  * 非固定グループを掴んだ場合は親・子を含む連結グループ全体を剛体移動する。
  */
+export function expandGroupWithSubmodels(
+  baseGroupIds: Set<string>,
+  parts: Record<string, PlacedPart>,
+  submodels: Record<string, SubmodelDefinition>,
+  activeSubmodelId: string | null,
+  excludeIds?: Set<string>,
+): Set<string> {
+  const expanded = new Set<string>(baseGroupIds);
+  if (activeSubmodelId !== null) return expanded;
+  const smList = Object.values(submodels);
+  if (smList.length === 0) return expanded;
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const sm of smList) {
+      const validMembers = sm.memberIds.filter((id) => Boolean(parts[id]));
+      if (validMembers.length === 0) continue;
+      const intersects = validMembers.some((id) => expanded.has(id));
+      if (!intersects) continue;
+      const blocked = validMembers.some(
+        (id) => Boolean(parts[id]?.grounded) || Boolean(excludeIds?.has(id)),
+      );
+      if (blocked) continue;
+      for (const id of validMembers) {
+        if (!expanded.has(id)) {
+          expanded.add(id);
+          changed = true;
+        }
+      }
+    }
+  }
+  return expanded;
+}
+
 export function getMovingGroupIdsForMoveTool(
   parts: Record<string, PlacedPart>,
   movingId: string,
   solvedScene?: SolvedScene,
+  submodels?: Record<string, SubmodelDefinition>,
+  activeSubmodelId: string | null = null,
 ): { movingGroupIds: Set<string>; detachesFromGrounded: boolean } {
   const { groupIds, isGroundedGroup } = getMovableGroupForDrag(
     movingId,
@@ -1474,13 +1511,20 @@ export function getMovingGroupIdsForMoveTool(
     solvedScene,
   );
   if (isGroundedGroup && !parts[movingId]?.grounded) {
+    const baseSub = collectSubtreeIds(parts, movingId);
+    const expanded = submodels
+      ? expandGroupWithSubmodels(baseSub, parts, submodels, activeSubmodelId)
+      : baseSub;
     return {
-      movingGroupIds: collectSubtreeIds(parts, movingId),
+      movingGroupIds: expanded,
       detachesFromGrounded: true,
     };
   }
+  const expanded = submodels
+    ? expandGroupWithSubmodels(groupIds, parts, submodels, activeSubmodelId)
+    : groupIds;
   return {
-    movingGroupIds: groupIds,
+    movingGroupIds: expanded,
     detachesFromGrounded: false,
   };
 }
@@ -2509,7 +2553,12 @@ export const useCadStore = create<CadState>((set, get) => ({
       return false;
     }
 
-    const combinedGroup = new Set<string>(primary.groupIds);
+    let combinedGroup = expandGroupWithSubmodels(
+      primary.groupIds,
+      state.parts,
+      state.submodels,
+      state.activeSubmodelId,
+    );
     if (
       state.selectedInstanceIds.length > 1 &&
       state.selectedInstanceIds.includes(instanceId)
@@ -2526,6 +2575,12 @@ export const useCadStore = create<CadState>((set, get) => ({
           for (const id of extra.groupIds) combinedGroup.add(id);
         }
       }
+      combinedGroup = expandGroupWithSubmodels(
+        combinedGroup,
+        state.parts,
+        state.submodels,
+        state.activeSubmodelId,
+      );
     }
 
     const initialMatrices: Record<string, THREE.Matrix4> = {};
@@ -2697,7 +2752,10 @@ export const useCadStore = create<CadState>((set, get) => ({
     let nextLastValidMatrices = gd.lastValidPreviewMatrices;
     let isBlockedByCollision = false;
 
-    const testMatricesCollide = (candMatrices: Record<string, THREE.Matrix4>): boolean => {
+    const testMatricesCollide = (
+      candMatrices: Record<string, THREE.Matrix4>,
+      extraExcludedPair?: { instanceIdA: string; instanceIdB: string },
+    ): boolean => {
       if (!state.interferenceEnabled || gd.initialColliding) return false;
       const previewSolved = applyPreviewMatricesToSolvedScene(
         solvedScene,
@@ -2705,7 +2763,13 @@ export const useCadStore = create<CadState>((set, get) => ({
         state.parts,
         PARTS_CATALOG,
       );
-      return hasGroupInterference(groupSet, state.parts, previewSolved, PARTS_CATALOG);
+      return hasGroupInterference(
+        groupSet,
+        state.parts,
+        previewSolved,
+        PARTS_CATALOG,
+        extraExcludedPair,
+      );
     };
 
     if (bestMatch) {
@@ -2715,7 +2779,10 @@ export const useCadStore = create<CadState>((set, get) => ({
         bestMatch.myConnTranslatedMatrix.elements[10],
       ).normalize();
       const oAx = new THREE.Vector3(...bestMatch.snapAxis).normalize();
-      const defaultFlipped = mAx.dot(oAx) < 0;
+      const isStudSnap =
+        (bestMatch.parentConnType === 'STUD' && bestMatch.myConnType === 'ANTI_STUD') ||
+        (bestMatch.parentConnType === 'ANTI_STUD' && bestMatch.myConnType === 'STUD');
+      const defaultFlipped = isStudSnap ? true : mAx.dot(oAx) < 0;
 
       const rel = bestMatch.parentConnWorldMatrix
         .clone()
@@ -2781,7 +2848,12 @@ export const useCadStore = create<CadState>((set, get) => ({
           const node = workingNodes.get(id);
           if (node) candMatrices[id] = node.worldMatrix;
         }
-        if (!testMatricesCollide(candMatrices)) {
+        if (
+          !testMatricesCollide(candMatrices, {
+            instanceIdA: bestMatch.movingInstanceId,
+            instanceIdB: bestMatch.parentInstanceId,
+          })
+        ) {
           previewMatrices = candMatrices;
           snapTarget = {
             movingInstanceId: bestMatch.movingInstanceId,
@@ -5021,6 +5093,13 @@ export const useCadStore = create<CadState>((set, get) => ({
     const state = get();
     const part = state.parts[instanceId];
     if (!part) return;
+    const owningSm =
+      state.activeSubmodelId === null
+        ? Object.values(state.submodels).find((sm) => sm.memberIds.includes(instanceId))
+        : undefined;
+    const validSmIds = owningSm
+      ? owningSm.memberIds.filter((id) => Boolean(state.parts[id]))
+      : null;
     set({
       toolMode: 'joint',
       placeMode: null,
@@ -5030,6 +5109,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       contextMenu: null,
       mateFirstSelection: null,
       selectedInstanceId: instanceId,
+      ...(validSmIds && validSmIds.length > 0 ? { selectedInstanceIds: validSmIds } : {}),
       isPlaying: false,
       motionTimeSec: 0,
       jointDraft: {
@@ -5040,7 +5120,9 @@ export const useCadStore = create<CadState>((set, get) => ({
       },
       statusMessage: {
         type: 'info',
-        text: 'ジョイント: 2つのジョイントキャプチャ（緑丸）を順番にクリックしてください。',
+        text: owningSm
+          ? `ジョイント: サブモデル「${owningSm.name}」のコネクタを選択し、次に接続先（別サブモデルやパーツ）のコネクタをクリックしてください。`
+          : 'ジョイント: 2つのジョイントキャプチャ（緑丸）を順番にクリックしてください。',
       },
     });
   },
@@ -5557,11 +5639,22 @@ export const useCadStore = create<CadState>((set, get) => ({
     const moveComp2Instead = !analysis.sameGroup && analysis.movingSide === 2;
     const movingRef = moveComp2Instead ? component2 : component1;
     const fixedRef = moveComp2Instead ? component1 : component2;
-    const movingGroupIds =
+    const baseMovingGroupIds =
       analysis.movingSide === 2 ? analysis.group2 : analysis.group1;
+    const fixedGroupIds =
+      analysis.movingSide === 2 ? analysis.group1 : analysis.group2;
 
     state.pushHistorySnapshot();
     const baseParts = cloneParts(state.parts);
+    const movingGroupIds = !analysis.sameGroup
+      ? expandGroupWithSubmodels(
+          baseMovingGroupIds,
+          baseParts,
+          state.submodels,
+          state.activeSubmodelId,
+          fixedGroupIds,
+        )
+      : baseMovingGroupIds;
     const nextParts =
       !analysis.sameGroup && baseParts[movingRef.instanceId]?.parentConnection
         ? rerootSubtreeAt(baseParts, PARTS_CATALOG, movingRef.instanceId)
@@ -5676,12 +5769,31 @@ export const useCadStore = create<CadState>((set, get) => ({
     }
     finalParts = alignMeshingGearPhases(finalParts, PARTS_CATALOG, Array.from(movingGroupIds));
     const computed = computeWithState(finalParts, 0);
+    const movingSm =
+      Object.values(state.submodels).find((sm) => sm.memberIds.includes(movingRef.instanceId)) ??
+      null;
+    const fixedSm =
+      Object.values(state.submodels).find((sm) => sm.memberIds.includes(fixedRef.instanceId)) ??
+      null;
+    const shouldUpdateMovingRoot =
+      !analysis.sameGroup && movingSm !== null && movingSm.rootInstanceId !== movingRef.instanceId;
 
     set((prev) => ({
       parts: finalParts,
+      ...(shouldUpdateMovingRoot && movingSm && prev.submodels[movingSm.id]
+        ? {
+            submodels: {
+              ...prev.submodels,
+              [movingSm.id]: {
+                ...prev.submodels[movingSm.id],
+                rootInstanceId: movingRef.instanceId,
+              },
+            },
+          }
+        : {}),
       toolMode: 'select',
       selectedInstanceId: movingRef.instanceId,
-      selectedInstanceIds: [movingRef.instanceId],
+      selectedInstanceIds: movingSm ? [...movingSm.memberIds] : [movingRef.instanceId],
       jointDraft: { ...INITIAL_JOINT_DRAFT },
       groupDrag: null,
       isPlaying: false,
@@ -5693,11 +5805,13 @@ export const useCadStore = create<CadState>((set, get) => ({
       statusMessage: {
         type: 'success',
         text:
-          (!analysis.sameGroup && movingGroupIds.size > 1
-            ? `${movingGroupIds.size} 個の連結パーツを剛体移動してジョイント (${jointType.toUpperCase()}) を確定しました。`
-            : !analysis.sameGroup
-              ? `別パーツを移動してジョイント (${jointType.toUpperCase()}) を確定しました。`
-              : `ジョイント (${jointType.toUpperCase()}) を確定しました。`) + autoNote,
+          (movingSm && fixedSm && movingSm.id !== fixedSm.id
+            ? `サブモデル「${movingSm.name}」と「${fixedSm.name}」をジョイント (${jointType.toUpperCase()}) で接続しました。`
+            : !analysis.sameGroup && movingGroupIds.size > 1
+              ? `${movingGroupIds.size} 個の連結パーツを剛体移動してジョイント (${jointType.toUpperCase()}) を確定しました。`
+              : !analysis.sameGroup
+                ? `別パーツを移動してジョイント (${jointType.toUpperCase()}) を確定しました。`
+                : `ジョイント (${jointType.toUpperCase()}) を確定しました。`) + autoNote,
       },
     }));
   },

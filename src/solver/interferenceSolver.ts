@@ -393,6 +393,7 @@ export function hasGroupInterference(
   parts: Record<string, PlacedPart>,
   solvedScene: SolvedScene,
   catalog: Record<string, PartDefinition>,
+  extraExcludedPair?: { instanceIdA: string; instanceIdB: string },
 ): boolean {
   if (groupIds.size === 0) return false;
 
@@ -428,6 +429,15 @@ export function hasGroupInterference(
     const bvhA = a.geom.boundsTree;
     if (!bvhA) continue;
     for (const b of otherEntries) {
+      if (
+        extraExcludedPair &&
+        ((a.part.instanceId === extraExcludedPair.instanceIdA &&
+          b.part.instanceId === extraExcludedPair.instanceIdB) ||
+          (a.part.instanceId === extraExcludedPair.instanceIdB &&
+            b.part.instanceId === extraExcludedPair.instanceIdA))
+      ) {
+        continue;
+      }
       if (!a.worldBox.intersectsBox(b.worldBox)) continue;
       if (shouldExcludePair(a.part, b.part, a.def, b.def, a.solved, b.solved)) {
         continue;

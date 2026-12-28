@@ -14,6 +14,7 @@ import {
   areJointConnectorsCompatible,
 } from '../solver/mateSolver';
 import {
+  collectOccupiedConnectorKeys,
   getMovingGroupIdsForMoveTool,
   useCadStore,
 } from '../store/useCadStore';
@@ -29,6 +30,7 @@ interface PartMeshProps {
 }
 
 const zAxis = new THREE.Vector3(0, 0, 1);
+const NOOP_RAYCAST = () => null;
 
 const ORIGIN_SPHERE_GEOM = new THREE.SphereGeometry(0.85, 10, 10);
 const Z_SHAFT_GEOM = new THREE.CylinderGeometry(0.32, 0.32, 6.0, 8);
@@ -224,8 +226,11 @@ function PartMeshInner({ part, solved, isColliding = false, dimmed = false }: Pa
   const jointDraft = useCadStore((s) => s.jointDraft);
   const showEdges = useCadStore((s) => s.showEdges);
   const showJointOrigins = useCadStore((s) => s.showJointOrigins);
+  const submodels = useCadStore((s) => s.submodels);
+  const activeSubmodelId = useCadStore((s) => s.activeSubmodelId);
 
   const selectPart = useCadStore((s) => s.selectPart);
+  const selectSubmodel = useCadStore((s) => s.selectSubmodel);
   const togglePartSelection = useCadStore((s) => s.togglePartSelection);
   const startMovingPart = useCadStore((s) => s.startMovingPart);
   const startKinematicDrag = useCadStore((s) => s.startKinematicDrag);
@@ -278,9 +283,11 @@ function PartMeshInner({ part, solved, isColliding = false, dimmed = false }: Pa
       parts,
       movingInstanceId,
       solvedScene,
+      submodels,
+      activeSubmodelId,
     );
     return movingGroupIds.has(part.instanceId);
-  }, [movingInstanceId, part.instanceId, parts]);
+  }, [movingInstanceId, part.instanceId, parts, submodels, activeSubmodelId]);
   const isGhost = isBeingMoved || dimmed;
   const driveIndicator = useMemo(
     () => (isGhost ? null : getActiveDriveIndicatorTransform(part, def, parts)),
@@ -341,12 +348,33 @@ function PartMeshInner({ part, solved, isColliding = false, dimmed = false }: Pa
           if (part.instanceId === jointDraft.component1.instanceId) {
             return def.connectors.filter((c) => c.id === comp1Conn.id);
           }
+          if (activeSubmodelId === null) {
+            const comp1Sm = Object.values(submodels).find((sm) =>
+              sm.memberIds.includes(jointDraft.component1!.instanceId),
+            );
+            if (comp1Sm && comp1Sm.memberIds.includes(part.instanceId)) {
+              return [];
+            }
+          }
           return def.connectors.filter(
             (c) =>
               c.type !== 'GEAR' &&
               areJointConnectorsCompatible(comp1Conn.type, c.type),
           );
         }
+      }
+      // If a multi-part group / submodel is selected, show all exposed (unoccupied) connectors on it
+      if (selectedInstanceIds.length > 1) {
+        if (selectedInstanceIds.includes(part.instanceId)) {
+          if (hoveredPart) {
+            return def.connectors.filter((c) => c.type !== 'GEAR');
+          }
+          const occupied = collectOccupiedConnectorKeys(parts);
+          return def.connectors.filter(
+            (c) => c.type !== 'GEAR' && !occupied.has(`${part.instanceId}::${c.id}`),
+          );
+        }
+        return hoveredPart ? def.connectors.filter((c) => c.type !== 'GEAR') : [];
       }
       // Show joint captures only on the selected part (or hovered part if nothing selected) first
       if (selectedInstanceId) {
@@ -365,15 +393,18 @@ function PartMeshInner({ part, solved, isColliding = false, dimmed = false }: Pa
     activeDef,
     def,
     isSelected,
-    isBeingMoved,
+    isGhost,
     isPlaying,
     selectedInstanceId,
+    selectedInstanceIds,
     hoveredPart,
     jointDraft.component1,
     jointDraft.component2,
     mateFirstSelection,
     parts,
     part.instanceId,
+    submodels,
+    activeSubmodelId,
   ]);
 
   const edgesGeometry = useMemo(
@@ -389,6 +420,13 @@ function PartMeshInner({ part, solved, isColliding = false, dimmed = false }: Pa
   const handleMeshPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (toolMode === 'joint' && !jointDraft.component1 && e.button === 0 && !e.altKey && !e.nativeEvent.altKey) {
       e.stopPropagation();
+      if (activeSubmodelId === null) {
+        const sm = Object.values(submodels).find((s) => s.memberIds.includes(part.instanceId));
+        if (sm) {
+          selectSubmodel(sm.id);
+          return;
+        }
+      }
       selectPart(part.instanceId);
       return;
     }
@@ -559,13 +597,13 @@ function PartMeshInner({ part, solved, isColliding = false, dimmed = false }: Pa
       ref={groupRef}
       position={effectiveSolved.worldTransform.position}
       quaternion={effectiveSolved.worldTransform.quaternion}
-      userData={{ instanceId: part.instanceId }}
+      userData={{ instanceId: part.instanceId, dimmed }}
     >
       <mesh
         geometry={geometry}
         castShadow={!isGhost}
         receiveShadow={!dimmed}
-        raycast={dimmed ? () => null : undefined}
+        raycast={dimmed ? NOOP_RAYCAST : THREE.Mesh.prototype.raycast}
         onPointerDown={dimmed ? undefined : handleMeshPointerDown}
         onClick={dimmed ? undefined : handleMeshClick}
         onDoubleClick={dimmed ? undefined : handleDoubleClick}

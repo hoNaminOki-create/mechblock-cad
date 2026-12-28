@@ -1647,4 +1647,119 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(Object.keys(st.submodels)).toHaveLength(0);
     expect(Object.keys(st.parts)).toHaveLength(3);
   });
+
+  it('connects two submodels via Joint tool, drag-and-snap, and computes raycast bounds on merged meshes', () => {
+    const store = useCadStore.getState();
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+
+    // Submodel A (grounded beam + pin + translucent beacon)
+    store.addRootPart('beam_5L', '#6C6E68', [0, 0, 0]);
+    const aBeam = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(aBeam, 'hole_4', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const aPin = useCadStore.getState().selectedInstanceId!;
+    store.addRootPart('beacon_light_58176', '#F08F1C', [0, 24, 0]);
+    const aBeacon = useCadStore.getState().selectedInstanceId!;
+    const smAId = store.createSubmodel([aBeam, aPin, aBeacon], 'SM-A')!;
+
+    // Verify boundingBox & boundingSphere exist on both plastic & translucent merged geometries
+    let st = useCadStore.getState();
+    const mergedA = buildSubmodelMergedGeometries(
+      st.submodels[smAId],
+      st.parts,
+      st.computedAssembly.solvedScene,
+      true,
+    );
+    expect(mergedA.plasticGeom?.boundingBox).not.toBeNull();
+    expect(mergedA.plasticGeom?.boundingSphere).not.toBeNull();
+    expect(mergedA.translucentBuckets.length).toBe(1);
+    expect(mergedA.translucentBuckets[0].geometry.boundingBox).not.toBeNull();
+    expect(mergedA.translucentBuckets[0].geometry.boundingSphere).not.toBeNull();
+    mergedA.plasticGeom?.dispose();
+    mergedA.edgesGeom?.dispose();
+    for (const b of mergedA.translucentBuckets) b.geometry.dispose();
+
+    // Submodel B (beam + rigidly attached child beam + unparented internal helper beam)
+    store.addRootPart('beam_5L', '#C91A09', [80, 0, 0]);
+    const bBeam = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(bBeam, 'hole_4', 'pin_2L', '#A0A5A9', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const bPin = useCadStore.getState().selectedInstanceId!;
+    store.addRootPart('beam_3L', '#F2CD37', [80, 16, 0]);
+    const bLoose = useCadStore.getState().selectedInstanceId!;
+    const smBId = store.createSubmodel([bBeam, bPin, bLoose], 'SM-B')!;
+
+    // Record relative offset of bLoose to bBeam before Joint
+    const solvedBefore = useCadStore.getState().computedAssembly.solvedScene;
+    const relLooseBefore = new THREE.Vector3(...solvedBefore[bLoose].worldTransform.position).sub(
+      new THREE.Vector3(...solvedBefore[bBeam].worldTransform.position),
+    );
+
+    // Connect Submodel B (bBeam.hole_0) to Submodel A (aPin.pin_b) via Joint tool
+    store.openJointToolForPart(bBeam);
+    expect(useCadStore.getState().selectedInstanceIds).toHaveLength(3);
+    store.selectConnectorForJoint({ instanceId: bBeam, connectorId: 'hole_0' });
+    store.selectConnectorForJoint({ instanceId: aPin, connectorId: 'pin_b' });
+    store.updateJointDraft({ jointType: 'revolute', angleOffsetDeg: 0 });
+    store.commitJoint();
+
+    st = useCadStore.getState();
+    expect(st.parts[bBeam].parentConnection?.parentInstanceId).toBe(aPin);
+    expect(st.parts[bBeam].parentConnection?.jointType).toBe('revolute');
+    expect(st.submodels[smBId].rootInstanceId).toBe(bBeam);
+
+    // Unparented member bLoose inside Submodel B moved rigidly with bBeam!
+    const solvedAfter = st.computedAssembly.solvedScene;
+    const relLooseAfter = new THREE.Vector3(...solvedAfter[bLoose].worldTransform.position).sub(
+      new THREE.Vector3(...solvedAfter[bBeam].worldTransform.position),
+    );
+    expect(relLooseAfter.length()).toBeCloseTo(relLooseBefore.length(), 3);
+
+    // Both submodels stay lightweight merged even during playback (revolute is between them, not inside)
+    for (const smId of [smAId, smBId]) {
+      expect(
+        canRenderSubmodelMerged(st.submodels[smId], st.parts, PARTS_CATALOG, {
+          activeSubmodelId: null,
+          toolMode: 'select',
+          isPlaying: true,
+          movingInstanceId: null,
+          dragTarget: null,
+        }),
+      ).toBe(true);
+    }
+
+    // Drag-and-snap STUD <-> ANTI_STUD between two plate submodels succeeds with zero false collision
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+    store.addRootPart('plate_1x2', '#0055BF', [0, 0, 0]);
+    const pA1 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(pA1, 'stud_1', 'plate_round_1x1', '#F2CD37', {
+      myConnectorId: 'anti_0',
+      jointType: 'rigid',
+    });
+    const pA2 = useCadStore.getState().selectedInstanceId!;
+    store.createSubmodel([pA1, pA2], 'Plate-A');
+
+    store.addRootPart('plate_1x2', '#C91A09', [0, 10, 0]);
+    const pB1 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(pB1, 'stud_0', 'plate_round_1x1', '#F4F4F4', {
+      myConnectorId: 'anti_0',
+      jointType: 'rigid',
+    });
+    const pB2 = useCadStore.getState().selectedInstanceId!;
+    store.createSubmodel([pB1, pB2], 'Plate-B');
+
+    expect(store.startGroupDrag(pB1)).toBe(true);
+    // Move pB1.anti_0 close to pA1.stud_0 (delta y = 3.2 - 10 = -6.8)
+    store.updateGroupDrag([0, -6.8, 0], { snapToGrid: false });
+    expect(useCadStore.getState().groupDrag?.snapTarget).not.toBeNull();
+    expect(useCadStore.getState().groupDrag?.snapTarget?.flipped).toBe(true);
+    store.endGroupDrag();
+    expect(useCadStore.getState().parts[pB1].parentConnection?.parentInstanceId).toBe(pA1);
+  });
 });

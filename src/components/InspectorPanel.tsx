@@ -127,6 +127,7 @@ export function InspectorPanel() {
   const partReplaceRequestSeq = useCadStore((s) => s.partReplaceRequestSeq);
   const catalogVersion = useCadStore((s) => s.catalogVersion);
   void catalogVersion;
+  const openJointTool = useCadStore((s) => s.openJointTool);
   const openJointToolForPart = useCadStore((s) => s.openJointToolForPart);
   const togglePlay = useCadStore((s) => s.togglePlay);
   const resetMotion = useCadStore((s) => s.resetMotion);
@@ -330,7 +331,15 @@ export function InspectorPanel() {
                     {matchedSm.collapsed === false ? '展開中' : '統合軽量'}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openJointTool()}
+                    className="flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-[10px] font-semibold cursor-pointer"
+                  >
+                    <GitCommitHorizontal className="w-3 h-3" />
+                    <span>ジョイント (J)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => enterSubmodel(matchedSm.id)}

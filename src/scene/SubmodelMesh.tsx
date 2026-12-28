@@ -24,6 +24,8 @@ import type {
   ToolMode,
 } from '../types/cad';
 
+const NOOP_RAYCAST = () => null;
+
 export interface SubmodelRenderContext {
   activeSubmodelId: string | null;
   toolMode: ToolMode;
@@ -242,17 +244,23 @@ export function buildSubmodelMergedGeometries(
     out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    out.computeBoundingBox();
     out.computeBoundingSphere();
     return out;
   };
 
   const plasticGeom = mergeWithColors(plasticParts);
   const rubberGeom = mergeWithColors(rubberParts);
-  const translucentBuckets = Array.from(translucentMap.values()).map((b) => ({
-    color: b.color,
-    opacity: b.opacity,
-    geometry: mergeNormalized(b.geoms),
-  }));
+  const translucentBuckets = Array.from(translucentMap.values()).map((b) => {
+    const geometry = mergeNormalized(b.geoms);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return {
+      color: b.color,
+      opacity: b.opacity,
+      geometry,
+    };
+  });
   const edgesGeom = mergeLineGeometries(edgeParts);
 
   return { plasticGeom, rubberGeom, translucentBuckets, edgesGeom, memberCount };
@@ -347,6 +355,18 @@ function SubmodelMeshInner({
       if (e.altKey || e.nativeEvent.altKey) return;
       e.stopPropagation();
       closeContextMenu();
+      if (e.ctrlKey || e.metaKey || e.shiftKey) {
+        const cur = useCadStore.getState();
+        const curSet = new Set(cur.selectedInstanceIds);
+        const allSelected = submodel.memberIds.every((id) => curSet.has(id));
+        if (allSelected && !e.shiftKey) {
+          for (const id of submodel.memberIds) curSet.delete(id);
+        } else {
+          for (const id of submodel.memberIds) curSet.add(id);
+        }
+        cur.setSelectedParts(Array.from(curSet));
+        return;
+      }
       selectSubmodel(submodel.id);
 
       const startX = e.clientX;
@@ -420,17 +440,17 @@ function SubmodelMeshInner({
       ref={groupRef}
       position={rootSolved.worldTransform.position}
       quaternion={rootSolved.worldTransform.quaternion}
-      userData={{ instanceId: submodel.rootInstanceId, submodelId: submodel.id }}
+      userData={{ instanceId: submodel.rootInstanceId, submodelId: submodel.id, dimmed }}
     >
       {merged.plasticGeom && (
         <mesh
           geometry={merged.plasticGeom}
           castShadow={!dimmed}
           receiveShadow={!dimmed}
-          raycast={dimmed ? () => null : undefined}
+          raycast={dimmed ? NOOP_RAYCAST : THREE.Mesh.prototype.raycast}
           onPointerDown={handlePointerDown}
           onClick={(e) => {
-            if (dimmed) return;
+            if (dimmed || e.ctrlKey || e.metaKey || e.shiftKey) return;
             e.stopPropagation();
             selectSubmodel(submodel.id);
           }}
@@ -457,10 +477,10 @@ function SubmodelMeshInner({
           geometry={merged.rubberGeom}
           castShadow={!dimmed}
           receiveShadow={!dimmed}
-          raycast={dimmed ? () => null : undefined}
+          raycast={dimmed ? NOOP_RAYCAST : THREE.Mesh.prototype.raycast}
           onPointerDown={handlePointerDown}
           onClick={(e) => {
-            if (dimmed) return;
+            if (dimmed || e.ctrlKey || e.metaKey || e.shiftKey) return;
             e.stopPropagation();
             selectSubmodel(submodel.id);
           }}
@@ -488,10 +508,10 @@ function SubmodelMeshInner({
           geometry={b.geometry}
           castShadow={!dimmed}
           receiveShadow={!dimmed}
-          raycast={dimmed ? () => null : undefined}
+          raycast={dimmed ? NOOP_RAYCAST : THREE.Mesh.prototype.raycast}
           onPointerDown={handlePointerDown}
           onClick={(e) => {
-            if (dimmed) return;
+            if (dimmed || e.ctrlKey || e.metaKey || e.shiftKey) return;
             e.stopPropagation();
             selectSubmodel(submodel.id);
           }}

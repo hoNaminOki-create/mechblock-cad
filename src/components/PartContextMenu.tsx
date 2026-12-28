@@ -197,6 +197,17 @@ export function PartContextMenu() {
               <>
                 <button
                   type="button"
+                  onClick={() => openJointToolForPart(part.instanceId)}
+                  className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-red-50 hover:text-red-700 text-left cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <GitCommitHorizontal className="w-3.5 h-3.5 text-red-600" />
+                    <span>サブモデルをジョイント接続</span>
+                  </span>
+                  <span className="text-[10px] text-neutral-500 font-mono">J</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => enterSubmodel(owningSubmodel.id)}
                   className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 hover:text-red-700 text-left cursor-pointer"
                 >

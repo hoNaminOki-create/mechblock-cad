@@ -26,7 +26,7 @@ import {
 } from '../engine/kinematicsSolver';
 import { detectInterferences } from '../solver/interferenceSolver';
 import { rerootSubtreeAt } from '../solver/sceneGraph';
-import { useCadStore } from '../store/useCadStore';
+import { expandGroupWithSubmodels, useCadStore } from '../store/useCadStore';
 import type { CameraPreset, PlacedPart, SolvedScene } from '../types/cad';
 import { GhostPartMesh } from './GhostPartMesh';
 import { liveMotionBridge } from './liveMotionBridge';
@@ -368,6 +368,7 @@ function MarqueeSelectionController({
         if (partsGroupRef.current) {
           partsGroupRef.current.updateMatrixWorld(true);
           for (const child of partsGroupRef.current.children) {
+            if (child.userData?.dimmed) continue;
             const instanceId = child.userData?.instanceId as string | undefined;
             if (!instanceId) continue;
 
@@ -406,7 +407,13 @@ function MarqueeSelectionController({
               pMaxY >= minY &&
               pMinY <= maxY
             ) {
-              matched.push(instanceId);
+              const smId = child.userData?.submodelId as string | undefined;
+              const sm = smId ? useCadStore.getState().submodels[smId] : undefined;
+              if (sm) {
+                matched.push(...sm.memberIds);
+              } else {
+                matched.push(instanceId);
+              }
             }
           }
         }
@@ -973,8 +980,19 @@ export function CadViewport() {
       const moveComp2Instead = !analysis.sameGroup && analysis.movingSide === 2;
       const movingRef = moveComp2Instead ? jointDraft.component2 : jointDraft.component1;
       const fixedRef = moveComp2Instead ? jointDraft.component1 : jointDraft.component2;
-      const movingGroupIds =
+      const baseMovingGroupIds =
         analysis.movingSide === 2 ? analysis.group2 : analysis.group1;
+      const fixedGroupIds =
+        analysis.movingSide === 2 ? analysis.group1 : analysis.group2;
+      const movingGroupIds = !analysis.sameGroup
+        ? expandGroupWithSubmodels(
+            baseMovingGroupIds,
+            parts,
+            submodels,
+            activeSubmodelId,
+            fixedGroupIds,
+          )
+        : baseMovingGroupIds;
 
       const angleRad = ((jointDraft.angleOffsetDeg + animAngleDeg) * Math.PI) / 180;
       const slideMm = jointDraft.slideOffsetMm + animSlideMm;
@@ -1065,7 +1083,7 @@ export function CadViewport() {
     }
 
     return { activeParts: parts, solvedScene: computedAssembly.solvedScene };
-  }, [parts, computedAssembly, toolMode, jointDraft, jointAnimTime, groupDrag]);
+  }, [parts, computedAssembly, toolMode, jointDraft, jointAnimTime, groupDrag, submodels, activeSubmodelId]);
 
   const collisions = useMemo(() => {
     if (!interferenceEnabled || isPlaying) return [];
