@@ -92,6 +92,7 @@ import type {
   RootTransform,
   SoftTargetConstraint,
   SolvedScene,
+  SubmodelDefinition,
   ToolMode,
 } from '../types/cad';
 
@@ -324,6 +325,8 @@ interface CadState {
   } | null;
 
   // Minimal UI collapsible panels & modals
+  submodels: Record<string, SubmodelDefinition>;
+  activeSubmodelId: string | null;
   leftPanelOpen: boolean;
   rightPanelOpen: boolean;
   motionBarOpen: boolean;
@@ -348,6 +351,15 @@ interface CadState {
   setActivePartTypeId: (partTypeId: string) => void;
   setActiveColor: (color: string) => void;
   selectPart: (instanceId: string | null) => void;
+  createSubmodel: (memberIds: string[], name?: string) => string | null;
+  ungroupSubmodel: (submodelId: string) => void;
+  enterSubmodel: (submodelId: string) => void;
+  exitSubmodel: () => void;
+  renameSubmodel: (submodelId: string, name: string) => void;
+  toggleSubmodelCollapsed: (submodelId: string) => void;
+  duplicateSubmodel: (submodelId: string) => string | null;
+  deleteSubmodel: (submodelId: string) => void;
+  selectSubmodel: (submodelId: string) => void;
   setSelectedParts: (instanceIds: string[]) => void;
   togglePartSelection: (instanceId: string) => void;
   deleteSelectedParts: () => void;
@@ -516,6 +528,52 @@ interface CadState {
 
 function cloneParts(parts: Record<string, PlacedPart>): Record<string, PlacedPart> {
   return JSON.parse(JSON.stringify(parts)) as Record<string, PlacedPart>;
+}
+
+function pruneSubmodelsForParts(
+  submodels: Record<string, SubmodelDefinition>,
+  parts: Record<string, PlacedPart>,
+  activeSubmodelId: string | null,
+): { submodels: Record<string, SubmodelDefinition>; activeSubmodelId: string | null } {
+  let changed = false;
+  const next: Record<string, SubmodelDefinition> = {};
+  for (const [id, sm] of Object.entries(submodels)) {
+    const validMembers = sm.memberIds.filter((mid) => Boolean(parts[mid]));
+    if (validMembers.length === 0) {
+      changed = true;
+      continue;
+    }
+    const nextRoot = parts[sm.rootInstanceId] ? sm.rootInstanceId : validMembers[0];
+    if (validMembers.length !== sm.memberIds.length || nextRoot !== sm.rootInstanceId) {
+      changed = true;
+      next[id] = { ...sm, memberIds: validMembers, rootInstanceId: nextRoot };
+    } else {
+      next[id] = sm;
+    }
+  }
+  const nextActive =
+    activeSubmodelId && next[activeSubmodelId] ? activeSubmodelId : null;
+  if (!changed && nextActive === activeSubmodelId) {
+    return { submodels, activeSubmodelId };
+  }
+  return { submodels: next, activeSubmodelId: nextActive };
+}
+
+function pickSubmodelRootId(
+  memberIds: string[],
+  parts: Record<string, PlacedPart>,
+): string {
+  const memberSet = new Set(memberIds);
+  const grounded = memberIds.find((id) => parts[id]?.grounded);
+  if (grounded) return grounded;
+  const trueRoot = memberIds.find((id) => !parts[id]?.parentConnection);
+  if (trueRoot) return trueRoot;
+  const boundaryRoot = memberIds.find(
+    (id) =>
+      parts[id]?.parentConnection &&
+      !memberSet.has(parts[id]!.parentConnection!.parentInstanceId),
+  );
+  return boundaryRoot ?? memberIds[0];
 }
 
 /**
@@ -1499,6 +1557,8 @@ export const useCadStore = create<CadState>((set, get) => ({
   placeOrientationQuat: [0, 0, 0, 1],
   multiGizmoMode: 'translate',
   clipboard: null,
+  submodels: {},
+  activeSubmodelId: null,
   leftPanelOpen: true,
   rightPanelOpen: true,
   motionBarOpen: true,
@@ -1974,35 +2034,40 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     const finalParts = ensureAtLeastOneGrounded(nextParts);
     const computed = computeWithState(finalParts, 0);
-    set((prev) => ({
-      parts: finalParts,
-      selectedInstanceId: null,
-      selectedInstanceIds: [],
-      contextMenu: null,
-      isPlaying: false,
-      motionTimeSec: 0,
-      dragTarget: null,
-      groupDrag: null,
-      isDirty: false,
-      computeVersion: prev.computeVersion + 1,
-      computedAssembly: computed,
-      movingInstanceId:
-        state.movingInstanceId && toDelete.has(state.movingInstanceId)
-          ? null
-          : state.movingInstanceId,
-      moveMode:
-        state.movingInstanceId && toDelete.has(state.movingInstanceId)
-          ? null
-          : state.moveMode,
-      mateFirstSelection:
-        state.mateFirstSelection && toDelete.has(state.mateFirstSelection.instanceId)
-          ? null
-          : state.mateFirstSelection,
-      statusMessage: {
-        type: 'info',
-        text: `${toDelete.size} 個のパーツを一括削除しました。`,
-      },
-    }));
+    set((prev) => {
+      const pruned = pruneSubmodelsForParts(prev.submodels, finalParts, prev.activeSubmodelId);
+      return {
+        parts: finalParts,
+        submodels: pruned.submodels,
+        activeSubmodelId: pruned.activeSubmodelId,
+        selectedInstanceId: null,
+        selectedInstanceIds: [],
+        contextMenu: null,
+        isPlaying: false,
+        motionTimeSec: 0,
+        dragTarget: null,
+        groupDrag: null,
+        isDirty: false,
+        computeVersion: prev.computeVersion + 1,
+        computedAssembly: computed,
+        movingInstanceId:
+          state.movingInstanceId && toDelete.has(state.movingInstanceId)
+            ? null
+            : state.movingInstanceId,
+        moveMode:
+          state.movingInstanceId && toDelete.has(state.movingInstanceId)
+            ? null
+            : state.moveMode,
+        mateFirstSelection:
+          state.mateFirstSelection && toDelete.has(state.mateFirstSelection.instanceId)
+            ? null
+            : state.mateFirstSelection,
+        statusMessage: {
+          type: 'info',
+          text: `${toDelete.size} 個のパーツを一括削除しました。`,
+        },
+      };
+    });
   },
 
   updateSelectedPartsColor: (color) => {
@@ -3018,6 +3083,8 @@ export const useCadStore = create<CadState>((set, get) => ({
     const computed = computeWithState(preset.parts, 0);
     set((s) => ({
       parts: preset.parts,
+      submodels: {},
+      activeSubmodelId: null,
       selectedInstanceId: preset.selectedId,
       selectedInstanceIds: preset.selectedId ? [preset.selectedId] : [],
       activePresetId: presetId,
@@ -3049,6 +3116,8 @@ export const useCadStore = create<CadState>((set, get) => ({
     const computed = computeWithState({}, 0);
     set((s) => ({
       parts: {},
+      submodels: {},
+      activeSubmodelId: null,
       selectedInstanceId: null,
       selectedInstanceIds: [],
       placeMode: null,
@@ -3177,8 +3246,22 @@ export const useCadStore = create<CadState>((set, get) => ({
       }
       nextParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, [instanceId]);
       const computed = computeWithState(nextParts, 0);
+      const nextSubmodels =
+        prev.activeSubmodelId && prev.submodels[prev.activeSubmodelId]
+          ? {
+              ...prev.submodels,
+              [prev.activeSubmodelId]: {
+                ...prev.submodels[prev.activeSubmodelId],
+                memberIds: [
+                  ...prev.submodels[prev.activeSubmodelId].memberIds,
+                  instanceId,
+                ],
+              },
+            }
+          : prev.submodels;
       return {
         parts: nextParts,
+        submodels: nextSubmodels,
         selectedInstanceId: instanceId,
         selectedInstanceIds: [instanceId],
         isPlaying: false,
@@ -3356,8 +3439,22 @@ export const useCadStore = create<CadState>((set, get) => ({
       }
       nextParts = alignMeshingGearPhases(nextParts, PARTS_CATALOG, [instanceId]);
       const computed = computeWithState(nextParts, 0);
+      const nextSubmodels =
+        prev.activeSubmodelId && prev.submodels[prev.activeSubmodelId]
+          ? {
+              ...prev.submodels,
+              [prev.activeSubmodelId]: {
+                ...prev.submodels[prev.activeSubmodelId],
+                memberIds: [
+                  ...prev.submodels[prev.activeSubmodelId].memberIds,
+                  instanceId,
+                ],
+              },
+            }
+          : prev.submodels;
       return {
         parts: nextParts,
+        submodels: nextSubmodels,
         selectedInstanceId: instanceId,
         selectedInstanceIds: [instanceId],
         isPlaying: false,
@@ -3706,38 +3803,43 @@ export const useCadStore = create<CadState>((set, get) => ({
 
     const finalParts = ensureAtLeastOneGrounded(nextParts);
     const computed = computeWithState(finalParts, 0);
-    set((prev) => ({
-      parts: finalParts,
-      contextMenu: null,
-      isPlaying: false,
-      motionTimeSec: 0,
-      dragTarget: null,
-      groupDrag: null,
-      isDirty: false,
-      computeVersion: prev.computeVersion + 1,
-      computedAssembly: computed,
-      movingInstanceId:
-        state.movingInstanceId && toDelete.has(state.movingInstanceId)
-          ? null
-          : state.movingInstanceId,
-      moveMode:
-        state.movingInstanceId && toDelete.has(state.movingInstanceId)
-          ? null
-          : state.moveMode,
-      selectedInstanceId:
-        state.selectedInstanceId && toDelete.has(state.selectedInstanceId)
-          ? null
-          : state.selectedInstanceId,
-      selectedInstanceIds: state.selectedInstanceIds.filter((id) => !toDelete.has(id)),
-      mateFirstSelection:
-        state.mateFirstSelection && toDelete.has(state.mateFirstSelection.instanceId)
-          ? null
-          : state.mateFirstSelection,
-      statusMessage: {
-        type: 'info',
-        text: `${toDelete.size} 個のパーツを削除しました。`,
-      },
-    }));
+    set((prev) => {
+      const pruned = pruneSubmodelsForParts(prev.submodels, finalParts, prev.activeSubmodelId);
+      return {
+        parts: finalParts,
+        submodels: pruned.submodels,
+        activeSubmodelId: pruned.activeSubmodelId,
+        contextMenu: null,
+        isPlaying: false,
+        motionTimeSec: 0,
+        dragTarget: null,
+        groupDrag: null,
+        isDirty: false,
+        computeVersion: prev.computeVersion + 1,
+        computedAssembly: computed,
+        movingInstanceId:
+          state.movingInstanceId && toDelete.has(state.movingInstanceId)
+            ? null
+            : state.movingInstanceId,
+        moveMode:
+          state.movingInstanceId && toDelete.has(state.movingInstanceId)
+            ? null
+            : state.moveMode,
+        selectedInstanceId:
+          state.selectedInstanceId && toDelete.has(state.selectedInstanceId)
+            ? null
+            : state.selectedInstanceId,
+        selectedInstanceIds: state.selectedInstanceIds.filter((id) => !toDelete.has(id)),
+        mateFirstSelection:
+          state.mateFirstSelection && toDelete.has(state.mateFirstSelection.instanceId)
+            ? null
+            : state.mateFirstSelection,
+        statusMessage: {
+          type: 'info',
+          text: `${toDelete.size} 個のパーツを削除しました。`,
+        },
+      };
+    });
   },
 
   startPlacingPart: (partTypeId, mode = 'click') => {
@@ -6280,22 +6382,347 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   exportProjectJson: () => {
-    const { parts } = get();
+    const { parts, submodels } = get();
     return JSON.stringify(
       {
         app: 'mechblock-cad',
         version: 2,
         exportedAt: new Date().toISOString(),
         parts,
+        submodels,
       },
       null,
       2,
     );
   },
 
+  createSubmodel: (memberIds, name) => {
+    const state = get();
+    const uniqueValid = Array.from(new Set(memberIds)).filter((id) => Boolean(state.parts[id]));
+    if (uniqueValid.length < 2) {
+      set({
+        statusMessage: {
+          type: 'error',
+          text: 'サブモデル化するには 2 個以上のパーツを選択してください。',
+        },
+      });
+      return null;
+    }
+
+    state.pushHistorySnapshot();
+    const memberSet = new Set(uniqueValid);
+    const cleanedSubmodels: Record<string, SubmodelDefinition> = {};
+    for (const [id, sm] of Object.entries(state.submodels)) {
+      const remaining = sm.memberIds.filter((mid) => !memberSet.has(mid) && Boolean(state.parts[mid]));
+      if (remaining.length === 0) continue;
+      cleanedSubmodels[id] = {
+        ...sm,
+        memberIds: remaining,
+        rootInstanceId: remaining.includes(sm.rootInstanceId) ? sm.rootInstanceId : remaining[0],
+      };
+    }
+
+    const submodelId = createInstanceId('submodel');
+    const existingCount = Object.keys(cleanedSubmodels).length;
+    const trimmedName = name?.trim();
+    const submodelName = trimmedName || `サブモデル ${existingCount + 1}`;
+    const rootInstanceId = pickSubmodelRootId(uniqueValid, state.parts);
+
+    cleanedSubmodels[submodelId] = {
+      id: submodelId,
+      name: submodelName,
+      memberIds: uniqueValid,
+      rootInstanceId,
+      collapsed: true,
+    };
+
+    set({
+      submodels: cleanedSubmodels,
+      activeSubmodelId: null,
+      selectedInstanceId: rootInstanceId,
+      selectedInstanceIds: uniqueValid,
+      contextMenu: null,
+      statusMessage: {
+        type: 'success',
+        text: `「${submodelName}」(${uniqueValid.length}パーツ) をサブモデル化しました（統合メッシュで軽量描画中）。`,
+      },
+    });
+    return submodelId;
+  },
+
+  ungroupSubmodel: (submodelId) => {
+    const state = get();
+    const sm = state.submodels[submodelId];
+    if (!sm) return;
+    state.pushHistorySnapshot();
+    const next = { ...state.submodels };
+    delete next[submodelId];
+    set({
+      submodels: next,
+      activeSubmodelId: state.activeSubmodelId === submodelId ? null : state.activeSubmodelId,
+      contextMenu: null,
+      statusMessage: {
+        type: 'info',
+        text: `サブモデル「${sm.name}」を解除しました。`,
+      },
+    });
+  },
+
+  enterSubmodel: (submodelId) => {
+    const state = get();
+    const sm = state.submodels[submodelId];
+    if (!sm) return;
+    set({
+      activeSubmodelId: submodelId,
+      toolMode: 'select',
+      selectedInstanceId: sm.rootInstanceId,
+      selectedInstanceIds: [sm.rootInstanceId],
+      contextMenu: null,
+      statusMessage: {
+        type: 'info',
+        text: `サブモデル「${sm.name}」を編集中です（Escでメインモデルへ戻る）。`,
+      },
+    });
+  },
+
+  exitSubmodel: () => {
+    const state = get();
+    if (!state.activeSubmodelId) return;
+    const sm = state.submodels[state.activeSubmodelId];
+    set({
+      activeSubmodelId: null,
+      selectedInstanceId: sm?.rootInstanceId ?? state.selectedInstanceId,
+      selectedInstanceIds: sm ? [...sm.memberIds] : state.selectedInstanceIds,
+      contextMenu: null,
+      statusMessage: {
+        type: 'info',
+        text: 'メインモデルへ戻りました。',
+      },
+    });
+  },
+
+  renameSubmodel: (submodelId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    set((s) => {
+      const sm = s.submodels[submodelId];
+      if (!sm) return s;
+      return {
+        submodels: {
+          ...s.submodels,
+          [submodelId]: { ...sm, name: trimmed },
+        },
+      };
+    });
+  },
+
+  toggleSubmodelCollapsed: (submodelId) =>
+    set((s) => {
+      const sm = s.submodels[submodelId];
+      if (!sm) return s;
+      const nextCollapsed = sm.collapsed === false ? true : false;
+      return {
+        submodels: {
+          ...s.submodels,
+          [submodelId]: { ...sm, collapsed: nextCollapsed },
+        },
+        statusMessage: {
+          type: 'info',
+          text: nextCollapsed
+            ? `「${sm.name}」を軽量統合表示にしました。`
+            : `「${sm.name}」を展開表示にしました。`,
+        },
+      };
+    }),
+
+  duplicateSubmodel: (submodelId) => {
+    const state = get();
+    const sm = state.submodels[submodelId];
+    if (!sm) return null;
+    const validIds = sm.memberIds.filter((id) => Boolean(state.parts[id]));
+    if (validIds.length === 0) return null;
+
+    state.pushHistorySnapshot();
+    const idMap = new Map<string, string>();
+    for (const oldId of validIds) {
+      const def = PARTS_CATALOG[state.parts[oldId].partTypeId];
+      idMap.set(oldId, createInstanceId(def?.category ?? 'part'));
+    }
+
+    const nextParts = cloneParts(state.parts);
+    const solvedScene = state.computedAssembly.solvedScene;
+    const newMemberIds: string[] = [];
+
+    for (const oldId of validIds) {
+      const orig = state.parts[oldId];
+      const newId = idMap.get(oldId)!;
+      newMemberIds.push(newId);
+
+      const parentInSet =
+        orig.parentConnection && idMap.has(orig.parentConnection.parentInstanceId);
+      let newPart: PlacedPart;
+
+      if (parentInSet && orig.parentConnection) {
+        newPart = {
+          instanceId: newId,
+          partTypeId: orig.partTypeId,
+          color: orig.color,
+          grounded: false,
+          parentConnection: {
+            ...orig.parentConnection,
+            parentInstanceId: idMap.get(orig.parentConnection.parentInstanceId)!,
+          },
+          secondaryConstraints: orig.secondaryConstraints
+            .filter((sc) => idMap.has(sc.targetInstanceId))
+            .map((sc) => ({
+              ...sc,
+              targetInstanceId: idMap.get(sc.targetInstanceId)!,
+            })),
+          driver: orig.driver ? { ...orig.driver } : undefined,
+        };
+      } else {
+        const solved = solvedScene[oldId];
+        const pos: [number, number, number] = solved
+          ? [
+              solved.worldTransform.position[0] + STUD_PITCH * 2,
+              solved.worldTransform.position[1],
+              solved.worldTransform.position[2],
+            ]
+          : [
+              (orig.rootTransform?.position[0] ?? 0) + STUD_PITCH * 2,
+              orig.rootTransform?.position[1] ?? 0,
+              orig.rootTransform?.position[2] ?? 0,
+            ];
+        const quat: [number, number, number, number] = solved
+          ? [...solved.worldTransform.quaternion]
+          : orig.rootTransform
+            ? [...orig.rootTransform.quaternion]
+            : [0, 0, 0, 1];
+        newPart = {
+          instanceId: newId,
+          partTypeId: orig.partTypeId,
+          color: orig.color,
+          grounded: false,
+          rootTransform: { position: pos, quaternion: quat },
+          parentConnection: null,
+          secondaryConstraints: orig.secondaryConstraints
+            .filter((sc) => idMap.has(sc.targetInstanceId))
+            .map((sc) => ({
+              ...sc,
+              targetInstanceId: idMap.get(sc.targetInstanceId)!,
+            })),
+          driver: orig.driver ? { ...orig.driver } : undefined,
+        };
+      }
+
+      nextParts[newId] = newPart;
+    }
+
+    const newSubmodelId = createInstanceId('submodel');
+    const newRootId = idMap.get(sm.rootInstanceId) ?? newMemberIds[0];
+    const computed = computeWithState(nextParts, 0);
+
+    set((prev) => ({
+      parts: nextParts,
+      submodels: {
+        ...prev.submodels,
+        [newSubmodelId]: {
+          id: newSubmodelId,
+          name: `${sm.name} (コピー)`,
+          memberIds: newMemberIds,
+          rootInstanceId: newRootId,
+          collapsed: sm.collapsed ?? true,
+        },
+      },
+      activeSubmodelId: null,
+      selectedInstanceId: newRootId,
+      selectedInstanceIds: newMemberIds,
+      contextMenu: null,
+      isPlaying: false,
+      motionTimeSec: 0,
+      dragTarget: null,
+      isDirty: false,
+      computeVersion: prev.computeVersion + 1,
+      computedAssembly: computed,
+      statusMessage: {
+        type: 'success',
+        text: `サブモデル「${sm.name}」を複製しました。`,
+      },
+    }));
+    return newSubmodelId;
+  },
+
+  deleteSubmodel: (submodelId) => {
+    const state = get();
+    const sm = state.submodels[submodelId];
+    if (!sm) return;
+    state.pushHistorySnapshot();
+    const toDelete = new Set(sm.memberIds);
+    const nextParts: Record<string, PlacedPart> = {};
+    for (const [id, part] of Object.entries(state.parts)) {
+      if (toDelete.has(id)) continue;
+      nextParts[id] = {
+        ...part,
+        secondaryConstraints: part.secondaryConstraints.filter(
+          (sc) => !toDelete.has(sc.targetInstanceId),
+        ),
+        ...(part.parentConnection && toDelete.has(part.parentConnection.parentInstanceId)
+          ? {
+              parentConnection: null,
+              rootTransform: state.computedAssembly.solvedScene[id]
+                ? matrixToRootTransform(state.computedAssembly.solvedScene[id].worldMatrix)
+                : part.rootTransform,
+            }
+          : {}),
+      };
+    }
+    const finalParts = ensureAtLeastOneGrounded(nextParts);
+    const computed = computeWithState(finalParts, 0);
+    set((prev) => {
+      const nextSubmodels = { ...prev.submodels };
+      delete nextSubmodels[submodelId];
+      const pruned = pruneSubmodelsForParts(nextSubmodels, finalParts, prev.activeSubmodelId);
+      return {
+        parts: finalParts,
+        submodels: pruned.submodels,
+        activeSubmodelId: pruned.activeSubmodelId,
+        selectedInstanceId: null,
+        selectedInstanceIds: [],
+        contextMenu: null,
+        isPlaying: false,
+        motionTimeSec: 0,
+        dragTarget: null,
+        groupDrag: null,
+        isDirty: false,
+        computeVersion: prev.computeVersion + 1,
+        computedAssembly: computed,
+        statusMessage: {
+          type: 'info',
+          text: `サブモデル「${sm.name}」を削除しました。`,
+        },
+      };
+    });
+  },
+
+  selectSubmodel: (submodelId) => {
+    const state = get();
+    const sm = state.submodels[submodelId];
+    if (!sm) return;
+    const validIds = sm.memberIds.filter((id) => Boolean(state.parts[id]));
+    if (validIds.length === 0) return;
+    set({
+      selectedInstanceId: sm.rootInstanceId && state.parts[sm.rootInstanceId] ? sm.rootInstanceId : validIds[0],
+      selectedInstanceIds: validIds,
+      contextMenu: null,
+    });
+  },
+
   importProjectJson: (jsonText) => {
     try {
-      const parsed = JSON.parse(jsonText) as { parts?: Record<string, PlacedPart> };
+      const parsed = JSON.parse(jsonText) as {
+        parts?: Record<string, PlacedPart>;
+        submodels?: Record<string, SubmodelDefinition>;
+      };
       if (!parsed || typeof parsed.parts !== 'object' || parsed.parts === null) {
         throw new Error('Invalid project structure');
       }
@@ -6304,10 +6731,15 @@ export const useCadStore = create<CadState>((set, get) => ({
       const loadedParts = ensureAtLeastOneGrounded(
         sanitizeIncompatibleSecondaryConstraints(parsed.parts),
       );
+      const rawSubmodels =
+        parsed.submodels && typeof parsed.submodels === 'object' ? parsed.submodels : {};
+      const pruned = pruneSubmodelsForParts(rawSubmodels, loadedParts, null);
       const ids = Object.keys(loadedParts);
       const computed = computeWithState(loadedParts, 0);
       set((s) => ({
         parts: loadedParts,
+        submodels: pruned.submodels,
+        activeSubmodelId: null,
         selectedInstanceId: ids[0] ?? null,
         selectedInstanceIds: ids[0] ? [ids[0]] : [],
         mateFirstSelection: null,

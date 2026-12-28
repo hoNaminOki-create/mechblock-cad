@@ -1,13 +1,18 @@
 import { useState } from 'react';
 import {
+  Box,
   ChevronDown,
   ChevronRight,
+  Copy,
+  FolderOpen,
   GitCommitHorizontal,
+  Layers,
   Link2,
   Network,
   PackagePlus,
   Search,
   Trash2,
+  Unlink,
 } from 'lucide-react';
 import {
   COLOR_BY_HEX,
@@ -41,7 +46,7 @@ const CATEGORY_SECTIONS: { id: PartCategory; label: string }[] = [
 ];
 
 export function LeftSidebar() {
-  const [browserTab, setBrowserTab] = useState<'components' | 'joints'>('components');
+  const [browserTab, setBrowserTab] = useState<'components' | 'joints' | 'submodels'>('components');
   const [openCategories, setOpenCategories] = useState<Set<PartCategory>>(
     () => new Set<PartCategory>(['beam']),
   );
@@ -66,6 +71,17 @@ export function LeftSidebar() {
   const setActiveColor = useCadStore((s) => s.setActiveColor);
   const startPlacingPart = useCadStore((s) => s.startPlacingPart);
   const selectPart = useCadStore((s) => s.selectPart);
+  const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
+  const submodels = useCadStore((s) => s.submodels);
+  const activeSubmodelId = useCadStore((s) => s.activeSubmodelId);
+  const createSubmodel = useCadStore((s) => s.createSubmodel);
+  const selectSubmodel = useCadStore((s) => s.selectSubmodel);
+  const enterSubmodel = useCadStore((s) => s.enterSubmodel);
+  const exitSubmodel = useCadStore((s) => s.exitSubmodel);
+  const toggleSubmodelCollapsed = useCadStore((s) => s.toggleSubmodelCollapsed);
+  const duplicateSubmodel = useCadStore((s) => s.duplicateSubmodel);
+  const ungroupSubmodel = useCadStore((s) => s.ungroupSubmodel);
+  const deleteSubmodel = useCadStore((s) => s.deleteSubmodel);
   const editExistingJoint = useCadStore((s) => s.editExistingJoint);
   const detachJoint = useCadStore((s) => s.detachJoint);
   const flipMateSolution = useCadStore((s) => s.flipMateSolution);
@@ -389,35 +405,155 @@ export function LeftSidebar() {
 
         {structureOpen && (
           <div className="flex-1 flex flex-col min-h-0 mt-1.5 gap-1.5">
-            <div className="grid grid-cols-2 gap-1 bg-neutral-200/80 p-0.5 rounded-md border border-neutral-300 shrink-0">
+            <div className="grid grid-cols-3 gap-0.5 bg-neutral-200/80 p-0.5 rounded-md border border-neutral-300 shrink-0">
               <button
                 type="button"
                 onClick={() => setBrowserTab('components')}
-                className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                className={`flex items-center justify-center gap-0.5 py-0.5 rounded text-[9px] font-medium cursor-pointer ${
                   browserTab === 'components'
                     ? 'bg-neutral-900 text-white'
                     : 'text-neutral-700 hover:text-neutral-950'
                 }`}
               >
-                <Network className="w-3 h-3 text-red-500" />
-                <span>グラフ ({allParts.length})</span>
+                <Network className="w-2.5 h-2.5 text-red-500" />
+                <span>構造({allParts.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setBrowserTab('joints')}
-                className={`flex items-center justify-center gap-1 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                className={`flex items-center justify-center gap-0.5 py-0.5 rounded text-[9px] font-medium cursor-pointer ${
                   browserTab === 'joints'
                     ? 'bg-neutral-900 text-white'
                     : 'text-neutral-700 hover:text-neutral-950'
                 }`}
               >
-                <GitCommitHorizontal className="w-3 h-3 text-red-500" />
-                <span>ジョイント ({jointItems.length})</span>
+                <GitCommitHorizontal className="w-2.5 h-2.5 text-red-500" />
+                <span>軸({jointItems.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBrowserTab('submodels')}
+                className={`flex items-center justify-center gap-0.5 py-0.5 rounded text-[9px] font-medium cursor-pointer ${
+                  browserTab === 'submodels'
+                    ? 'bg-neutral-900 text-white'
+                    : 'text-neutral-700 hover:text-neutral-950'
+                }`}
+              >
+                <Box className="w-2.5 h-2.5 text-red-500" />
+                <span>SM({Object.keys(submodels).length})</span>
               </button>
             </div>
             <div className="flex-1 min-h-0">
           {browserTab === 'components' ? (
             <AssemblyGraphView />
+          ) : browserTab === 'submodels' ? (
+            <div className="h-full overflow-y-auto space-y-1 pr-1">
+              {selectedInstanceIds.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => createSubmodel(selectedInstanceIds)}
+                  className="w-full flex items-center justify-center gap-1 px-2 py-1 rounded bg-neutral-900 hover:bg-neutral-800 text-white text-[10px] font-semibold cursor-pointer"
+                >
+                  <Box className="w-3 h-3 text-red-400" />
+                  <span>選択中 ({selectedInstanceIds.length}) をサブモデル化</span>
+                </button>
+              )}
+              {Object.values(submodels).length === 0 ? (
+                <p className="text-[10px] text-neutral-500 py-3 text-center leading-relaxed">
+                  サブモデルがありません。複数選択して Ctrl+G で軽量統合グループを作成できます。
+                </p>
+              ) : (
+                Object.values(submodels).map((sm) => {
+                  const isEditing = activeSubmodelId === sm.id;
+                  return (
+                    <div
+                      key={sm.id}
+                      onClick={() => selectSubmodel(sm.id)}
+                      className={`p-1.5 rounded border text-[10px] cursor-pointer space-y-1 ${
+                        isEditing
+                          ? 'bg-red-50 border-red-500'
+                          : 'bg-white border-neutral-200 hover:border-neutral-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-neutral-900 truncate flex items-center gap-1">
+                          <Box className="w-3 h-3 text-red-600 shrink-0" />
+                          {sm.name}
+                        </span>
+                        <span className="text-[9px] font-mono text-neutral-500 shrink-0">
+                          {sm.memberIds.length}個
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSubmodelCollapsed(sm.id);
+                          }}
+                          title="軽量統合表示 / 展開表示を切替"
+                          className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border text-[9px] cursor-pointer ${
+                            sm.collapsed === false
+                              ? 'bg-neutral-100 border-neutral-300 text-neutral-600'
+                              : 'bg-emerald-50 border-emerald-300 text-emerald-700 font-semibold'
+                          }`}
+                        >
+                          <Layers className="w-2.5 h-2.5" />
+                          <span>{sm.collapsed === false ? '展開' : '統合'}</span>
+                        </button>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            title={isEditing ? '編集を終了' : '中に入って編集'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isEditing) exitSubmodel();
+                              else enterSubmodel(sm.id);
+                            }}
+                            className="p-0.5 rounded hover:bg-neutral-200 text-neutral-700 cursor-pointer"
+                          >
+                            <FolderOpen className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="サブモデルを複製"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              duplicateSubmodel(sm.id);
+                            }}
+                            className="p-0.5 rounded hover:bg-neutral-200 text-neutral-700 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="サブモデルを解除（パーツは残す）"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              ungroupSubmodel(sm.id);
+                            }}
+                            className="p-0.5 rounded hover:bg-neutral-200 text-neutral-700 cursor-pointer"
+                          >
+                            <Unlink className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="サブモデルとパーツを削除"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteSubmodel(sm.id);
+                            }}
+                            className="p-0.5 rounded hover:bg-red-100 text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           ) : (
             <div className="h-full overflow-y-auto space-y-0.5 pr-1">
               {jointItems.length === 0 ? (

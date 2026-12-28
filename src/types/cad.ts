@@ -182,6 +182,14 @@ export interface PlacedPart {
   driver?: MotionDriver | null;
 }
 
+export interface SubmodelDefinition {
+  id: string;
+  name: string;
+  memberIds: string[];
+  rootInstanceId: string;
+  collapsed?: boolean;
+}
+
 export interface WorldTransform {
   position: [number, number, number];
   quaternion: [number, number, number, number];

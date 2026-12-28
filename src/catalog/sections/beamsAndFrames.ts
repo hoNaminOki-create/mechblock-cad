@@ -36,7 +36,7 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   { kind: 'straight_beam', lengthStuds: 5, thin: true, axleHoleIndices: [0, 4], id: 'beam_5L_thin', name: 'リフトアーム 1 x 5 薄型（両端十字穴）', catalogNumber: 26, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 6, thin: true, id: 'beam_6L_thin', name: 'リフトアーム 1 x 6 薄型（丸穴×6）', catalogNumber: 27, subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 7, thin: true, id: 'beam_7L_thin', name: 'リフトアーム 1 x 7 薄型（丸穴×7）', catalogNumber: 28, subcategory: SUB_BEAM_THIN },
-  { kind: 'bent_beam', id: 'beam_3x3_thin_L', name: 'リフトアーム 1 x 3 x 3 薄型 L字', armAStuds: 3, armBStuds: 3, angleDeg: 90, thin: true, axleHoleIndices: [2, 4], catalogNumber: 30, subcategory: SUB_BEAM_THIN },
+  { kind: 'bent_beam', id: 'beam_3x3_thin_L', name: 'リフトアーム 1 x 3 x 3 薄型 L字', armAStuds: 3, armBStuds: 3, angleDeg: 90, thin: true, axleHoleIndices: [0, 2, 4], catalogNumber: 30, subcategory: SUB_BEAM_THIN },
   // #32 is custom triangle_thin
 
   // 3. ビーム / リフトアーム（角度付き・L字・T字） #35 - #46
@@ -93,7 +93,9 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
     subcategory: SUB_BEAM_THIN,
     connectors: [
       axleHole('hole_corner', '角十字穴', [0, 0, 0]),
-      pinHole('hole_x3', '底辺ピン穴', [3 * STUD_PITCH, 0, 0]),
+      pinHole('hole_x1', '底辺ピン穴 #1', [STUD_PITCH, 0, 0]),
+      pinHole('hole_x2', '底辺ピン穴 #2', [2 * STUD_PITCH, 0, 0]),
+      pinHole('hole_x3', '底辺ピン穴 #3', [3 * STUD_PITCH, 0, 0]),
       axleHole('hole_x4', '底辺端十字穴', [4 * STUD_PITCH, 0, 0]),
       pinHole('hole_y1', '縦辺ピン穴', [0, STUD_PITCH, 0]),
       axleHole('hole_y2', '縦辺端十字穴', [0, 2 * STUD_PITCH, 0]),

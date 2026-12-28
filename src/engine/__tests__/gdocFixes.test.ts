@@ -21,6 +21,10 @@ import {
   partGroupRegistry,
 } from '../../scene/liveMotionBridge';
 import {
+  buildSubmodelMergedGeometries,
+  canRenderSubmodelMerged,
+} from '../../scene/SubmodelMesh';
+import {
   computeFlushPinSlideOffset,
   detectInterferences,
 } from '../../solver/interferenceSolver';
@@ -805,11 +809,18 @@ describe('Google Doc part & spec fixes verification', () => {
 
     const fricRes = computeAssembly(buildScene('pin_2L'), PARTS_CATALOG, { timeSec: 0.25 });
     expect(Math.abs(fricRes.activeAnglesRad.ax1)).toBeGreaterThan(0.5);
-    expect(Math.abs(fricRes.activeAnglesRad.p2 ?? 0)).toBeLessThan(1e-4);
+    expect(Math.abs(fricRes.activeAnglesRad.p2 ?? 0)).toBeGreaterThan(0.5);
 
     const smoothRes = computeAssembly(buildScene('pin_2L_smooth'), PARTS_CATALOG, { timeSec: 0.25 });
     expect(Math.abs(smoothRes.activeAnglesRad.ax1)).toBeGreaterThan(0.5);
     expect(Math.abs(smoothRes.activeAnglesRad.p2 ?? 0)).toBeGreaterThan(0.5);
+
+    // crank_rocker preset now rotates continuously even though crank uses pin_2L
+    useCadStore.getState().loadPreset('crank_rocker');
+    const crParts = useCadStore.getState().parts;
+    const cr0 = computeAssembly(crParts, PARTS_CATALOG, { timeSec: 0, seedBranches: true });
+    const cr1 = computeAssembly(crParts, PARTS_CATALOG, { timeSec: 0.1, seedBranches: true });
+    expect(Math.abs((cr1.activeAnglesRad.crank ?? 0) - (cr0.activeAnglesRad.crank ?? 0))).toBeGreaterThan(0.2);
   });
 
   it('evaluates motion timeline tracks (linear & ease_in_out) and propagates gear rotation', () => {
@@ -1236,8 +1247,43 @@ describe('Google Doc part & spec fixes verification', () => {
     }
   });
 
-  it('offsets pin-mounted wheel joint captures by thickness and clears beam with mounted tires', () => {
-    for (const id of ['wheel_hub_11', 'wheel_hub_18', 'wheel_hub_30_20_pin', 'wheel_idler_track'] as const) {
+  it('offsets pin-mounted wheel joint captures by thickness and centers wheel_hub_18 on 2L pin', () => {
+    // wheel_hub_18 has symmetric +/-4mm pin connectors so it centers at z=0 of a 2L pin
+    const wh18 = PARTS_CATALOG.wheel_hub_18;
+    expect(wh18.connectors.find((c) => c.id === 'center')?.type).toBe('PIN_HOLE');
+    expect(wh18.connectors.find((c) => c.id === 'center')?.localPosition).toEqual([0, 0, 4.0]);
+    expect(wh18.connectors.find((c) => c.id === 'center_b')?.type).toBe('PIN_HOLE');
+    expect(wh18.connectors.find((c) => c.id === 'center_b')?.localPosition).toEqual([0, 0, -4.0]);
+
+    const centeredOn2L: Record<string, PlacedPart> = {
+      pin: {
+        instanceId: 'pin',
+        partTypeId: 'pin_2L',
+        color: '#1B2A34',
+        grounded: true,
+        parentConnection: null,
+        secondaryConstraints: [],
+      },
+      wheel: {
+        instanceId: 'wheel',
+        partTypeId: 'wheel_hub_18',
+        color: '#A0A5A9',
+        parentConnection: {
+          parentInstanceId: 'pin',
+          parentConnectorId: 'pin_b',
+          myConnectorId: 'center',
+          jointType: 'revolute',
+          angleOffset: 0,
+          slideOffset: 0,
+        },
+        secondaryConstraints: [],
+      },
+    };
+    const centeredSolved = computeAssembly(centeredOn2L, PARTS_CATALOG).solvedScene;
+    expect(centeredSolved.wheel.worldTransform.position[2]).toBeCloseTo(0, 4);
+    expect(detectInterferences(centeredOn2L, centeredSolved, PARTS_CATALOG)).toEqual([]);
+
+    for (const id of ['wheel_hub_11', 'wheel_hub_30_20_pin', 'wheel_idler_track'] as const) {
       const def = PARTS_CATALOG[id];
       const w = def.geometrySpec?.widthMm ?? 0;
       const center = def.connectors.find((c) => c.id === 'center');
@@ -1256,10 +1302,10 @@ describe('Google Doc part & spec fixes verification', () => {
     }
 
     const pairs = [
-      { wheelId: 'wheel_hub_18', tireId: 'tire_24x14' },
-      { wheelId: 'wheel_hub_30_20_pin', tireId: 'tire_30_4x20' },
+      { wheelId: 'wheel_hub_18', tireId: 'tire_24x14', myConnId: 'center_b' },
+      { wheelId: 'wheel_hub_30_20_pin', tireId: 'tire_30_4x20', myConnId: 'center' },
     ];
-    for (const { wheelId, tireId } of pairs) {
+    for (const { wheelId, tireId, myConnId } of pairs) {
       const wheelW = PARTS_CATALOG[wheelId].geometrySpec?.widthMm ?? 0;
       const tireW = PARTS_CATALOG[tireId].geometrySpec?.widthMm ?? 0;
       const parts: Record<string, PlacedPart> = {
@@ -1292,7 +1338,7 @@ describe('Google Doc part & spec fixes verification', () => {
           parentConnection: {
             parentInstanceId: 'pin',
             parentConnectorId: 'pin_b',
-            myConnectorId: 'center',
+            myConnectorId: myConnId,
             jointType: 'revolute',
             angleOffset: 0,
             slideOffset: 0,
@@ -1477,5 +1523,128 @@ describe('Google Doc part & spec fixes verification', () => {
     });
     expect(Math.abs(dragRes.activeAnglesRad.extra_arm - -0.5)).toBeGreaterThan(0.05);
     expect(dragRes.residualErrorMm).toBeLessThan(0.05);
+  });
+
+  it('fixes beam_3x5_quarter_thin (32250) missing holes + thin ~4mm curve and beam_3x3_thin_L corner axle hole', () => {
+    const q5 = PARTS_CATALOG.beam_3x5_quarter_thin;
+    expect(q5.connectors.map((c) => c.id)).toEqual([
+      'hole_corner',
+      'hole_x1',
+      'hole_x2',
+      'hole_x3',
+      'hole_x4',
+      'hole_y1',
+      'hole_y2',
+    ]);
+    expect(q5.connectors.find((c) => c.id === 'hole_x1')?.localPosition).toEqual([8, 0, 0]);
+    expect(q5.connectors.find((c) => c.id === 'hole_x2')?.localPosition).toEqual([16, 0, 0]);
+
+    const q5Geom = getPartGeometry('beam_3x5_quarter_thin');
+    expect(q5Geom.attributes.position.count).toBeGreaterThan(0);
+
+    // Verify 3x3 thin quarter-ellipse also builds valid geometry
+    const q3Geom = getPartGeometry('beam_3x3_quarter_thin');
+    expect(q3Geom.attributes.position.count).toBeGreaterThan(0);
+
+    // Verify 1x3x3 thin L-beam corner hole_0 is an AXLE_HOLE
+    const l33 = PARTS_CATALOG.beam_3x3_thin_L;
+    expect(l33.connectors[0].type).toBe('AXLE_HOLE');
+    expect(l33.connectors[2].type).toBe('AXLE_HOLE');
+    expect(l33.connectors[4].type).toBe('AXLE_HOLE');
+  });
+
+  it('supports Studio-style submodels with merged geometry, JSON persistence, and collision skipping', () => {
+    const store = useCadStore.getState();
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+
+    store.addRootPart('beam_5L', '#C91A09', [0, 0, 0]);
+    const b1 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(b1, 'hole_2', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const p1 = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(p1, 'pin_b', 'beam_3L', '#F2CD37', {
+      myConnectorId: 'hole_0',
+      jointType: 'rigid',
+    });
+    const b2 = useCadStore.getState().selectedInstanceId!;
+
+    const smId = store.createSubmodel([b1, p1, b2], 'ユニットA');
+    expect(smId).toBeTruthy();
+
+    let st = useCadStore.getState();
+    const sm = st.submodels[smId!];
+    expect(sm.name).toBe('ユニットA');
+    expect(sm.memberIds).toHaveLength(3);
+    expect(sm.collapsed).toBe(true);
+
+    // Merged geometry builds cleanly into 1 plastic mesh + 1 edges mesh
+    expect(
+      canRenderSubmodelMerged(sm, st.parts, PARTS_CATALOG, {
+        activeSubmodelId: null,
+        toolMode: 'select',
+        isPlaying: false,
+        movingInstanceId: null,
+        dragTarget: null,
+      }),
+    ).toBe(true);
+    const merged = buildSubmodelMergedGeometries(sm, st.parts, st.computedAssembly.solvedScene, true);
+    expect(merged.plasticGeom).not.toBeNull();
+    expect(merged.plasticGeom!.attributes.color).toBeDefined();
+    expect(merged.edgesGeom).not.toBeNull();
+    expect(merged.memberCount).toBe(3);
+    merged.plasticGeom?.dispose();
+    merged.edgesGeom?.dispose();
+
+    // Enter / exit edit mode
+    store.enterSubmodel(smId!);
+    expect(useCadStore.getState().activeSubmodelId).toBe(smId);
+    store.exitSubmodel();
+    expect(useCadStore.getState().activeSubmodelId).toBeNull();
+
+    // Duplicate submodel creates independent copy
+    const smCopyId = store.duplicateSubmodel(smId!);
+    expect(smCopyId).toBeTruthy();
+    st = useCadStore.getState();
+    expect(Object.keys(st.submodels)).toHaveLength(2);
+    expect(Object.keys(st.parts)).toHaveLength(6);
+
+    // Export / import preserves submodels
+    const json = store.exportProjectJson();
+    store.clearScene();
+    expect(Object.keys(useCadStore.getState().submodels)).toHaveLength(0);
+    store.importProjectJson(json);
+    st = useCadStore.getState();
+    expect(Object.keys(st.submodels)).toHaveLength(2);
+    expect(Object.keys(st.parts)).toHaveLength(6);
+
+    // detectInterferences skips internal pairs inside a collapsed submodel
+    const firstSm = Object.values(st.submodels)[0];
+    const memberSet = new Set(firstSm.memberIds);
+    const colsWithSubmodel = detectInterferences(
+      st.parts,
+      st.computedAssembly.solvedScene,
+      PARTS_CATALOG,
+      { [firstSm.id]: firstSm },
+    );
+    expect(
+      colsWithSubmodel.filter(
+        (pair) => memberSet.has(pair.instanceIdA) && memberSet.has(pair.instanceIdB),
+      ),
+    ).toEqual([]);
+
+    // Ungroup keeps parts; deleteSubmodel removes both submodel and its parts
+    store.ungroupSubmodel(firstSm.id);
+    st = useCadStore.getState();
+    expect(Object.keys(st.submodels)).toHaveLength(1);
+    expect(Object.keys(st.parts)).toHaveLength(6);
+
+    const remainingSmId = Object.keys(st.submodels)[0];
+    store.deleteSubmodel(remainingSmId);
+    st = useCadStore.getState();
+    expect(Object.keys(st.submodels)).toHaveLength(0);
+    expect(Object.keys(st.parts)).toHaveLength(3);
   });
 });

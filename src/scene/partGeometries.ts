@@ -3706,24 +3706,70 @@ function createQuarterEllipseBeamGeometry(def: PartDefinition, insetMm: number):
   shape.absarc(0, 0, r, Math.PI, (3 * Math.PI) / 2, false);
   shape.closePath();
 
-  // Inner curved weight-saving cutout window matching real 32249 / 32250 molds
+  // Inner curved weight-saving cutout window matching real 32249 / 32250 molds (~4mm outer curved rib)
   if (insetMm === 0) {
-    const win = new THREE.Path();
-    const wx0 = 5.4;
-    const wy0 = 5.4;
-    const wx1 = maxX - (armA >= 5 ? 9.5 : 5.2);
-    const wy1 = maxY - 5.2;
-    if (wx1 > wx0 + 2 && wy1 > wy0 + 2) {
-      win.moveTo(wx0, wy0);
-      win.lineTo(wx0, wy1);
-      for (let i = 1; i <= 14; i++) {
-        const t = (i / 14) * (Math.PI / 2);
-        const ex = wx0 + Math.sin(t) * (wx1 - wx0);
-        const ey = wy0 + Math.cos(t) * (wy1 - wy0);
-        win.lineTo(ex, ey);
+    const armInner = r + 0.4;
+    const ribWidth = 4.0;
+    const rawPts: [number, number][] = [];
+    const curveSteps = 32;
+    for (let i = 0; i <= curveSteps; i++) {
+      const t = (i / curveSteps) * (Math.PI / 2);
+      const px = Math.cos(t) * rx;
+      const py = Math.sin(t) * ry;
+      const nxRaw = ry * Math.cos(t);
+      const nyRaw = rx * Math.sin(t);
+      const nLen = Math.hypot(nxRaw, nyRaw) || 1;
+      const ix = px - (nxRaw / nLen) * ribWidth;
+      const iy = py - (nyRaw / nLen) * ribWidth;
+      rawPts.push([ix, iy]);
+    }
+
+    // Clip inward-offset curve against x >= armInner and y >= armInner
+    const clipped: [number, number][] = [];
+    let xStart: [number, number] | null = null;
+    let yEnd: [number, number] | null = null;
+    for (let i = 1; i < rawPts.length; i++) {
+      const [x0, y0] = rawPts[i - 1];
+      const [x1, y1] = rawPts[i];
+      if (y0 < armInner && y1 >= armInner) {
+        const u = (armInner - y0) / (y1 - y0 || 1);
+        const xi = x0 + (x1 - x0) * u;
+        if (xi > armInner + 0.2) {
+          xStart = [xi, armInner];
+        }
       }
-      win.closePath();
-      shape.holes.push(win);
+      if (x1 >= armInner && y1 >= armInner) {
+        clipped.push([x1, y1]);
+      }
+      if (x0 >= armInner && x1 < armInner) {
+        const u = (armInner - x0) / (x1 - x0 || 1);
+        const yi = y0 + (y1 - y0) * u;
+        if (yi > armInner + 0.2) {
+          yEnd = [armInner, yi];
+        }
+      }
+    }
+
+    if (xStart && yEnd && clipped.length >= 2) {
+      // Check against every hole boss so the cutout never breaks into a hole wall
+      const { pinCenters, axleCenters } = splitConnectorHoleCenters(def);
+      const allHoles = [...pinCenters, ...axleCenters];
+      const clearsHoles = (pt: [number, number]) =>
+        allHoles.every(([hx, hy]) => Math.hypot(pt[0] - hx, pt[1] - hy) >= 3.6);
+
+      const safePts: [number, number][] = [xStart, ...clipped, yEnd];
+      // Build CW hole path: (armInner, armInner) -> (armInner, yEnd.y) -> curve down-right -> (xStart.x, armInner) -> close
+      const win = new THREE.Path();
+      const firstCorner: [number, number] = [armInner, armInner];
+      if (clearsHoles(firstCorner)) {
+        win.moveTo(firstCorner[0], firstCorner[1]);
+        win.lineTo(yEnd[0], yEnd[1]);
+        for (let i = safePts.length - 2; i >= 0; i--) {
+          win.lineTo(safePts[i][0], safePts[i][1]);
+        }
+        win.closePath();
+        shape.holes.push(win);
+      }
     }
   }
 

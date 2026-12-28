@@ -10,7 +10,7 @@ import {
 } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
-import { AlertTriangle, Hand, PanelLeft, PanelRight, Play } from 'lucide-react';
+import { AlertTriangle, Box, Hand, PanelLeft, PanelRight, Play, X } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
 import {
   analyzeJointConnection,
@@ -31,6 +31,7 @@ import type { CameraPreset, PlacedPart, SolvedScene } from '../types/cad';
 import { GhostPartMesh } from './GhostPartMesh';
 import { liveMotionBridge } from './liveMotionBridge';
 import { PartMesh } from './PartMesh';
+import { canRenderSubmodelMerged, SubmodelMesh } from './SubmodelMesh';
 import { updateLiveViewportCamera } from './viewportCameraRef';
 
 const CAMERA_VIEWS: Record<
@@ -836,7 +837,11 @@ export function CadViewport() {
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
   const showTransformGizmo = useCadStore((s) => s.showTransformGizmo);
+  const showEdges = useCadStore((s) => s.showEdges);
   const showFloor = useCadStore((s) => s.showFloor);
+  const submodels = useCadStore((s) => s.submodels);
+  const activeSubmodelId = useCadStore((s) => s.activeSubmodelId);
+  const exitSubmodel = useCadStore((s) => s.exitSubmodel);
   const jointDraft = useCadStore((s) => s.jointDraft);
   const leftPanelOpen = useCadStore((s) => s.leftPanelOpen);
   const rightPanelOpen = useCadStore((s) => s.rightPanelOpen);
@@ -1064,8 +1069,33 @@ export function CadViewport() {
 
   const collisions = useMemo(() => {
     if (!interferenceEnabled || isPlaying) return [];
-    return detectInterferences(activeParts, solvedScene, PARTS_CATALOG);
-  }, [interferenceEnabled, isPlaying, activeParts, solvedScene]);
+    return detectInterferences(activeParts, solvedScene, PARTS_CATALOG, submodels);
+  }, [interferenceEnabled, isPlaying, activeParts, solvedScene, submodels]);
+
+  const activeSubmodel = activeSubmodelId ? submodels[activeSubmodelId] ?? null : null;
+  const activeMemberSet = useMemo(
+    () => (activeSubmodel ? new Set(activeSubmodel.memberIds) : null),
+    [activeSubmodel],
+  );
+
+  const { mergedSubmodels, hiddenByMergedIds } = useMemo(() => {
+    const merged: (typeof submodels)[string][] = [];
+    const hidden = new Set<string>();
+    const ctx = {
+      activeSubmodelId,
+      toolMode,
+      isPlaying,
+      movingInstanceId,
+      dragTarget,
+    };
+    for (const sm of Object.values(submodels)) {
+      if (canRenderSubmodelMerged(sm, activeParts, PARTS_CATALOG, ctx)) {
+        merged.push(sm);
+        for (const id of sm.memberIds) hidden.add(id);
+      }
+    }
+    return { mergedSubmodels: merged, hiddenByMergedIds: hidden };
+  }, [submodels, activeParts, activeSubmodelId, toolMode, isPlaying, movingInstanceId, dragTarget]);
 
   const collidingIds = useMemo(() => {
     const set = new Set<string>();
@@ -1207,6 +1237,23 @@ export function CadViewport() {
         </div>
       )}
 
+      {activeSubmodel && (
+        <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-neutral-900/95 border border-red-500 text-white text-xs font-semibold shadow-lg backdrop-blur-sm">
+          <Box className="w-3.5 h-3.5 text-red-400 shrink-0" />
+          <span>
+            サブモデル編集中: {activeSubmodel.name} ({activeSubmodel.memberIds.length}パーツ)
+          </span>
+          <button
+            type="button"
+            onClick={exitSubmodel}
+            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+          >
+            <X className="w-3 h-3" />
+            <span>戻る (Esc)</span>
+          </button>
+        </div>
+      )}
+
       {marqueeRect && (
         <div
           className="pointer-events-none absolute z-30 border-2 border-dashed border-red-600 bg-red-500/10 rounded-xs"
@@ -1286,15 +1333,39 @@ export function CadViewport() {
         />
 
         <group ref={partsGroupRef}>
+          {mergedSubmodels.map((sm) => {
+            const isSubSelected = sm.memberIds.some((id) =>
+              selectedInstanceIds.includes(id),
+            );
+            const isSubColliding = sm.memberIds.some((id) => collidingIds.has(id));
+            const isDimmed =
+              activeMemberSet !== null && !sm.memberIds.some((id) => activeMemberSet.has(id));
+            return (
+              <SubmodelMesh
+                key={`sm_${sm.id}`}
+                submodel={sm}
+                parts={activeParts}
+                solvedScene={solvedScene}
+                isSelected={isSubSelected}
+                isColliding={isSubColliding}
+                showEdges={showEdges}
+                dimmed={isDimmed}
+              />
+            );
+          })}
           {Object.values(activeParts).map((part) => {
+            if (hiddenByMergedIds.has(part.instanceId)) return null;
             const solved = solvedScene[part.instanceId];
             if (!solved) return null;
+            const isDimmed =
+              activeMemberSet !== null && !activeMemberSet.has(part.instanceId);
             return (
               <PartMesh
                 key={part.instanceId}
                 part={part}
                 solved={solved}
                 isColliding={collidingIds.has(part.instanceId)}
+                dimmed={isDimmed}
               />
             );
           })}

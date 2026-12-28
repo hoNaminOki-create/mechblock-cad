@@ -2070,11 +2070,6 @@ function findCoaxialRotatableAncestor(
     const parentConnDef = parentDef?.connectors.find((c) => c.id === pc.parentConnectorId);
     const myConnDef = curDef?.connectors.find((c) => c.id === pc.myConnectorId);
 
-    // Friction pin joints do not transmit rotation/power from or to coaxial shafts/gears
-    if (isFrictionPinJoint(parentDef, parentConnDef, curDef, myConnDef)) {
-      return null;
-    }
-
     const parentConnSolved = baseSolved[pc.parentInstanceId]?.connectors[pc.parentConnectorId];
     if (!parentConnSolved) return null;
 
@@ -2330,17 +2325,7 @@ function getEffectiveGearDelta(
     visited.add(curId);
     const p: PlacedPart | undefined = parts[curId];
     const pc: PlacedPart['parentConnection'] | undefined = p?.parentConnection;
-    if (pc && catalog) {
-      const curDef = catalog[p!.partTypeId];
-      const parentPart = parts[pc.parentInstanceId];
-      const parentDef = parentPart ? catalog[parentPart.partTypeId] : undefined;
-      const parentConnDef = parentDef?.connectors.find((c) => c.id === pc.parentConnectorId);
-      const myConnDef = curDef?.connectors.find((c) => c.id === pc.myConnectorId);
-      // Do not inherit upstream rotation across a friction pin joint
-      if (isFrictionPinJoint(parentDef, parentConnDef, curDef, myConnDef)) {
-        break;
-      }
-    }
+    void catalog;
     const delta = drivenDeltas[curId];
     if (delta !== undefined && delta !== 0) {
       if (pc) {
@@ -2484,10 +2469,7 @@ export function computeAssembly(
             myConnDef &&
             ((parentConnDef.type === 'PIN_HOLE' && (myConnDef.type === 'AXLE' || myConnDef.type === 'PIN')) ||
               (myConnDef.type === 'PIN_HOLE' && (parentConnDef.type === 'AXLE' || parentConnDef.type === 'PIN')));
-          if (
-            !isFrictionPinJoint(parentDef, parentConnDef, def, myConnDef) &&
-            (jt === 'revolute' || jt === 'cylindrical' || isRoundHoleFastenerSlider)
-          ) {
+          if (jt === 'revolute' || jt === 'cylindrical' || isRoundHoleFastenerSlider) {
             target = { instanceId: part.instanceId, axisSign: 1 };
           }
         }

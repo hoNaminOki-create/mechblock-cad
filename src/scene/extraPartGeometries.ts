@@ -84,7 +84,7 @@ export function createEnhancedWheelHubGeometry(
 
   const centerDepth = Math.min(widthMm * 0.72, 10.0);
   const hubZ =
-    (hubType === 'pin' || hubType === 'idler') && widthMm > 10.0
+    def.id !== 'wheel_hub_18' && (hubType === 'pin' || hubType === 'idler') && widthMm > 10.0
       ? Math.min(0, Math.max(-halfW + centerDepth / 2 + 0.4, -(widthMm / 2) + 4.0))
       : 0;
   const centerHub = new THREE.ExtrudeGeometry(centerShape, {

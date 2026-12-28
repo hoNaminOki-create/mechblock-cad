@@ -80,9 +80,19 @@ export function App() {
           state.cancelMovingPart();
         } else if (state.toolMode === 'joint') {
           state.cancelJoint();
+        } else if (state.activeSubmodelId) {
+          state.exitSubmodel();
         } else {
           state.setToolMode('select');
           state.selectPart(null);
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && key === 'g') {
+        if (state.selectedInstanceIds.length >= 2) {
+          e.preventDefault();
+          state.createSubmodel(state.selectedInstanceIds);
         }
         return;
       }

@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import {
   Anchor,
   ArrowUpRight,
+  Box,
   ChevronDown,
   ChevronRight,
   Copy,
   Cpu,
   FlipHorizontal2,
+  FolderOpen,
   GitCommitHorizontal,
   Move,
   Pause,
@@ -135,6 +137,11 @@ export function InspectorPanel() {
   const copySelectedParts = useCadStore((s) => s.copySelectedParts);
   const pasteCopiedParts = useCadStore((s) => s.pasteCopiedParts);
   const clipboard = useCadStore((s) => s.clipboard);
+  const submodels = useCadStore((s) => s.submodels);
+  const createSubmodel = useCadStore((s) => s.createSubmodel);
+  const enterSubmodel = useCadStore((s) => s.enterSubmodel);
+  const duplicateSubmodel = useCadStore((s) => s.duplicateSubmodel);
+  const ungroupSubmodel = useCadStore((s) => s.ungroupSubmodel);
 
   const [activeTab, setActiveTab] = useState<InspectorTab>('basic');
   const [expandedJointKey, setExpandedJointKey] = useState<string | null>(null);
@@ -302,6 +309,68 @@ export function InspectorPanel() {
             </button>
           </div>
         </div>
+
+        {/* Studio-style Submodel Group / Edit Controls */}
+        {(() => {
+          const selSet = new Set(selectedInstanceIds);
+          const matchedSm = Object.values(submodels).find(
+            (sm) =>
+              sm.memberIds.length === selSet.size &&
+              sm.memberIds.every((id) => selSet.has(id)),
+          );
+          if (matchedSm) {
+            return (
+              <div className="p-2 rounded-lg bg-neutral-50 border border-neutral-200 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-neutral-900">
+                  <span className="flex items-center gap-1.5 truncate">
+                    <Box className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                    <span className="truncate">{matchedSm.name}</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-neutral-500 shrink-0">
+                    {matchedSm.collapsed === false ? '展開中' : '統合軽量'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => enterSubmodel(matchedSm.id)}
+                    className="flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-neutral-900 hover:bg-neutral-800 text-white text-[10px] font-semibold cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    <span>編集</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => duplicateSubmodel(matchedSm.id)}
+                    className="flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-800 text-[10px] font-medium cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>複製</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => ungroupSubmodel(matchedSm.id)}
+                    className="flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-white hover:bg-red-50 border border-neutral-300 text-neutral-700 hover:text-red-700 text-[10px] font-medium cursor-pointer"
+                  >
+                    <Unlink className="w-3 h-3" />
+                    <span>解除</span>
+                  </button>
+                </div>
+              </div>
+            );
+          }
+          return (
+            <button
+              type="button"
+              onClick={() => createSubmodel(selectedInstanceIds)}
+              className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-neutral-900 hover:bg-neutral-800 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+            >
+              <Box className="w-3.5 h-3.5 text-red-400" />
+              <span>サブモデル化（軽量統合）</span>
+              <span className="text-[10px] font-mono text-neutral-400 ml-1">Ctrl+G</span>
+            </button>
+          );
+        })()}
 
         {/* 2パーツ間のジョイント表示 */}
         {pairJointInfo && (

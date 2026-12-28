@@ -16,12 +16,19 @@ function makeWheel(
   meta?: { designId?: string; elementId?: string; elementIdsByColor?: Record<string, string> },
 ): PartDefinition {
   const pinHoleZ = -(widthMm / 2) + 4.0;
-  const connectors = [
-    hubType === 'pin' || hubType === 'idler'
-      ? pinHole('center', '中心ピン穴', [0, 0, pinHoleZ])
-      : axleHole('center', '中心アクスル穴', [0, 0, 0]),
-    wheelRimConn('rim', 'タイヤ装着リム'),
-  ];
+  const connectors =
+    id === 'wheel_hub_18'
+      ? [
+          pinHole('center', '中心ピン穴 (+4mm)', [0, 0, 4.0]),
+          pinHole('center_b', '中心ピン穴 (-4mm)', [0, 0, -4.0]),
+          wheelRimConn('rim', 'タイヤ装着リム'),
+        ]
+      : [
+          hubType === 'pin' || hubType === 'idler'
+            ? pinHole('center', '中心ピン穴', [0, 0, pinHoleZ])
+            : axleHole('center', '中心アクスル穴', [0, 0, 0]),
+          wheelRimConn('rim', 'タイヤ装着リム'),
+        ];
 
   if (hubType === '3pin' || hubType === '6pin') {
     const r = hubType === '6pin' ? 1.5 * STUD_PITCH : STUD_PITCH;

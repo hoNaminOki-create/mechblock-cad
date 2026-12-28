@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import {
   Anchor,
+  Box,
   Copy,
+  FolderOpen,
   GitCommitHorizontal,
   Move,
   PlayCircle,
@@ -20,6 +22,9 @@ export function PartContextMenu() {
 
   const contextMenu = useCadStore((s) => s.contextMenu);
   const parts = useCadStore((s) => s.parts);
+  const submodels = useCadStore((s) => s.submodels);
+  const activeSubmodelId = useCadStore((s) => s.activeSubmodelId);
+  const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
   const closeContextMenu = useCadStore((s) => s.closeContextMenu);
   const openJointToolForPart = useCadStore((s) => s.openJointToolForPart);
   const editExistingJoint = useCadStore((s) => s.editExistingJoint);
@@ -30,6 +35,10 @@ export function PartContextMenu() {
   const requestOpenPartReplace = useCadStore((s) => s.requestOpenPartReplace);
   const duplicateSelectedPart = useCadStore((s) => s.duplicateSelectedPart);
   const deletePart = useCadStore((s) => s.deletePart);
+  const createSubmodel = useCadStore((s) => s.createSubmodel);
+  const enterSubmodel = useCadStore((s) => s.enterSubmodel);
+  const duplicateSubmodel = useCadStore((s) => s.duplicateSubmodel);
+  const ungroupSubmodel = useCadStore((s) => s.ungroupSubmodel);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -64,6 +73,10 @@ export function PartContextMenu() {
   const driveTargetPart = driveTargetId ? parts[driveTargetId] : undefined;
   const canDrive = Boolean(driveTargetPart);
   const isDriving = Boolean(driveTargetPart?.driver?.enabled);
+  const owningSubmodel =
+    Object.values(submodels).find((sm) => sm.memberIds.includes(part.instanceId)) ?? null;
+  const showSubmodelMemberActions =
+    Boolean(owningSubmodel) && activeSubmodelId !== owningSubmodel?.id;
 
   // Clamp menu within viewport
   const menuWidth = 224;
@@ -175,6 +188,55 @@ export function PartContextMenu() {
       </div>
 
       <div className="my-1 border-t border-neutral-200" />
+
+      {/* Submodel section */}
+      {(showSubmodelMemberActions || selectedInstanceIds.length >= 2) && (
+        <>
+          <div className="py-1">
+            {showSubmodelMemberActions && owningSubmodel ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => enterSubmodel(owningSubmodel.id)}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-red-50 hover:text-red-700 text-left cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-red-600" />
+                  <span>サブモデルを編集 (中に入る)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => duplicateSubmodel(owningSubmodel.id)}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-neutral-100 text-left cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-neutral-800" />
+                  <span>サブモデルを複製</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => ungroupSubmodel(owningSubmodel.id)}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-neutral-100 text-left cursor-pointer"
+                >
+                  <Unlink className="w-3.5 h-3.5 text-neutral-700" />
+                  <span>サブモデルを解除</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => createSubmodel(selectedInstanceIds)}
+                className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-red-50 hover:text-red-700 text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Box className="w-3.5 h-3.5 text-red-600" />
+                  <span>選択パーツをサブモデル化</span>
+                </span>
+                <span className="text-[10px] text-neutral-500 font-mono">Ctrl+G</span>
+              </button>
+            )}
+          </div>
+          <div className="my-1 border-t border-neutral-200" />
+        </>
+      )}
 
       {/* Studio Manipulation section */}
       <div className="py-1">

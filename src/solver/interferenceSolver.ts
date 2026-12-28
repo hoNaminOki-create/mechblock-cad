@@ -17,6 +17,7 @@ import type {
   PlacedPart,
   SolvedPart,
   SolvedScene,
+  SubmodelDefinition,
 } from '../types/cad';
 import { rerootSubtreeAt, solveSceneGraph } from './sceneGraph';
 
@@ -265,9 +266,20 @@ export function detectInterferences(
   parts: Record<string, PlacedPart>,
   solvedScene: SolvedScene,
   catalog: Record<string, PartDefinition>,
+  submodels?: Record<string, SubmodelDefinition>,
 ): InterferencePair[] {
   const partList = Object.values(parts);
   if (partList.length < 2) return [];
+
+  const memberSubmodelMap = new Map<string, string>();
+  if (submodels) {
+    for (const sm of Object.values(submodels)) {
+      if (sm.collapsed === false) continue;
+      for (const id of sm.memberIds) {
+        memberSubmodelMap.set(id, sm.id);
+      }
+    }
+  }
 
   const entries = partList
     .map((part) => {
@@ -294,6 +306,13 @@ export function detectInterferences(
 
     for (let j = i + 1; j < entries.length; j++) {
       const b = entries[j];
+
+      if (memberSubmodelMap.size > 0) {
+        const smA = memberSubmodelMap.get(a.part.instanceId);
+        if (smA && smA === memberSubmodelMap.get(b.part.instanceId)) {
+          continue;
+        }
+      }
 
       // Broadphase world AABB check
       if (!a.worldBox.intersectsBox(b.worldBox)) continue;

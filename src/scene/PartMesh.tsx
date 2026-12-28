@@ -25,6 +25,7 @@ interface PartMeshProps {
   part: PlacedPart;
   solved: SolvedPart;
   isColliding?: boolean;
+  dimmed?: boolean;
 }
 
 const zAxis = new THREE.Vector3(0, 0, 1);
@@ -196,7 +197,7 @@ const MotorRotorMesh = memo(function MotorRotorMesh({
   );
 });
 
-function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
+function PartMeshInner({ part, solved, isColliding = false, dimmed = false }: PartMeshProps) {
   const { camera, gl, raycaster } = useThree();
   const groupRef = useRef<THREE.Group | null>(null);
   const [hoveredPart, setHoveredPart] = useState(false);
@@ -280,13 +281,14 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
     );
     return movingGroupIds.has(part.instanceId);
   }, [movingInstanceId, part.instanceId, parts]);
+  const isGhost = isBeingMoved || dimmed;
   const driveIndicator = useMemo(
-    () => (isBeingMoved ? null : getActiveDriveIndicatorTransform(part, def, parts)),
-    [part, def, parts, isBeingMoved],
+    () => (isGhost ? null : getActiveDriveIndicatorTransform(part, def, parts)),
+    [part, def, parts, isGhost],
   );
 
   const visibleConnectors = useMemo(() => {
-    if (!def || isBeingMoved || isPlaying) return [];
+    if (!def || isGhost || isPlaying) return [];
     if (toolMode === 'place' && activeDef) {
       return def.connectors.filter((c) =>
         activeDef.connectors.some((ac) => areConnectorsCompatible(c.type, ac.type)),
@@ -376,10 +378,10 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
 
   const edgesGeometry = useMemo(
     () =>
-      showEdges && !isBeingMoved
+      showEdges && !isGhost
         ? getPartEdgesGeometry(part.partTypeId, isRubber ? 50 : 42)
         : null,
-    [part.partTypeId, isRubber, showEdges, isBeingMoved],
+    [part.partTypeId, isRubber, showEdges, isGhost],
   );
 
   if (!def) return null;
@@ -561,13 +563,14 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
     >
       <mesh
         geometry={geometry}
-        castShadow={!isBeingMoved}
-        receiveShadow
-        onPointerDown={handleMeshPointerDown}
-        onClick={handleMeshClick}
-        onDoubleClick={handleDoubleClick}
+        castShadow={!isGhost}
+        receiveShadow={!dimmed}
+        raycast={dimmed ? () => null : undefined}
+        onPointerDown={dimmed ? undefined : handleMeshPointerDown}
+        onClick={dimmed ? undefined : handleMeshClick}
+        onDoubleClick={dimmed ? undefined : handleDoubleClick}
         onPointerOver={(e) => {
-          if (movingInstanceId) return;
+          if (movingInstanceId || dimmed) return;
           e.stopPropagation();
           setHoveredPart(true);
         }}
@@ -581,16 +584,17 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
             color={isColliding ? '#f87171' : displayColor}
             roughness={0.94}
             metalness={0.02}
-            transparent={isBeingMoved}
-            opacity={isBeingMoved ? 0.2 : 1}
+            transparent={isGhost}
+            opacity={isGhost ? 0.2 : 1}
+            depthWrite={!isGhost}
             emissive={emissiveColor}
-            emissiveIntensity={emissiveIntensity}
+            emissiveIntensity={dimmed ? 0 : emissiveIntensity}
           />
         ) : (() => {
           const colorOpt = COLOR_BY_HEX[part.color.toUpperCase()];
           const isTrans = Boolean(colorOpt?.transparent);
           const baseOpacity = colorOpt?.opacity ?? 1;
-          if (isTrans && !isBeingMoved) {
+          if (isTrans && !isGhost) {
             return (
               <meshPhysicalMaterial
                 color={isColliding ? '#f87171' : displayColor}
@@ -612,11 +616,11 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
               color={isColliding ? '#f87171' : displayColor}
               roughness={0.34}
               metalness={0.04}
-              transparent={isBeingMoved}
-              opacity={isBeingMoved ? 0.2 : baseOpacity}
-              depthWrite={!isBeingMoved}
+              transparent={isGhost}
+              opacity={isGhost ? 0.2 : baseOpacity}
+              depthWrite={!isGhost}
               emissive={emissiveColor}
-              emissiveIntensity={emissiveIntensity}
+              emissiveIntensity={dimmed ? 0 : emissiveIntensity}
             />
           );
         })()}
@@ -644,7 +648,7 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
               part={part}
               def={def}
               accent={accent}
-              isBeingMoved={isBeingMoved}
+              isBeingMoved={isGhost}
               isColliding={isColliding}
               emissiveColor={emissiveColor}
               emissiveIntensity={emissiveIntensity}
@@ -655,18 +659,19 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
           <mesh
             key={`acc_${idx}`}
             geometry={accent.geometry}
-            castShadow={!isBeingMoved}
-            receiveShadow
+            castShadow={!isGhost}
+            receiveShadow={!dimmed}
             raycast={() => null}
           >
             <meshStandardMaterial
               color={isColliding ? '#f87171' : accent.color}
               roughness={accent.roughness ?? 0.55}
               metalness={accent.metalness ?? 0.04}
-              transparent={isBeingMoved}
-              opacity={isBeingMoved ? 0.2 : 1}
+              transparent={isGhost}
+              opacity={isGhost ? 0.2 : 1}
+              depthWrite={!isGhost}
               emissive={emissiveColor}
-              emissiveIntensity={emissiveIntensity * 0.5}
+              emissiveIntensity={dimmed ? 0 : emissiveIntensity * 0.5}
             />
           </mesh>
         );
@@ -711,7 +716,7 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
 
       {/* Connector & Joint Origin Markers */}
       {showJointOrigins &&
-        !isBeingMoved &&
+        !isGhost &&
         def.connectors.map((conn) => {
           const pose = getConnectorOriginPose(conn);
           return (
