@@ -14,7 +14,12 @@ import {
 } from '../../catalog/partsCatalog';
 import { autoJoinNearbyFasteners } from '../autoJoin';
 import { areConnectorsCompatible } from '../../solver/mateSolver';
-import { getPartAccentMeshes, getPartGeometry } from '../../scene/partGeometries';
+import { getPartAccentMeshes, getPartEdgesGeometry, getPartGeometry } from '../../scene/partGeometries';
+import {
+  clearLiveMotionFrame,
+  liveMotionBridge,
+  partGroupRegistry,
+} from '../../scene/liveMotionBridge';
 import {
   computeFlushPinSlideOffset,
   detectInterferences,
@@ -1340,5 +1345,137 @@ describe('Google Doc part & spec fixes verification', () => {
 
     assertSorted(wheels);
     assertSorted(tires);
+  });
+
+  it('advanceMotionLive bypasses Zustand updates, mutates registered THREE.Group, and flushes cleanly', () => {
+    const store = useCadStore.getState();
+    store.loadPreset('motor_drive_demo');
+    const beforeState = useCadStore.getState();
+    const initialAssemblyRef = beforeState.computedAssembly;
+    const initialVersion = beforeState.computeVersion;
+    const driverPart = Object.values(beforeState.parts).find((p) => p.driver?.enabled)!;
+    expect(driverPart).toBeDefined();
+
+    const dummyGroup = new THREE.Group();
+    const initialQuat = new THREE.Quaternion(
+      ...beforeState.computedAssembly.solvedScene[driverPart.instanceId].worldTransform.quaternion,
+    );
+    dummyGroup.quaternion.copy(initialQuat);
+    partGroupRegistry.set(driverPart.instanceId, dummyGroup);
+
+    try {
+      store.setPlaying(true);
+      store.advanceMotionLive(0.05);
+      store.advanceMotionLive(0.05);
+
+      const midState = useCadStore.getState();
+      expect(midState.computedAssembly).toBe(initialAssemblyRef);
+      expect(midState.computeVersion).toBe(initialVersion);
+      expect(liveMotionBridge.active).toBe(true);
+      expect(liveMotionBridge.timeSec).toBeCloseTo(0.1, 5);
+      expect(dummyGroup.quaternion.angleTo(initialQuat)).toBeGreaterThan(0.05);
+
+      // setPlaying(false) flushes live frame into Zustand
+      store.setPlaying(false);
+      const afterPause = useCadStore.getState();
+      expect(liveMotionBridge.active).toBe(false);
+      expect(afterPause.motionTimeSec).toBeCloseTo(0.1, 5);
+      expect(afterPause.computedAssembly).not.toBe(initialAssemblyRef);
+      expect(afterPause.computeVersion).toBe(initialVersion + 1);
+
+      // togglePlay (true -> false) also flushes live frame
+      store.togglePlay();
+      store.advanceMotionLive(0.05);
+      expect(liveMotionBridge.timeSec).toBeCloseTo(0.15, 5);
+      store.togglePlay();
+      expect(liveMotionBridge.active).toBe(false);
+      expect(useCadStore.getState().motionTimeSec).toBeCloseTo(0.15, 5);
+
+      // applyCurrentMotionPose reads liveMotionBridge.timeSec when active
+      store.setPlaying(true);
+      store.advanceMotionLive(0.05);
+      const liveAngle =
+        liveMotionBridge.computedAssembly!.activeAnglesRad[driverPart.instanceId];
+      store.applyCurrentMotionPose();
+      expect(liveMotionBridge.active).toBe(false);
+      expect(useCadStore.getState().motionTimeSec).toBe(0);
+      expect(
+        useCadStore.getState().parts[driverPart.instanceId].parentConnection?.angleOffset,
+      ).toBeCloseTo(liveAngle, 5);
+    } finally {
+      partGroupRegistry.delete(driverPart.instanceId);
+      clearLiveMotionFrame();
+    }
+  });
+
+  it('caches shared native THREE.EdgesGeometry instances via getPartEdgesGeometry', () => {
+    const e1 = getPartEdgesGeometry('beam_5L', 42);
+    const e2 = getPartEdgesGeometry('beam_5L', 42);
+    const eRubber = getPartEdgesGeometry('tire_30_4x14', 50);
+
+    expect(e1).toBe(e2);
+    expect(e1.attributes.position.count).toBeGreaterThan(0);
+    expect(eRubber.attributes.position.count).toBeGreaterThan(0);
+  });
+
+  it('solveKinematicsDLS / computeAssembly preserves accuracy with relevant-DOF pruning', () => {
+    useCadStore.getState().loadPreset('crank_rocker');
+    const baseParts: Record<string, PlacedPart> = JSON.parse(
+      JSON.stringify(useCadStore.getState().parts),
+    );
+    // Add unrelated revolute branches that do NOT participate in any closed loop
+    baseParts.extra_pin = {
+      instanceId: 'extra_pin',
+      partTypeId: 'pin_2L_smooth',
+      color: '#A0A5A9',
+      parentConnection: {
+        parentInstanceId: Object.values(baseParts).find((p) => p.grounded)!.instanceId,
+        parentConnectorId: 'hole_1',
+        myConnectorId: 'pin_a',
+        jointType: 'revolute',
+        angleOffset: 0.3,
+        slideOffset: 0,
+      },
+      secondaryConstraints: [],
+    };
+    baseParts.extra_arm = {
+      instanceId: 'extra_arm',
+      partTypeId: 'beam_3L',
+      color: '#0055BF',
+      parentConnection: {
+        parentInstanceId: 'extra_pin',
+        parentConnectorId: 'pin_b',
+        myConnectorId: 'hole_0',
+        jointType: 'revolute',
+        angleOffset: -0.5,
+        slideOffset: 0,
+      },
+      secondaryConstraints: [],
+    };
+
+    const res = computeAssembly(baseParts, PARTS_CATALOG, {
+      timeSec: 0.35,
+      seedBranches: true,
+    });
+    expect(res.residualErrorMm).toBeLessThan(0.05);
+    // Unrelated revolute branch stays untouched
+    expect(res.activeAnglesRad.extra_pin).toBeCloseTo(0.3, 6);
+    expect(res.activeAnglesRad.extra_arm).toBeCloseTo(-0.5, 6);
+
+    // Soft-target drag IK on the extra arm still moves it cleanly
+    const dragRes = computeAssembly(baseParts, PARTS_CATALOG, {
+      softTargets: [
+        {
+          instanceId: 'extra_arm',
+          localPoint: [8, 0, 0],
+          targetWorldPosition: [20, 20, 8],
+          weight: 0.25,
+        },
+      ],
+      seedBranches: false,
+      maxIterations: 25,
+    });
+    expect(Math.abs(dragRes.activeAnglesRad.extra_arm - -0.5)).toBeGreaterThan(0.05);
+    expect(dragRes.residualErrorMm).toBeLessThan(0.05);
   });
 });

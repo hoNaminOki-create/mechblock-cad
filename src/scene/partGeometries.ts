@@ -59,6 +59,7 @@ import {
 
 const geometryCache = new Map<string, THREE.BufferGeometry>();
 const collisionCache = new Map<string, THREE.BufferGeometry>();
+const edgesCache = new Map<string, THREE.EdgesGeometry>();
 
 // ---------- Beam Geometries ----------
 
@@ -4107,6 +4108,19 @@ export function getPartGeometry(partTypeId: string): THREE.BufferGeometry {
   if (geometry !== raw) raw.dispose();
   geometryCache.set(partTypeId, geometry);
   return geometry;
+}
+
+export function getPartEdgesGeometry(
+  partTypeId: string,
+  thresholdAngle = 42,
+): THREE.EdgesGeometry {
+  const key = `${partTypeId}_${thresholdAngle}`;
+  const cached = edgesCache.get(key);
+  if (cached) return cached;
+
+  const edges = new THREE.EdgesGeometry(getPartGeometry(partTypeId), thresholdAngle);
+  edgesCache.set(key, edges);
+  return edges;
 }
 
 export function getPartCollisionGeometry(partTypeId: string): THREE.BufferGeometry {

@@ -1,6 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Edges } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   COLOR_BY_HEX,
@@ -19,7 +18,8 @@ import {
   useCadStore,
 } from '../store/useCadStore';
 import type { ConnectorDef, PartDefinition, PlacedPart, SolvedPart } from '../types/cad';
-import { getPartAccentMeshes, getPartGeometry } from './partGeometries';
+import { liveMotionBridge, partGroupRegistry } from './liveMotionBridge';
+import { getPartAccentMeshes, getPartEdgesGeometry, getPartGeometry } from './partGeometries';
 
 interface PartMeshProps {
   part: PlacedPart;
@@ -146,16 +146,22 @@ const MotorRotorMesh = memo(function MotorRotorMesh({
     const grp = grpRef.current;
     if (!grp || !accent.rotorAxis) return;
     const state = useCadStore.getState();
+    const liveActive =
+      liveMotionBridge.active &&
+      liveMotionBridge.computedAssembly !== null &&
+      liveMotionBridge.sourcePartsRef === state.parts;
+    const effectiveTimeSec = liveActive ? liveMotionBridge.timeSec : state.motionTimeSec;
+    const effectiveAssembly = liveActive ? liveMotionBridge.computedAssembly! : state.computedAssembly;
     let angleRad = state.motorManualAnglesRad[part.instanceId] ?? 0;
     if (part.driver?.enabled && part.driver.rpm !== 0) {
       const dir = part.driver.direction ?? 1;
-      angleRad += state.motionTimeSec * ((part.driver.rpm * Math.PI * 2) / 60) * dir;
+      angleRad += effectiveTimeSec * ((part.driver.rpm * Math.PI * 2) / 60) * dir;
     } else {
       for (const child of Object.values(state.parts)) {
         if (child.parentConnection?.parentInstanceId !== part.instanceId) continue;
         const pConn = def.connectors.find((c) => c.id === child.parentConnection!.parentConnectorId);
         if (pConn?.motorOutput && child.driver?.enabled) {
-          angleRad = state.computedAssembly.activeAnglesRad[child.instanceId] ?? angleRad;
+          angleRad = effectiveAssembly.activeAnglesRad[child.instanceId] ?? angleRad;
           break;
         }
       }
@@ -192,8 +198,20 @@ const MotorRotorMesh = memo(function MotorRotorMesh({
 
 function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
   const { camera, gl, raycaster } = useThree();
+  const groupRef = useRef<THREE.Group | null>(null);
   const [hoveredPart, setHoveredPart] = useState(false);
   const [hoveredConnectorId, setHoveredConnectorId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const grp = groupRef.current;
+    if (!grp) return;
+    partGroupRegistry.set(part.instanceId, grp);
+    return () => {
+      if (partGroupRegistry.get(part.instanceId) === grp) {
+        partGroupRegistry.delete(part.instanceId);
+      }
+    };
+  }, [part.instanceId]);
 
   const selectedInstanceId = useCadStore((s) => s.selectedInstanceId);
   const selectedInstanceIds = useCadStore((s) => s.selectedInstanceIds);
@@ -232,6 +250,11 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
   const isSelected =
     selectedInstanceId === part.instanceId ||
     selectedInstanceIds.includes(part.instanceId);
+  const effectiveSolved =
+    (liveMotionBridge.active &&
+      liveMotionBridge.sourcePartsRef === parts &&
+      liveMotionBridge.computedAssembly?.solvedScene[part.instanceId]) ||
+    solved;
 
   useEffect(() => {
     if (toolMode !== 'select' || movingInstanceId) return;
@@ -351,6 +374,14 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
     part.instanceId,
   ]);
 
+  const edgesGeometry = useMemo(
+    () =>
+      showEdges && !isBeingMoved
+        ? getPartEdgesGeometry(part.partTypeId, isRubber ? 50 : 42)
+        : null,
+    [part.partTypeId, isRubber, showEdges, isBeingMoved],
+  );
+
   if (!def) return null;
 
   const handleMeshPointerDown = (e: ThreeEvent<PointerEvent>) => {
@@ -380,7 +411,7 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
       const startX = e.clientX;
       const startY = e.clientY;
       const hitWorld = e.point.clone();
-      const invWorld = solved.worldMatrix.clone().invert();
+      const invWorld = effectiveSolved.worldMatrix.clone().invert();
       const localGrab = hitWorld.clone().applyMatrix4(invWorld);
 
       const camDir = new THREE.Vector3();
@@ -523,8 +554,9 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
 
   return (
     <group
-      position={solved.worldTransform.position}
-      quaternion={solved.worldTransform.quaternion}
+      ref={groupRef}
+      position={effectiveSolved.worldTransform.position}
+      quaternion={effectiveSolved.worldTransform.quaternion}
       userData={{ instanceId: part.instanceId }}
     >
       <mesh
@@ -588,17 +620,18 @@ function PartMeshInner({ part, solved, isColliding = false }: PartMeshProps) {
             />
           );
         })()}
-        {showEdges && !isBeingMoved && (
-          <Edges
-            threshold={isRubber ? 50 : 42}
-            color={
-              isColliding
-                ? '#fecaca'
-                : isSelected
-                  ? '#dc2626'
-                  : getEdgeColorForPartColor(displayColor)
-            }
-          />
+        {edgesGeometry && (
+          <lineSegments geometry={edgesGeometry} raycast={() => null}>
+            <lineBasicMaterial
+              color={
+                isColliding
+                  ? '#fecaca'
+                  : isSelected
+                    ? '#dc2626'
+                    : getEdgeColorForPartColor(displayColor)
+              }
+            />
+          </lineSegments>
         )}
       </mesh>
 

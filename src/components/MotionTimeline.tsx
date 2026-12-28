@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -17,6 +17,7 @@ import {
   getDriverLimitsDeg,
   resolveCoaxialDriveTarget,
 } from '../engine/kinematicsSolver';
+import { subscribeLiveMotion } from '../scene/liveMotionBridge';
 import { useCadStore } from '../store/useCadStore';
 import type { MotionPlayMode } from '../types/cad';
 import { AngleDial } from './AngleDial';
@@ -35,6 +36,22 @@ export function MotionTimeline() {
   const motionTimeSec = useCadStore((s) => s.motionTimeSec);
   const computedAssembly = useCadStore((s) => s.computedAssembly);
   const motionBarOpen = useCadStore((s) => s.motionBarOpen);
+  const [liveState, setLiveState] = useState<{
+    timeSec: number;
+    warnings: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      setLiveState(null);
+      return;
+    }
+    return subscribeLiveMotion((timeSec, warnings) => {
+      setLiveState({ timeSec, warnings });
+    });
+  }, [isPlaying]);
+
+  const effectiveTimeSec = isPlaying && liveState ? liveState.timeSec : motionTimeSec;
 
   const togglePlay = useCadStore((s) => s.togglePlay);
   const toggleMotionBar = useCadStore((s) => s.toggleMotionBar);
@@ -68,7 +85,7 @@ export function MotionTimeline() {
     return Object.values(parts).find((p) => p.driver?.enabled);
   }, [parts, selectedInstanceId, computedAssembly.solvedScene]);
 
-  const frameWarnings = computedAssembly.warnings;
+  const frameWarnings = isPlaying && liveState ? liveState.warnings : computedAssembly.warnings;
 
   const primaryDriver = primaryDriverEntry?.driver;
   const driverRpm = primaryDriver && primaryDriver.rpm > 0 ? primaryDriver.rpm : 30;
@@ -80,14 +97,14 @@ export function MotionTimeline() {
 
   const currentAngleDeg = useMemo(() => {
     if (!primaryDriver) return 0;
-    const rad = computeDriverDeltaRad(primaryDriver, motionTimeSec);
+    const rad = computeDriverDeltaRad(primaryDriver, effectiveTimeSec);
     const deg = (rad * 180) / Math.PI;
     if (playMode !== 'continuous') {
       return deg;
     }
     const norm = deg % 360;
     return norm < 0 ? norm + 360 : norm;
-  }, [primaryDriver, motionTimeSec, playMode]);
+  }, [primaryDriver, effectiveTimeSec, playMode]);
 
   const quickCandidate = useMemo(() => {
     if (primaryDriverEntry) return null;

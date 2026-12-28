@@ -29,6 +29,7 @@ import { rerootSubtreeAt } from '../solver/sceneGraph';
 import { useCadStore } from '../store/useCadStore';
 import type { CameraPreset, PlacedPart, SolvedScene } from '../types/cad';
 import { GhostPartMesh } from './GhostPartMesh';
+import { liveMotionBridge } from './liveMotionBridge';
 import { PartMesh } from './PartMesh';
 import { updateLiveViewportCamera } from './viewportCameraRef';
 
@@ -93,7 +94,9 @@ function MotionRunner({
       store.tickMindstormsProgram(Math.min(delta, 0.1));
     }
     if (store.isPlaying) {
-      store.advanceMotion(delta);
+      store.advanceMotionLive(delta);
+    } else if (liveMotionBridge.active) {
+      store.flushLiveMotionToStore();
     }
     if (useCadStore.getState().isDirty) {
       useCadStore.getState().computeAssemblyNow();
@@ -1076,6 +1079,7 @@ export function CadViewport() {
   const isMultiSelected = selectedInstanceIds.length > 1;
   const showMultiGizmo =
     isMultiSelected &&
+    !isPlaying &&
     toolMode === 'select' &&
     !movingInstanceId &&
     !groupDrag &&
@@ -1083,6 +1087,7 @@ export function CadViewport() {
 
   const selectedRootPart =
     !isMultiSelected &&
+    !isPlaying &&
     showTransformGizmo &&
     toolMode === 'select' &&
     !movingInstanceId &&
@@ -1314,7 +1319,7 @@ export function CadViewport() {
           />
         )}
 
-        {selectedInstanceIds.length === 2 && toolMode === 'select' && !movingInstanceId && (
+        {selectedInstanceIds.length === 2 && !isPlaying && toolMode === 'select' && !movingInstanceId && (
           <TwoPartJointMarkers
             idA={selectedInstanceIds[0]}
             idB={selectedInstanceIds[1]}

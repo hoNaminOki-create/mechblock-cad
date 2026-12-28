@@ -346,6 +346,78 @@ function resolvePartMatrices(
   }
 }
 
+function buildRelevantTopoIds(
+  parts: Record<string, PlacedPart>,
+  infos: Record<string, PrecomputedPartInfo>,
+  seedIds: Iterable<string>,
+): { relevantIds: Set<string>; topoIds: string[] } {
+  const relevantIds = new Set<string>();
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const topoIds: string[] = [];
+
+  function visit(id: string): void {
+    if (visited.has(id) || visiting.has(id)) return;
+    const info = infos[id];
+    const part = parts[id];
+    if (!info || !part) return;
+    visiting.add(id);
+    relevantIds.add(id);
+    const pid = part.parentConnection?.parentInstanceId;
+    if (pid && infos[pid]) {
+      visit(pid);
+    }
+    visiting.delete(id);
+    visited.add(id);
+    topoIds.push(id);
+  }
+
+  for (const id of seedIds) {
+    visit(id);
+  }
+
+  return { relevantIds, topoIds };
+}
+
+function resolveTopoMatrices(
+  topoIds: string[],
+  infos: Record<string, PrecomputedPartInfo>,
+  angles: Record<string, number>,
+  slides: Record<string, number>,
+  roots: Record<string, RootTransform | undefined>,
+  outMatrices: Record<string, THREE.Matrix4>,
+): void {
+  for (let i = 0; i < topoIds.length; i++) {
+    const id = topoIds[i];
+    const info = infos[id];
+    const mat = outMatrices[id];
+    const pc = info.part.parentConnection;
+    if (!pc) {
+      const rt = roots[id] ?? info.part.rootTransform;
+      if (rt) {
+        _vPos.set(rt.position[0], rt.position[1], rt.position[2]);
+        _quat.set(rt.quaternion[0], rt.quaternion[1], rt.quaternion[2], rt.quaternion[3]).normalize();
+        _vScale.set(1, 1, 1);
+        mat.compose(_vPos, _quat, _vScale);
+      } else {
+        mat.identity();
+      }
+    } else {
+      const parentMat = outMatrices[pc.parentInstanceId];
+      if (!parentMat || !info.parentConnMat || !info.myConnInvMat) {
+        mat.identity();
+      } else {
+        const angle = angles[id] ?? pc.angleOffset;
+        const slide = slides[id] ?? pc.slideOffset;
+        setConnectionTransformMatrix(_mConn, slide, angle, Boolean(pc.flipped));
+        _mTemp.multiplyMatrices(parentMat, info.parentConnMat);
+        mat.multiplyMatrices(_mTemp, _mConn);
+        mat.multiply(info.myConnInvMat);
+      }
+    }
+  }
+}
+
 /**
  * Evaluates full forward kinematics for all parts and connectors using THREE.Matrix4.
  */
@@ -964,6 +1036,16 @@ export function solveKinematicsDLS(
     }
   }
 
+  // Collect all part IDs that affect constraints or soft targets (their ancestor chains)
+  const seedIds: string[] = [];
+  for (const c of constraints) {
+    seedIds.push(c.instanceIdA, c.instanceIdB);
+  }
+  for (const st of softTargets) {
+    seedIds.push(st.instanceId);
+  }
+  const { relevantIds, topoIds } = buildRelevantTopoIds(parts, infos, seedIds);
+
   // Build state variable vector q (DOFs)
   const dofs: DofVar[] = [];
   const dofInstanceSet = new Set<string>();
@@ -971,7 +1053,11 @@ export function solveKinematicsDLS(
   for (const [id, part] of Object.entries(parts)) {
     if (part.grounded) continue;
     if (options.lockedInstanceIds?.has(id)) continue;
-    if (options.activeDofInstanceIds && !options.activeDofInstanceIds.has(id)) continue;
+    if (options.activeDofInstanceIds) {
+      if (!options.activeDofInstanceIds.has(id)) continue;
+    } else if (!relevantIds.has(id)) {
+      continue;
+    }
 
     const info = infos[id];
     if (!info) continue;
@@ -1061,6 +1147,9 @@ export function solveKinematicsDLS(
   };
 
   const mats: Record<string, THREE.Matrix4> = {};
+  for (let i = 0; i < topoIds.length; i++) {
+    mats[topoIds[i]] = new THREE.Matrix4();
+  }
   const posA = new THREE.Vector3();
   const axA = new THREE.Vector3();
   const posB = new THREE.Vector3();
@@ -1069,7 +1158,7 @@ export function solveKinematicsDLS(
 
   const evalResiduals = (vecQ: Float64Array, outE: Float64Array): number => {
     writeQToState(vecQ);
-    resolvePartMatrices(infos, angles, slides, roots, mats);
+    resolveTopoMatrices(topoIds, infos, angles, slides, roots, mats);
 
     let row = 0;
     for (const c of constraints) {
@@ -2326,8 +2415,18 @@ export function computeAssembly(
   const hasSoftTargets = Boolean(options.softTargets && options.softTargets.length > 0);
   const timeSec = options.timeSec ?? 0;
 
+  let hasAnyDriver = false;
+  let gearPartCount = 0;
+  for (const p of Object.values(workingParts)) {
+    if (p.driver?.enabled) hasAnyDriver = true;
+    const def = catalog[p.partTypeId];
+    if (def?.connectors.some((c) => c.type === 'GEAR')) {
+      gearPartCount++;
+    }
+  }
+
   // Apply MotionDrivers & Gear Mesh only when not dragging with soft targets
-  if (!hasSoftTargets) {
+  if (!hasSoftTargets && hasAnyDriver) {
     const { solvedScene: preDriverSolved } = evaluateForwardKinematics(workingParts, catalog);
     const drivenDeltas: Record<string, number> = {};
     const rotatedTargets = new Set<string>();
@@ -2449,20 +2548,22 @@ export function computeAssembly(
       }
     }
 
-    const { solvedScene: baseSolved } = evaluateForwardKinematics(workingParts, catalog);
-    const baseAngles: Record<string, number> = {};
-    for (const [id, p] of Object.entries(parts)) {
-      if (p.parentConnection) baseAngles[id] = p.parentConnection.angleOffset;
+    if (gearPartCount >= 2 && (rotatedTargets.size > 0 || lockedInstanceIds.size > 0)) {
+      const { solvedScene: baseSolved } = evaluateForwardKinematics(workingParts, catalog);
+      const baseAngles: Record<string, number> = {};
+      for (const [id, p] of Object.entries(parts)) {
+        if (p.parentConnection) baseAngles[id] = p.parentConnection.angleOffset;
+      }
+      propagateGearTrainDeltas(
+        workingParts,
+        baseAngles,
+        catalog,
+        baseSolved,
+        drivenDeltas,
+        rotatedTargets,
+        lockedInstanceIds,
+      );
     }
-    propagateGearTrainDeltas(
-      workingParts,
-      baseAngles,
-      catalog,
-      baseSolved,
-      drivenDeltas,
-      rotatedTargets,
-      lockedInstanceIds,
-    );
   }
 
   const hasClosedLoops =
@@ -2528,7 +2629,7 @@ export function computeAssembly(
 
     // Synchronize meshing gear trains whenever DLS rotated an unlocked gear shaft
     // (during 3D kinematic dragging or un-driven closed-loop solves)
-    {
+    if (gearPartCount >= 2) {
       const { solvedScene: postDlsSolved } = evaluateForwardKinematics(workingParts, catalog);
       const gearNodes = collectGearNodes(workingParts, catalog, postDlsSolved);
       if (gearNodes.length >= 2) {

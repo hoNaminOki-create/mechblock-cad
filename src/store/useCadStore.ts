@@ -46,6 +46,11 @@ import {
   solveMultiJoint,
 } from '../engine/kinematicsSolver';
 import {
+  clearLiveMotionFrame,
+  liveMotionBridge,
+  setLiveMotionFrame,
+} from '../scene/liveMotionBridge';
+import {
   createInitialMindstormsProgram,
   createMindstormsPresetSteps,
   nextMindstormsStepId,
@@ -476,6 +481,8 @@ interface CadState {
   setPlaying: (playing: boolean) => void;
   setMotionTimeSec: (t: number) => void;
   advanceMotion: (deltaSec: number) => void;
+  advanceMotionLive: (deltaSec: number) => void;
+  flushLiveMotionToStore: () => void;
   stepMotionDeg: (deltaDeg: number) => void;
   resetMotion: () => void;
   setPlaybackSpeed: (speed: number) => void;
@@ -1561,6 +1568,11 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
   stopAllMotors: () => {
     set((prev) => {
+      const effectiveTimeSec =
+        liveMotionBridge.active && liveMotionBridge.sourcePartsRef === prev.parts
+          ? liveMotionBridge.timeSec
+          : prev.motionTimeSec;
+      clearLiveMotionFrame();
       const nextParts = cloneParts(prev.parts);
       for (const p of Object.values(nextParts)) {
         if (p.driver?.enabled) {
@@ -1570,8 +1582,9 @@ export const useCadStore = create<CadState>((set, get) => ({
       return {
         parts: nextParts,
         isPlaying: false,
+        motionTimeSec: effectiveTimeSec,
         mindstormsProgram: { ...prev.mindstormsProgram, running: false, displayText: 'STOPPED' },
-        computedAssembly: computeWithState(nextParts, prev.motionTimeSec),
+        computedAssembly: computeWithState(nextParts, effectiveTimeSec),
         computeVersion: prev.computeVersion + 1,
       };
     });
@@ -1704,12 +1717,20 @@ export const useCadStore = create<CadState>((set, get) => ({
         mode: 'continuous',
       };
     }
+    const effectiveTimeSec =
+      liveMotionBridge.active && liveMotionBridge.sourcePartsRef === prev.parts
+        ? liveMotionBridge.timeSec
+        : prev.motionTimeSec;
+    if (changed) {
+      clearLiveMotionFrame();
+    }
     set({
       mindstormsProgram: nextState,
       ...(changed
         ? {
             parts: nextParts,
-            computedAssembly: computeWithState(nextParts, prev.motionTimeSec),
+            motionTimeSec: effectiveTimeSec,
+            computedAssembly: computeWithState(nextParts, effectiveTimeSec),
             computeVersion: prev.computeVersion + 1,
           }
         : {}),
@@ -1829,7 +1850,12 @@ export const useCadStore = create<CadState>((set, get) => ({
   toggleLeftPanel: () => set((s) => ({ leftPanelOpen: !s.leftPanelOpen })),
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
   toggleMotionBar: () => set((s) => ({ motionBarOpen: !s.motionBarOpen })),
-  setRenderModalOpen: (open) => set({ renderModalOpen: open }),
+  setRenderModalOpen: (open) => {
+    if (open) {
+      get().flushLiveMotionToStore();
+    }
+    set({ renderModalOpen: open });
+  },
   setPartBuilderModalOpen: (open) => set({ partBuilderModalOpen: open }),
   bumpCatalogVersion: () => set((s) => ({ catalogVersion: s.catalogVersion + 1 })),
   setStatus: (type, text) => set({ statusMessage: { type, text } }),
@@ -2109,6 +2135,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   markDirty: () => set({ isDirty: true }),
 
   computeAssemblyNow: () => {
+    clearLiveMotionFrame();
     const state = get();
     if (state.dragTarget) {
       const prev = state.computedAssembly;
@@ -2985,6 +3012,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   loadPreset: (presetId) => {
+    clearLiveMotionFrame();
     get().pushHistorySnapshot();
     const preset = createPresetParts(presetId);
     const computed = computeWithState(preset.parts, 0);
@@ -3016,6 +3044,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   clearScene: () => {
+    clearLiveMotionFrame();
     get().pushHistorySnapshot();
     const computed = computeWithState({}, 0);
     set((s) => ({
@@ -5770,12 +5799,37 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   togglePlay: () =>
-    set((s) => ({
-      isPlaying: !s.isPlaying,
-      movingInstanceId: null,
-      moveMode: null,
-      groupDrag: null,
-    })),
+    set((s) => {
+      if (s.isPlaying) {
+        const hasLive =
+          liveMotionBridge.active &&
+          liveMotionBridge.computedAssembly &&
+          liveMotionBridge.sourcePartsRef === s.parts;
+        const flushedTime = hasLive ? liveMotionBridge.timeSec : s.motionTimeSec;
+        const flushedAssembly = hasLive ? liveMotionBridge.computedAssembly! : s.computedAssembly;
+        clearLiveMotionFrame();
+        return {
+          isPlaying: false,
+          movingInstanceId: null,
+          moveMode: null,
+          groupDrag: null,
+          ...(hasLive
+            ? {
+                motionTimeSec: flushedTime,
+                computedAssembly: flushedAssembly,
+                isDirty: false,
+                computeVersion: s.computeVersion + 1,
+              }
+            : {}),
+        };
+      }
+      return {
+        isPlaying: true,
+        movingInstanceId: null,
+        moveMode: null,
+        groupDrag: null,
+      };
+    }),
 
   attachAxleToMotorOutput: (motorInstanceId) => {
     const state = get();
@@ -5875,9 +5929,35 @@ export const useCadStore = create<CadState>((set, get) => ({
     });
     set({ isPlaying: true });
   },
-  setPlaying: (playing) => set({ isPlaying: playing }),
+  setPlaying: (playing) => {
+    if (!playing) {
+      set((s) => {
+        const hasLive =
+          liveMotionBridge.active &&
+          liveMotionBridge.computedAssembly &&
+          liveMotionBridge.sourcePartsRef === s.parts;
+        const flushedTime = hasLive ? liveMotionBridge.timeSec : s.motionTimeSec;
+        const flushedAssembly = hasLive ? liveMotionBridge.computedAssembly! : s.computedAssembly;
+        clearLiveMotionFrame();
+        return {
+          isPlaying: false,
+          ...(hasLive
+            ? {
+                motionTimeSec: flushedTime,
+                computedAssembly: flushedAssembly,
+                isDirty: false,
+                computeVersion: s.computeVersion + 1,
+              }
+            : {}),
+        };
+      });
+      return;
+    }
+    set({ isPlaying: true });
+  },
   setMotionTimeSec: (t) =>
     set((s) => {
+      clearLiveMotionFrame();
       const nextT = Math.max(0, t);
       const computed = computeWithState(s.parts, nextT);
       return {
@@ -5888,6 +5968,7 @@ export const useCadStore = create<CadState>((set, get) => ({
       };
     }),
   advanceMotion: (deltaSec) => {
+    clearLiveMotionFrame();
     const state = get();
     const nextTimeSec = state.motionTimeSec + Math.min(deltaSec, 0.05) * state.playbackSpeed;
     const prev = state.computedAssembly;
@@ -5942,8 +6023,88 @@ export const useCadStore = create<CadState>((set, get) => ({
       computeVersion: s.computeVersion + 1,
     }));
   },
+  advanceMotionLive: (deltaSec) => {
+    const state = get();
+    const hasLive =
+      liveMotionBridge.active &&
+      liveMotionBridge.computedAssembly !== null &&
+      liveMotionBridge.sourcePartsRef === state.parts;
+    const baseTimeSec = hasLive ? liveMotionBridge.timeSec : state.motionTimeSec;
+    const prev = hasLive ? liveMotionBridge.computedAssembly! : state.computedAssembly;
+    const nextTimeSec = baseTimeSec + Math.min(deltaSec, 0.05) * state.playbackSpeed;
+    let res: AssemblyComputeResult;
+    if (nextTimeSec > 0) {
+      const skipWarmIds = new Set<string>();
+      for (const [id, p] of Object.entries(state.parts)) {
+        const def = PARTS_CATALOG[p.partTypeId];
+        const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
+        if (p.driver?.enabled || hasGear) {
+          skipWarmIds.add(id);
+          const driveTarget = resolveCoaxialDriveTarget(
+            id,
+            state.parts,
+            PARTS_CATALOG,
+            prev.solvedScene,
+          );
+          if (driveTarget) skipWarmIds.add(driveTarget);
+        }
+      }
+      const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
+      for (const [id, p] of Object.entries(state.parts)) {
+        if (!p.parentConnection || skipWarmIds.has(id)) continue;
+        warmOverrides[id] = {
+          angleOffset: prev.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
+          slideOffset: prev.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
+        };
+      }
+      const warmRes = computeAssembly(state.parts, PARTS_CATALOG, {
+        timeSec: nextTimeSec,
+        seedBranches: false,
+        initialStateOverrides: warmOverrides,
+        maxIterations: 15,
+      });
+      res =
+        warmRes.residualErrorMm <= 0.05
+          ? warmRes
+          : computeAssembly(state.parts, PARTS_CATALOG, {
+              timeSec: nextTimeSec,
+              seedBranches: true,
+            });
+    } else {
+      res = computeAssembly(state.parts, PARTS_CATALOG, {
+        timeSec: nextTimeSec,
+        seedBranches: true,
+      });
+    }
+    setLiveMotionFrame(nextTimeSec, res, state.parts);
+  },
+  flushLiveMotionToStore: () => {
+    const state = get();
+    if (
+      liveMotionBridge.active &&
+      liveMotionBridge.computedAssembly &&
+      liveMotionBridge.sourcePartsRef === state.parts
+    ) {
+      const flushedTime = liveMotionBridge.timeSec;
+      const flushedAssembly = liveMotionBridge.computedAssembly;
+      clearLiveMotionFrame();
+      set((s) => ({
+        motionTimeSec: flushedTime,
+        computedAssembly: flushedAssembly,
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+      }));
+    } else {
+      clearLiveMotionFrame();
+    }
+  },
   stepMotionDeg: (deltaDeg) => {
     const state = get();
+    const effectiveTimeSec =
+      liveMotionBridge.active && liveMotionBridge.sourcePartsRef === state.parts
+        ? liveMotionBridge.timeSec
+        : state.motionTimeSec;
+    clearLiveMotionFrame();
     const sel = state.selectedInstanceId ? state.parts[state.selectedInstanceId] : undefined;
     const driveTargetId = sel
       ? resolveCoaxialDriveTarget(
@@ -5964,13 +6125,13 @@ export const useCadStore = create<CadState>((set, get) => ({
     let nextT: number;
     if (primaryDriver && mode !== 'continuous') {
       const curDeg =
-        (computeDriverDeltaRad(primaryDriver, state.motionTimeSec) * 180) / Math.PI;
+        (computeDriverDeltaRad(primaryDriver, effectiveTimeSec) * 180) / Math.PI;
       const { minDeg, maxDeg } = getDriverLimitsDeg(primaryDriver);
       const targetDeg = Math.max(minDeg, Math.min(maxDeg, curDeg + deltaDeg));
       nextT = computeDriverTimeForDeg(primaryDriver, targetDeg);
     } else {
       const secPerDeg = 60 / (rpm * 360);
-      nextT = Math.max(0, state.motionTimeSec + deltaDeg * secPerDeg);
+      nextT = Math.max(0, effectiveTimeSec + deltaDeg * secPerDeg);
     }
     const computed = computeWithState(state.parts, nextT);
     set((s) => ({
@@ -5982,18 +6143,26 @@ export const useCadStore = create<CadState>((set, get) => ({
     }));
   },
   resetMotion: () =>
-    set((s) => ({
-      isPlaying: false,
-      motionTimeSec: 0,
-      isDirty: false,
-      computeVersion: s.computeVersion + 1,
-      computedAssembly: computeWithState(s.parts, 0),
-    })),
+    set((s) => {
+      clearLiveMotionFrame();
+      return {
+        isPlaying: false,
+        motionTimeSec: 0,
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+        computedAssembly: computeWithState(s.parts, 0),
+      };
+    }),
   setPlaybackSpeed: (speed) => set({ playbackSpeed: speed }),
 
   applyCurrentMotionPose: () => {
     const state = get();
-    const frame = computeWithState(state.parts, state.motionTimeSec);
+    const effectiveTimeSec =
+      liveMotionBridge.active && liveMotionBridge.sourcePartsRef === state.parts
+        ? liveMotionBridge.timeSec
+        : state.motionTimeSec;
+    clearLiveMotionFrame();
+    const frame = computeWithState(state.parts, effectiveTimeSec);
     state.pushHistorySnapshot();
     const nextParts = cloneParts(state.parts);
     for (const [id, p] of Object.entries(nextParts)) {
@@ -6055,6 +6224,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   undo: () => {
+    clearLiveMotionFrame();
     const { past, future, parts, computeVersion } = get();
     if (past.length === 0) return;
     const previous = ensureAtLeastOneGrounded(cloneParts(past[past.length - 1]));
@@ -6082,6 +6252,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   },
 
   redo: () => {
+    clearLiveMotionFrame();
     const { past, future, parts, computeVersion } = get();
     if (future.length === 0) return;
     const next = ensureAtLeastOneGrounded(cloneParts(future[0]));
@@ -6129,6 +6300,7 @@ export const useCadStore = create<CadState>((set, get) => ({
         throw new Error('Invalid project structure');
       }
       get().pushHistorySnapshot();
+      clearLiveMotionFrame();
       const loadedParts = ensureAtLeastOneGrounded(
         sanitizeIncompatibleSecondaryConstraints(parsed.parts),
       );

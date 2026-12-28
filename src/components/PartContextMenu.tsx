@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { PARTS_CATALOG } from '../catalog/partsCatalog';
 import { resolveCoaxialDriveTarget } from '../engine/kinematicsSolver';
+import { liveMotionBridge } from '../scene/liveMotionBridge';
 import { useCadStore } from '../store/useCadStore';
 
 export function PartContextMenu() {
@@ -19,7 +20,6 @@ export function PartContextMenu() {
 
   const contextMenu = useCadStore((s) => s.contextMenu);
   const parts = useCadStore((s) => s.parts);
-  const computedAssembly = useCadStore((s) => s.computedAssembly);
   const closeContextMenu = useCadStore((s) => s.closeContextMenu);
   const openJointToolForPart = useCadStore((s) => s.openJointToolForPart);
   const editExistingJoint = useCadStore((s) => s.editExistingJoint);
@@ -50,11 +50,16 @@ export function PartContextMenu() {
   if (!part) return null;
   const def = PARTS_CATALOG[part.partTypeId];
   const hasParent = Boolean(part.parentConnection);
+  const solvedScene =
+    (liveMotionBridge.active &&
+      liveMotionBridge.sourcePartsRef === parts &&
+      liveMotionBridge.computedAssembly?.solvedScene) ||
+    useCadStore.getState().computedAssembly.solvedScene;
   const driveTargetId = resolveCoaxialDriveTarget(
     part.instanceId,
     parts,
     PARTS_CATALOG,
-    computedAssembly.solvedScene,
+    solvedScene,
   );
   const driveTargetPart = driveTargetId ? parts[driveTargetId] : undefined;
   const canDrive = Boolean(driveTargetPart);

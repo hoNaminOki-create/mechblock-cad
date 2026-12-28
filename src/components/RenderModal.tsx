@@ -41,7 +41,6 @@ export function RenderModal() {
   const renderModalOpen = useCadStore((s) => s.renderModalOpen);
   const setRenderModalOpen = useCadStore((s) => s.setRenderModalOpen);
   const parts = useCadStore((s) => s.parts);
-  const computedAssembly = useCadStore((s) => s.computedAssembly);
   const storeShowEdges = useCadStore((s) => s.showEdges);
 
   const [tab, setTab] = useState<RenderTab>('image');
@@ -119,7 +118,9 @@ export function RenderModal() {
     setErrorMsg(null);
     setIsRendering(true);
     try {
-      const result = await renderStudioImage(parts, computedAssembly.solvedScene, {
+      useCadStore.getState().flushLiveMotionToStore();
+      const latestState = useCadStore.getState();
+      const result = await renderStudioImage(latestState.parts, latestState.computedAssembly.solvedScene, {
         width: activeRes.width,
         height: activeRes.height,
         backdrop,
