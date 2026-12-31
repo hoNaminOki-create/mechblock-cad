@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Film,
@@ -103,6 +104,28 @@ export function MotionTimelineEditor() {
   const setMotionTimeSec = useCadStore((s) => s.setMotionTimeSec);
   const scrubMotionTimeLive = useCadStore((s) => s.scrubMotionTimeLive);
   const setPlaying = useCadStore((s) => s.setPlaying);
+  const exportProjectJson = useCadStore((s) => s.exportProjectJson);
+
+  const handleSaveProject = () => {
+    const json = exportProjectJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mechblock-design-${new Date().toISOString().slice(0, 10)}.gbc`;
+    a.click();
+    URL.revokeObjectURL(url);
+    const trackCount = useCadStore.getState().motionTimelineTracks.length;
+    useCadStore.setState({
+      statusMessage: {
+        type: 'success',
+        text:
+          trackCount > 0
+            ? `プロジェクトを保存しました（タイムライン ${trackCount} クリップ含む）`
+            : 'プロジェクトを保存しました（.gbc）',
+      },
+    });
+  };
 
   const [zoom, setZoom] = useState(1);
   const [wide, setWide] = useState(false);
@@ -331,6 +354,15 @@ export function MotionTimelineEditor() {
           >
             <Plus className="w-3 h-3" />
             <span>クリップ追加</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSaveProject}
+            title="タイムライン込みでプロジェクト保存 (.gbc)"
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-white text-[10px] font-semibold cursor-pointer"
+          >
+            <Download className="w-3 h-3" />
+            <span>保存</span>
           </button>
           <button
             type="button"

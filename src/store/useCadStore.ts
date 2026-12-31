@@ -678,6 +678,7 @@ function resolveValidColorHex(partTypeId: string, desiredColor: string): string 
 
 function createPresetParts(presetId: PresetId): {
   parts: Record<string, PlacedPart>;
+  submodels?: Record<string, SubmodelDefinition>;
   selectedId: string;
   info: string;
 } {
@@ -3281,7 +3282,7 @@ export const useCadStore = create<CadState>((set, get) => ({
     const computed = computeWithState(preset.parts, 0);
     set((s) => ({
       parts: preset.parts,
-      submodels: {},
+      submodels: preset.submodels ?? {},
       activeSubmodelId: null,
       selectedInstanceId: preset.selectedId,
       selectedInstanceIds: preset.selectedId ? [preset.selectedId] : [],
@@ -6946,6 +6947,9 @@ export const useCadStore = create<CadState>((set, get) => ({
       motionStudyMode,
       motionTimelineDurationSec,
       motionTimelineLoop,
+      motionTimelineExpanded,
+      playbackSpeed,
+      selectedMotionTrackId,
       motionTimelineTracks,
     } = get();
     return JSON.stringify(
@@ -6959,6 +6963,9 @@ export const useCadStore = create<CadState>((set, get) => ({
           mode: motionStudyMode,
           durationSec: motionTimelineDurationSec,
           loop: motionTimelineLoop,
+          expanded: motionTimelineExpanded,
+          playbackSpeed,
+          selectedTrackId: selectedMotionTrackId,
           tracks: motionTimelineTracks,
         },
       },
@@ -7297,6 +7304,9 @@ export const useCadStore = create<CadState>((set, get) => ({
           mode?: 'driver' | 'timeline';
           durationSec?: number;
           loop?: boolean;
+          expanded?: boolean;
+          playbackSpeed?: number;
+          selectedTrackId?: string | null;
           tracks?: MotionTimelineTrack[];
         };
       };
@@ -7312,23 +7322,82 @@ export const useCadStore = create<CadState>((set, get) => ({
         parsed.submodels && typeof parsed.submodels === 'object' ? parsed.submodels : {};
       const pruned = pruneSubmodelsForParts(rawSubmodels, loadedParts, null);
       const rawMt = parsed.motionTimeline;
+      const nowMs = Date.now();
       const loadedTracks = Array.isArray(rawMt?.tracks)
         ? rawMt.tracks
-            .filter((t) => Boolean(t && typeof t.instanceId === 'string' && loadedParts[t.instanceId]))
-            .map((t) => normalizeMotionTrack(t))
+            .filter(
+              (t): t is MotionTimelineTrack =>
+                Boolean(t && typeof t.instanceId === 'string' && loadedParts[t.instanceId]),
+            )
+            .map((t, idx) =>
+              normalizeMotionTrack({
+                id:
+                  typeof t.id === 'string' && t.id.trim().length > 0
+                    ? t.id
+                    : `track_import_${idx}_${nowMs}`,
+                instanceId: t.instanceId,
+                property: t.property === 'slide_mm' ? 'slide_mm' : 'rotation_deg',
+                startSec: t.startSec,
+                endSec: t.endSec,
+                fromValue: t.fromValue,
+                toValue: t.toValue,
+                easing: t.easing === 'ease_in_out' ? 'ease_in_out' : 'linear',
+                inputMode:
+                  t.inputMode === 'delta'
+                    ? 'delta'
+                    : t.inputMode === 'speed'
+                      ? 'speed'
+                      : undefined,
+                speedPerSec: t.speedPerSec,
+                enabled: t.enabled,
+                color: t.color,
+                label: t.label,
+              }),
+            )
         : [];
       const loadedMode: 'driver' | 'timeline' =
-        rawMt?.mode === 'timeline' && loadedTracks.length > 0 ? 'timeline' : 'driver';
-      const loadedDuration =
+        rawMt?.mode === 'timeline'
+          ? 'timeline'
+          : rawMt?.mode === 'driver'
+            ? 'driver'
+            : loadedTracks.length > 0
+              ? 'timeline'
+              : 'driver';
+      const maxTrackEndSec = loadedTracks.reduce(
+        (maxEnd, t) => Math.max(maxEnd, t.endSec),
+        0,
+      );
+      const baseDuration =
         typeof rawMt?.durationSec === 'number' && Number.isFinite(rawMt.durationSec)
-          ? Math.max(0.5, Math.min(120, rawMt.durationSec))
+          ? rawMt.durationSec
           : 6;
+      const loadedDuration = Math.max(
+        0.5,
+        Math.min(120, Math.max(baseDuration, Math.ceil(maxTrackEndSec))),
+      );
       const loadedLoop = typeof rawMt?.loop === 'boolean' ? rawMt.loop : true;
+      const loadedPlaybackSpeed =
+        typeof rawMt?.playbackSpeed === 'number' && Number.isFinite(rawMt.playbackSpeed)
+          ? Math.max(0.1, Math.min(10, rawMt.playbackSpeed))
+          : 1.0;
+      const loadedExpanded =
+        typeof rawMt?.expanded === 'boolean'
+          ? rawMt.expanded
+          : loadedMode === 'timeline' || loadedTracks.length > 0;
+      const loadedSelectedTrackId =
+        typeof rawMt?.selectedTrackId === 'string' &&
+        loadedTracks.some((t) => t.id === rawMt.selectedTrackId)
+          ? rawMt.selectedTrackId
+          : (loadedTracks[0]?.id ?? null);
       const ids = Object.keys(loadedParts);
-      const computed =
-        loadedMode === 'timeline'
-          ? computeTimelineAssembly(loadedParts, loadedTracks, 0, PARTS_CATALOG)
-          : computeWithState(loadedParts, 0);
+      const computed = computeMotionFrameForState(
+        {
+          parts: loadedParts,
+          motionStudyMode: loadedMode,
+          motionTimelineTracks: loadedTracks,
+        },
+        0,
+      );
       set((s) => ({
         parts: loadedParts,
         submodels: pruned.submodels,
@@ -7347,14 +7416,21 @@ export const useCadStore = create<CadState>((set, get) => ({
         motionTimelineTracks: loadedTracks,
         motionTimelineDurationSec: loadedDuration,
         motionTimelineLoop: loadedLoop,
-        selectedMotionTrackId: loadedTracks[0]?.id ?? null,
+        motionTimelineExpanded: loadedExpanded,
+        playbackSpeed: loadedPlaybackSpeed,
+        selectedMotionTrackId: loadedSelectedTrackId,
+        motionBarOpen:
+          loadedMode === 'timeline' || loadedTracks.length > 0 ? true : s.motionBarOpen,
         dragTarget: null,
         isDirty: false,
         computeVersion: s.computeVersion + 1,
         computedAssembly: computed,
         statusMessage: {
           type: 'success',
-          text: `${ids.length} 個のパーツを読み込みました。`,
+          text:
+            loadedTracks.length > 0
+              ? `${ids.length} 個のパーツとタイムライン（${loadedTracks.length} クリップ）を読み込みました。`
+              : `${ids.length} 個のパーツを読み込みました。`,
         },
       }));
     } catch {

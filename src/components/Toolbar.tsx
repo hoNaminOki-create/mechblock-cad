@@ -88,6 +88,16 @@ export function Toolbar() {
     a.download = `mechblock-design-${new Date().toISOString().slice(0, 10)}.gbc`;
     a.click();
     URL.revokeObjectURL(url);
+    const trackCount = useCadStore.getState().motionTimelineTracks.length;
+    useCadStore.setState({
+      statusMessage: {
+        type: 'success',
+        text:
+          trackCount > 0
+            ? `プロジェクトを保存しました（タイムライン ${trackCount} クリップ含む）`
+            : 'プロジェクトを保存しました（.gbc）',
+      },
+    });
     setFileMenuOpen(false);
   };
 
@@ -369,6 +379,7 @@ export function Toolbar() {
               <button
                 type="button"
                 onClick={handleSave}
+                title="パーツ・サブモデル・タイムライン込みで保存 (.gbc)"
                 className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-red-50 hover:text-red-700 text-neutral-800 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-red-600" />

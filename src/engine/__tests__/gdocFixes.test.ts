@@ -1082,7 +1082,7 @@ describe('Google Doc part & spec fixes verification', () => {
   it('spins pin_my27lci0_31 (6089119) in the 42088 demo without rotating pin_my27l7pr_30 or the rest of the assembly', () => {
     useCadStore.getState().loadPreset('cherry_picker_42088');
     const parts = JSON.parse(JSON.stringify(useCadStore.getState().parts)) as Record<string, PlacedPart>;
-    expect(Object.keys(parts)).toHaveLength(78);
+    expect(Object.keys(parts)).toHaveLength(157);
     expect(parts.pin_my27lci0_31?.partTypeId).toBe('pin_3L_axle_2L');
 
     parts.pin_my27lci0_31.driver = {
@@ -2029,8 +2029,14 @@ describe('Google Doc part & spec fixes verification', () => {
     store.applyCurrentMotionPose();
     expect(Math.abs(useCadStore.getState().parts[axA].parentConnection?.angleOffset ?? 0)).toBeCloseTo(deg2rad(180), 3);
 
-    // JSON round-trip preserves timeline tracks, mode, duration, and loop flag
+    // JSON round-trip preserves full timeline state: tracks, metadata, mode, duration, loop, expanded, playbackSpeed, selectedTrackId
     store.setMotionTimelineLoop(false);
+    store.setPlaybackSpeed(1.5);
+    store.setMotionTimelineExpanded(true);
+    store.selectMotionTrack(t2Id);
+    store.updateMotionTimelineTrack(t1Id!, { easing: 'ease_in_out', label: 'ブーム上昇' });
+    const savedTracks = useCadStore.getState().motionTimelineTracks;
+    const savedT1 = savedTracks.find((t) => t.id === t1Id)!;
     const json = store.exportProjectJson();
     store.clearScene();
     expect(useCadStore.getState().motionTimelineTracks).toHaveLength(0);
@@ -2038,8 +2044,48 @@ describe('Google Doc part & spec fixes verification', () => {
     const afterImport = useCadStore.getState();
     expect(afterImport.motionStudyMode).toBe('timeline');
     expect(afterImport.motionTimelineLoop).toBe(false);
+    expect(afterImport.motionTimelineExpanded).toBe(true);
+    expect(afterImport.motionBarOpen).toBe(true);
+    expect(afterImport.playbackSpeed).toBeCloseTo(1.5, 4);
+    expect(afterImport.selectedMotionTrackId).toBe(t2Id);
     expect(afterImport.motionTimelineTracks).toHaveLength(2);
     expect(afterImport.motionTimelineDurationSec).toBeGreaterThanOrEqual(6);
+    const importedT1 = afterImport.motionTimelineTracks.find((t) => t.id === t1Id)!;
+    expect(importedT1.inputMode).toBe(savedT1.inputMode);
+    expect(importedT1.speedPerSec).toBeCloseTo(savedT1.speedPerSec ?? 0, 3);
+    expect(importedT1.easing).toBe('ease_in_out');
+    expect(importedT1.enabled).toBe(savedT1.enabled);
+    expect(importedT1.fromValue).toBeCloseTo(savedT1.fromValue, 3);
+    expect(importedT1.toValue).toBeCloseTo(savedT1.toValue, 3);
+    expect(importedT1.startSec).toBeCloseTo(savedT1.startSec, 3);
+    expect(importedT1.endSec).toBeCloseTo(savedT1.endSec, 3);
+    expect(importedT1.label).toBe('ブーム上昇');
+
+    // Timeline mode with 0 tracks still preserves mode and duration on save/import
+    const emptyTimelineJson = JSON.stringify({
+      ...JSON.parse(json),
+      motionTimeline: {
+        mode: 'timeline',
+        durationSec: 12.5,
+        loop: true,
+        tracks: [],
+      },
+    });
+    store.importProjectJson(emptyTimelineJson);
+    expect(useCadStore.getState().motionStudyMode).toBe('timeline');
+    expect(useCadStore.getState().motionTimelineDurationSec).toBeCloseTo(12.5, 3);
+    expect(useCadStore.getState().motionTimelineExpanded).toBe(true);
+    expect(useCadStore.getState().motionBarOpen).toBe(true);
+
+    // Legacy file with motionTimeline.tracks and no explicit `expanded` defaults expanded & bar open
+    const legacyObj = JSON.parse(json);
+    delete legacyObj.motionTimeline.expanded;
+    delete legacyObj.motionTimeline.mode;
+    store.setMotionTimelineExpanded(false);
+    store.importProjectJson(JSON.stringify(legacyObj));
+    expect(useCadStore.getState().motionStudyMode).toBe('timeline');
+    expect(useCadStore.getState().motionTimelineExpanded).toBe(true);
+    expect(useCadStore.getState().motionBarOpen).toBe(true);
 
     // Non-looping advance stops at durationSec
     store.setMotionTimeSec(afterImport.motionTimelineDurationSec - 0.01);

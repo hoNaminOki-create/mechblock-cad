@@ -85,7 +85,8 @@ describe('LEGO Technic 42088 Cherry Picker & CAD UX improvements', () => {
     const state = useCadStore.getState();
 
     expect(state.activePresetId).toBe('cherry_picker_42088');
-    expect(Object.keys(state.parts).length).toBeGreaterThanOrEqual(20);
+    expect(Object.keys(state.parts).length).toBe(157);
+    expect(Object.keys(state.submodels).length).toBe(2);
     expect(state.computedAssembly.warnings.length).toBe(0);
 
     for (const p of Object.values(state.parts)) {

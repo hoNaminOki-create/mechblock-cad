@@ -5,6 +5,7 @@ import type {
   JointType,
   MotionDriver,
   PlacedPart,
+  SubmodelDefinition,
 } from '../types/cad';
 
 export interface Set42088CadActions {
@@ -298,6 +299,7 @@ export function assembleSet42088WithActions(api: Set42088CadActions): {
  */
 export function createSet42088PresetParts(): {
   parts: Record<string, PlacedPart>;
+  submodels: Record<string, SubmodelDefinition>;
   selectedId: string;
   info: string;
 } {
@@ -319,6 +321,27 @@ export function createSet42088PresetParts(): {
       driver: p.driver ? { ...p.driver } : undefined,
     };
   }
+  const rawSubmodels = (
+    set42088DemoData as { submodels?: Record<string, SubmodelDefinition> }
+  ).submodels;
+  const clonedSubmodels: Record<string, SubmodelDefinition> = {};
+  if (rawSubmodels && typeof rawSubmodels === 'object') {
+    for (const [smId, sm] of Object.entries(rawSubmodels)) {
+      if (!sm || !Array.isArray(sm.memberIds)) continue;
+      const validMembers = sm.memberIds.filter((mid) => Boolean(cloned[mid]));
+      if (validMembers.length === 0) continue;
+      const rootInstanceId = validMembers.includes(sm.rootInstanceId)
+        ? sm.rootInstanceId
+        : validMembers[0];
+      clonedSubmodels[smId] = {
+        id: sm.id ?? smId,
+        name: sm.name ?? smId,
+        memberIds: validMembers,
+        rootInstanceId,
+        collapsed: sm.collapsed,
+      };
+    }
+  }
   const defaultSelected = cloned.pin_my27lci0_31
     ? 'pin_my27lci0_31'
     : Object.keys(cloned)[0] ?? '';
@@ -326,5 +349,6 @@ export function createSet42088PresetParts(): {
     selectedId: defaultSelected,
     info: 'LEGO Technic 42088 高所作業車 (Cherry Picker) デモモデルを読み込みました。',
     parts: cloned,
+    submodels: clonedSubmodels,
   };
 }
