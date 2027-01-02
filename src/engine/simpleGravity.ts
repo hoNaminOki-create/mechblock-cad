@@ -152,20 +152,6 @@ function collectDescendants(rootId: string, childrenMap: Map<string, string[]>):
   return result;
 }
 
-function markAncestors(
-  startId: string,
-  parts: Record<string, PlacedPart>,
-  target: Set<string>,
-): void {
-  let cur: string | undefined = startId;
-  const seen = new Set<string>();
-  while (cur && !seen.has(cur)) {
-    seen.add(cur);
-    target.add(cur);
-    cur = parts[cur]?.parentConnection?.parentInstanceId;
-  }
-}
-
 function getEffectiveJointTypeForGravity(
   part: PlacedPart,
   def: PartDefinition | undefined,
@@ -232,15 +218,12 @@ export function applySimpleGravityPass(
     }
   }
 
-  // Exclude closed-loop participants (and their ancestors) so loops never break
-  const closedLoopIds = new Set<string>();
+  // Collect all secondary constraint edges once for boundary-crossing checks
+  const secondaryEdges: [string, string][] = [];
   for (const p of partList) {
-    if (p.secondaryConstraints.length > 0) {
-      markAncestors(p.instanceId, parts, closedLoopIds);
-      for (const sc of p.secondaryConstraints) {
-        if (parts[sc.targetInstanceId]) {
-          markAncestors(sc.targetInstanceId, parts, closedLoopIds);
-        }
+    for (const sc of p.secondaryConstraints) {
+      if (parts[sc.targetInstanceId]) {
+        secondaryEdges.push([p.instanceId, sc.targetInstanceId]);
       }
     }
   }
@@ -324,7 +307,7 @@ export function applySimpleGravityPass(
     const p = parts[id];
     const pc = p?.parentConnection;
     if (!pc || p.grounded) continue;
-    if (lockedIds.has(id) || gearOrDrivenIds.has(id) || closedLoopIds.has(id)) continue;
+    if (lockedIds.has(id) || gearOrDrivenIds.has(id)) continue;
     const parent = parts[pc.parentInstanceId];
     if (!parent) continue;
     const def = catalog[p.partTypeId];
@@ -345,18 +328,24 @@ export function applySimpleGravityPass(
     if (isAxleCrossLocked(parentConn.type, myConn.type, parentConn, myConn)) continue;
 
     const subtree = collectDescendants(id, childrenMap);
-    // Do not droop if any descendant is grounded, driven, locked, or in a closed loop
+    // Do not droop if any descendant is grounded, driven, locked, or gear-coupled
     if (
       subtree.some(
         (sid) =>
           parts[sid]?.grounded ||
-          closedLoopIds.has(sid) ||
           gearOrDrivenIds.has(sid) ||
           lockedIds.has(sid),
       )
     ) {
       continue;
     }
+    // Allow internal closed loops that lie completely inside the subtree (moving rigidly),
+    // and only exclude hinges whose subtree splits a secondary constraint across its boundary.
+    const subtreeSet = new Set(subtree);
+    const crossesClosedLoop = secondaryEdges.some(
+      ([a, b]) => subtreeSet.has(a) !== subtreeSet.has(b),
+    );
+    if (crossesClosedLoop) continue;
 
     eligibleHinges.push({ id, subtree });
   }

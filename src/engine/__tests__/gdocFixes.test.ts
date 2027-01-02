@@ -2180,6 +2180,69 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(useCadStore.getState().gravityEnabled).toBe(false);
   });
 
+  it('droops 42088 basket hinge with self-contained internal closed loop while preserving boundary-crossing loops', () => {
+    const store = useCadStore.getState();
+
+    // 1. Real 42088 preset: connector_my6w5txb_36 sits on red axle axle_my6w350x_30 (cylindrical)
+    //    and contains the internal loop axle_my6wa4h9_47 <-> beam_my6wbg31_53 completely inside its subtree.
+    store.loadPreset('cherry_picker_42088');
+    const before = useCadStore.getState().computedAssembly;
+    const angleBefore = before.activeAnglesRad.connector_my6w5txb_36;
+    const basketYBefore = before.solvedScene.beam_my6w8k78_41.worldTransform.position[1];
+
+    const pABefore = new THREE.Vector3(...before.solvedScene.axle_my6wa4h9_47.connectors.axle_2.worldPosition);
+    const pBBefore = new THREE.Vector3(...before.solvedScene.beam_my6wbg31_53.connectors.hole_x2.worldPosition);
+    const loopDistBefore = pABefore.distanceTo(pBBefore);
+
+    store.toggleGravity();
+    expect(useCadStore.getState().gravityEnabled).toBe(true);
+    const after = useCadStore.getState().computedAssembly;
+    const angleAfter = after.activeAnglesRad.connector_my6w5txb_36;
+    const basketYAfter = after.solvedScene.beam_my6w8k78_41.worldTransform.position[1];
+
+    expect(Math.abs(angleAfter - angleBefore)).toBeGreaterThan(0.05);
+    expect(basketYAfter).toBeLessThan(basketYBefore);
+
+    // Internal basket closed loop stays rigidly intact (zero deformation vs before gravity)
+    const pA = new THREE.Vector3(...after.solvedScene.axle_my6wa4h9_47.connectors.axle_2.worldPosition);
+    const pB = new THREE.Vector3(...after.solvedScene.beam_my6wbg31_53.connectors.hole_x2.worldPosition);
+    expect(pA.distanceTo(pB)).toBeCloseTo(loopDistBefore, 4);
+
+    // Timeline playback at t = 2.0s keeps zero warnings and keeps internal loop rigidly intact
+    store.setMotionTimeSec(2.0);
+    const at2 = useCadStore.getState().computedAssembly;
+    expect(at2.warnings).toEqual([]);
+    const pA2 = new THREE.Vector3(...at2.solvedScene.axle_my6wa4h9_47.connectors.axle_2.worldPosition);
+    const pB2 = new THREE.Vector3(...at2.solvedScene.beam_my6wbg31_53.connectors.hole_x2.worldPosition);
+    expect(pA2.distanceTo(pB2)).toBeCloseTo(loopDistBefore, 4);
+
+    // Submodel containing internal non-rigid joint unmerges during playback when gravityEnabled is true
+    const basketSm = Object.values(useCadStore.getState().submodels).find((sm) =>
+      sm.memberIds.includes('connector_my6w5txb_36'),
+    );
+    expect(basketSm).toBeDefined();
+    expect(
+      canRenderSubmodelMerged(basketSm!, useCadStore.getState().parts, PARTS_CATALOG, {
+        activeSubmodelId: null,
+        toolMode: 'select',
+        isPlaying: true,
+        gravityEnabled: true,
+        movingInstanceId: null,
+        dragTarget: null,
+      }),
+    ).toBe(false);
+
+    // 2. Boundary-crossing loop (crank_rocker) MUST stay excluded from simple gravity droop
+    store.loadPreset('crank_rocker');
+    const crRes = useCadStore.getState().computedAssembly;
+    expect(crRes.residualErrorMm).toBeLessThan(0.05);
+    expect(crRes.warnings).toEqual([]);
+
+    // Reset gravityEnabled back to default OFF for subsequent tests
+    store.toggleGravity();
+    expect(useCadStore.getState().gravityEnabled).toBe(false);
+  });
+
   it('applies all 7 Google Doc parts fixes and adds 18939 turntable family & 18942 gear rack', () => {
     const listIds = new Set(PARTS_LIST.map((p) => p.id));
 

@@ -30,6 +30,7 @@ export interface SubmodelRenderContext {
   activeSubmodelId: string | null;
   toolMode: ToolMode;
   isPlaying: boolean;
+  gravityEnabled?: boolean;
   movingInstanceId: string | null;
   dragTarget: SoftTargetConstraint | null;
 }
@@ -65,6 +66,7 @@ export function canRenderSubmodelMerged(
       if (part.parentConnection && memberSet.has(part.parentConnection.parentInstanceId)) {
         const jt = part.parentConnection.jointType ?? 'revolute';
         if (jt !== 'rigid') {
+          if (ctx.gravityEnabled && (jt === 'revolute' || jt === 'cylindrical')) return false;
           if (part.driver?.enabled) return false;
           if (part.secondaryConstraints.length > 0) return false;
           const def = catalog[part.partTypeId];

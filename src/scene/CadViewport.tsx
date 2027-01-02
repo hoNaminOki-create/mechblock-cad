@@ -843,6 +843,7 @@ export function CadViewport() {
   const toolMode = useCadStore((s) => s.toolMode);
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
+  const gravityEnabled = useCadStore((s) => s.gravityEnabled);
   const showTransformGizmo = useCadStore((s) => s.showTransformGizmo);
   const showEdges = useCadStore((s) => s.showEdges);
   const showFloor = useCadStore((s) => s.showFloor);
@@ -1103,6 +1104,7 @@ export function CadViewport() {
       activeSubmodelId,
       toolMode,
       isPlaying,
+      gravityEnabled,
       movingInstanceId,
       dragTarget,
     };
@@ -1113,7 +1115,16 @@ export function CadViewport() {
       }
     }
     return { mergedSubmodels: merged, hiddenByMergedIds: hidden };
-  }, [submodels, activeParts, activeSubmodelId, toolMode, isPlaying, movingInstanceId, dragTarget]);
+  }, [
+    submodels,
+    activeParts,
+    activeSubmodelId,
+    toolMode,
+    isPlaying,
+    gravityEnabled,
+    movingInstanceId,
+    dragTarget,
+  ]);
 
   const collidingIds = useMemo(() => {
     const set = new Set<string>();
