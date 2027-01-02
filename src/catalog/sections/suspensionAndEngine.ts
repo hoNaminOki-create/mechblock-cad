@@ -38,10 +38,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
 
   {
     id: 'universal_joint_3L',
-    name: 'ユニバーサルジョイント 3L',
+    name: 'ユニバーサルジョイント 3L（61903）',
     category: 'slider',
     lengthStuds: 3,
     catalogNumber: 255,
+    designId: '61903',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('axle_a', 'アクスル穴 A', [0, 0, -1.2 * STUD_PITCH]),
@@ -51,10 +52,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'universal_joint_4L',
-    name: 'ユニバーサルジョイント 4L',
+    name: 'ユニバーサルジョイント 4L（9244）',
     category: 'slider',
     lengthStuds: 4,
     catalogNumber: 256,
+    designId: '9244',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('axle_a', 'アクスル穴 A', [0, 0, -1.5 * STUD_PITCH]),
@@ -74,20 +76,22 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'cv_joint_female',
-    name: 'CVジョイント（メス・旧型）',
+    name: 'CVジョイント（メス・旧型・92906）',
     category: 'slider',
     lengthStuds: 3,
     catalogNumber: 258,
+    designId: '92906',
     subcategory: SUB_SUSP,
     connectors: [axleHole('axle_a', 'アクスル穴', [0, 0, -STUD_PITCH])],
     geometrySpec: { kind: 'cv_joint', variant: 'female' },
   },
   {
     id: 'wheel_hub_carrier_3pin',
-    name: 'ホイールハブ（3ピン・小）',
+    name: 'ホイールハブ（3ピン・小・92909）',
     category: 'slider',
     lengthStuds: 3,
     catalogNumber: 261,
+    designId: '92909',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('axle_in', '駆動アクスル穴', [0, 0, -0.5 * STUD_PITCH]),
@@ -99,10 +103,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'wheel_hub_carrier_6pin',
-    name: 'ホイールハブ（6ピン・大）',
+    name: 'ホイールハブ（6ピン・大・23801）',
     category: 'slider',
     lengthStuds: 4,
     catalogNumber: 262,
+    designId: '23801',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('axle_in', '駆動アクスル穴', [0, 0, -0.5 * STUD_PITCH]),
@@ -114,10 +119,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'wheel_hub_planetary',
-    name: 'プラネタリーホイールハブ（減速ギア内蔵）',
+    name: 'プラネタリーホイールハブ（減速ギア内蔵・46490）',
     category: 'slider',
     lengthStuds: 4,
     catalogNumber: 263,
+    designId: '46490',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('axle_in', '入力アクスル穴', [0, 0, -STUD_PITCH]),
@@ -130,10 +136,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'steering_portal_hub',
-    name: 'ホイールハブ・キャリア（ステアリングナックル・小）',
+    name: 'ホイールハブ・キャリア（ステアリングナックル・小・11949）',
     category: 'slider',
     lengthStuds: 3,
     catalogNumber: 264,
+    designId: '11949',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('wheel_axle', 'ホイール軸穴', [0, 0, 0]),
@@ -145,10 +152,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'steering_portal_hub_large',
-    name: 'ホイールハブ・キャリア（ステアリングナックル・大）',
+    name: 'ホイールハブ・キャリア（ステアリングナックル・大・11950）',
     category: 'slider',
     lengthStuds: 4,
     catalogNumber: 265,
+    designId: '11950',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('wheel_axle', 'ホイール軸穴', [0, 0, 0]),
@@ -160,10 +168,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'portal_axle_housing',
-    name: 'ポータルアクスルハウジング',
+    name: 'ポータルアクスルハウジング（92908）',
     category: 'slider',
     lengthStuds: 4,
     catalogNumber: 266,
+    designId: '92908',
     subcategory: SUB_SUSP,
     connectors: [
       axleHole('axle_in', '入力ドライブ軸穴', [0, STUD_PITCH, 0]),
@@ -186,6 +195,36 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
       pinMale('ball_b', 'ボール B', [STUD_PITCH, 0, 0]),
     ],
     geometrySpec: { kind: 'steering_arm', lengthStuds: 3 },
+  },
+  {
+    id: 'steering_link_3L_ball_32174',
+    name: 'ボールソケットリンク 2 x 3（32174）',
+    category: 'slider',
+    lengthStuds: 3,
+    catalogNumber: 523,
+    designId: '32174',
+    subcategory: SUB_SUSP,
+    connectors: [
+      axleHole('axle_a', 'アクスル穴 A', [0, 0, -STUD_PITCH]),
+      pinHole('socket_b', 'ボールソケット B', [0, 0, STUD_PITCH]),
+    ],
+    geometrySpec: { kind: 'ball_socket', variant: 'forked_32174' },
+  },
+  {
+    id: 'steering_arm_3ball_15460',
+    name: 'ステアリングアーム（ボール×3・15460）',
+    category: 'slider',
+    lengthStuds: 3,
+    catalogNumber: 524,
+    designId: '15460',
+    subcategory: SUB_SUSP,
+    connectors: [
+      axleHole('center_axle', '中央アクスル穴', [0, 0, 0]),
+      pinMale('ball_l', 'ボール 左', [-STUD_PITCH, 0, 0]),
+      pinMale('ball_r', 'ボール 右', [STUD_PITCH, 0, 0]),
+      pinMale('ball_t', 'ボール 上', [0, STUD_PITCH, 0], [0, 1, 0], [0, 0, 1]),
+    ],
+    geometrySpec: { kind: 'steering_arm', lengthStuds: 3, variant: '3ball_15460' },
   },
   {
     id: 'steering_link_6L',
@@ -215,10 +254,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'suspension_arm_5L',
-    name: 'サスペンションアーム 1 x 5（ウィッシュボーン・小）',
+    name: 'サスペンションアーム 1 x 5（ウィッシュボーン・小・32294）',
     category: 'slider',
     lengthStuds: 5,
     catalogNumber: 271,
+    designId: '32294',
     subcategory: SUB_SUSP,
     connectors: [
       pinHole('inner_a', '内側ピボット A', [-2 * STUD_PITCH, -0.5 * STUD_PITCH, 0]),
@@ -243,10 +283,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'suspension_arm_2x6',
-    name: 'サスペンションアーム 2 x 6（ウィッシュボーン・大）',
+    name: 'サスペンションアーム 2 x 6（ウィッシュボーン・大・57515）',
     category: 'slider',
     lengthStuds: 6,
     catalogNumber: 273,
+    designId: '57515',
     subcategory: SUB_SUSP,
     connectors: [
       pinHole('inner_a', '内側ピボット A', [-2.5 * STUD_PITCH, -1.5 * STUD_PITCH, 0]),
@@ -286,10 +327,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'steering_wheel_small',
-    name: 'ステアリングホイール（小）',
+    name: 'ステアリングホイール（小・2819）',
     category: 'slider',
     lengthStuds: 3,
     catalogNumber: 276,
+    designId: '2819',
     subcategory: SUB_SUSP,
     connectors: [axleHole('center', 'ステアリング軸穴', [0, 0, 0])],
     geometrySpec: { kind: 'steering_wheel', outerDiameterMm: 22 },
@@ -308,10 +350,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   // 13. エンジン機構 #278 - #285
   {
     id: 'engine_cylinder',
-    name: 'エンジンシリンダーブロック 2 x 2',
+    name: 'エンジンシリンダーブロック 2 x 2（2850b）',
     category: 'slider',
     lengthStuds: 2,
     catalogNumber: 278,
+    designId: '2850b',
     subcategory: SUB_ENGINE,
     connectors: [
       pinHole('mount_l', '側面マウント左', [-STUD_PITCH, 0, 0]),
@@ -321,20 +364,22 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'engine_piston',
-    name: 'エンジンピストン（丸型）',
+    name: 'エンジンピストン（丸型・2851）',
     category: 'slider',
     lengthStuds: 1,
     catalogNumber: 279,
+    designId: '2851',
     subcategory: SUB_ENGINE,
     connectors: [pinHole('wrist_pin', 'ピストンピン穴', [0, -0.4 * STUD_PITCH, 0])],
     geometrySpec: { kind: 'engine_part', variant: 'piston' },
   },
   {
     id: 'engine_conrod',
-    name: 'エンジンコネクティングロッド（コンロッド）',
+    name: 'エンジンコネクティングロッド（コンロッド・2852）',
     category: 'slider',
     lengthStuds: 3,
     catalogNumber: 280,
+    designId: '2852',
     subcategory: SUB_ENGINE,
     connectors: [
       pinHole('hole_small', 'ピストン側小端穴', [0, STUD_PITCH, 0]),
@@ -344,10 +389,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'engine_crankshaft',
-    name: 'エンジンクランクシャフト（1L）',
+    name: 'エンジンクランクシャフト（1L・2853a）',
     category: 'slider',
     lengthStuds: 2,
     catalogNumber: 281,
+    designId: '2853a',
     subcategory: SUB_ENGINE,
     connectors: [
       axleHole('main_journal', '主軸アクスル穴', [0, 0, 0]),
@@ -357,10 +403,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'engine_crankshaft_center',
-    name: 'エンジンクランクシャフト・センター',
+    name: 'エンジンクランクシャフト・センター（2854）',
     category: 'slider',
     lengthStuds: 2,
     catalogNumber: 282,
+    designId: '2854',
     subcategory: SUB_ENGINE,
     connectors: [
       axleHole('axle_a', '主軸 A', [0, 0, -0.5 * STUD_PITCH]),
@@ -394,10 +441,11 @@ export const SUSPENSION_AND_ENGINE_PARTS: PartDefinition[] = [
   },
   {
     id: 'engine_fan_3blade',
-    name: 'エンジンファン（プロペラ・3枚羽根）',
+    name: 'エンジンファン（プロペラ・3枚羽根・2952）',
     category: 'slider',
     lengthStuds: 5,
     catalogNumber: 285,
+    designId: '2952',
     subcategory: SUB_ENGINE,
     connectors: [axleHole('center', '中心アクスル穴', [0, 0, 0])],
     geometrySpec: { kind: 'engine_fan' },

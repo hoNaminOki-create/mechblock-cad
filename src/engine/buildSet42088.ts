@@ -1,5 +1,6 @@
 import { getColorByCode } from '../catalog/partsCatalog';
 import set42088DemoData from './presets/set42088Demo.json';
+import { normalizeMotionTrack, type MotionTimelineTrack } from './motionTimeline';
 import type {
   ConnectorRef,
   JointType,
@@ -7,6 +8,16 @@ import type {
   PlacedPart,
   SubmodelDefinition,
 } from '../types/cad';
+
+export interface PresetMotionTimeline {
+  mode: 'driver' | 'timeline';
+  durationSec: number;
+  loop: boolean;
+  expanded: boolean;
+  playbackSpeed: number;
+  selectedTrackId: string | null;
+  tracks: MotionTimelineTrack[];
+}
 
 export interface Set42088CadActions {
   clearScene: () => void;
@@ -300,6 +311,7 @@ export function assembleSet42088WithActions(api: Set42088CadActions): {
 export function createSet42088PresetParts(): {
   parts: Record<string, PlacedPart>;
   submodels: Record<string, SubmodelDefinition>;
+  motionTimeline?: PresetMotionTimeline;
   selectedId: string;
   info: string;
 } {
@@ -342,6 +354,74 @@ export function createSet42088PresetParts(): {
       };
     }
   }
+  const rawMt = (
+    set42088DemoData as {
+      motionTimeline?: {
+        mode?: 'driver' | 'timeline';
+        durationSec?: number;
+        loop?: boolean;
+        expanded?: boolean;
+        playbackSpeed?: number;
+        selectedTrackId?: string | null;
+        tracks?: MotionTimelineTrack[];
+      };
+    }
+  ).motionTimeline;
+  let motionTimeline: PresetMotionTimeline | undefined;
+  if (rawMt && typeof rawMt === 'object') {
+    const tracks = Array.isArray(rawMt.tracks)
+      ? rawMt.tracks
+          .filter(
+            (t): t is MotionTimelineTrack =>
+              Boolean(t && typeof t.instanceId === 'string' && cloned[t.instanceId]),
+          )
+          .map((t, idx) =>
+            normalizeMotionTrack({
+              ...t,
+              id: typeof t.id === 'string' && t.id.trim().length > 0 ? t.id : `preset_track_${idx}`,
+              property: t.property === 'slide_mm' ? 'slide_mm' : 'rotation_deg',
+              easing: t.easing === 'ease_in_out' ? 'ease_in_out' : 'linear',
+              inputMode:
+                t.inputMode === 'delta'
+                  ? 'delta'
+                  : t.inputMode === 'speed'
+                    ? 'speed'
+                    : undefined,
+            }),
+          )
+      : [];
+    const mode: 'driver' | 'timeline' =
+      rawMt.mode === 'timeline'
+        ? 'timeline'
+        : rawMt.mode === 'driver'
+          ? 'driver'
+          : tracks.length > 0
+            ? 'timeline'
+            : 'driver';
+    const maxTrackEnd = tracks.reduce((acc, t) => Math.max(acc, t.endSec), 0);
+    const baseDur =
+      typeof rawMt.durationSec === 'number' && Number.isFinite(rawMt.durationSec)
+        ? rawMt.durationSec
+        : 6;
+    const durationSec = Math.max(0.5, Math.min(120, Math.max(baseDur, Math.ceil(maxTrackEnd))));
+    const selectedTrackId =
+      typeof rawMt.selectedTrackId === 'string' &&
+      tracks.some((t) => t.id === rawMt.selectedTrackId)
+        ? rawMt.selectedTrackId
+        : (tracks[0]?.id ?? null);
+    motionTimeline = {
+      mode,
+      durationSec,
+      loop: typeof rawMt.loop === 'boolean' ? rawMt.loop : true,
+      expanded: typeof rawMt.expanded === 'boolean' ? rawMt.expanded : mode === 'timeline',
+      playbackSpeed:
+        typeof rawMt.playbackSpeed === 'number' && Number.isFinite(rawMt.playbackSpeed)
+          ? Math.max(0.1, Math.min(10, rawMt.playbackSpeed))
+          : 1.0,
+      selectedTrackId,
+      tracks,
+    };
+  }
   const defaultSelected = cloned.pin_my27lci0_31
     ? 'pin_my27lci0_31'
     : Object.keys(cloned)[0] ?? '';
@@ -350,5 +430,6 @@ export function createSet42088PresetParts(): {
     info: 'LEGO Technic 42088 高所作業車 (Cherry Picker) デモモデルを読み込みました。',
     parts: cloned,
     submodels: clonedSubmodels,
+    ...(motionTimeline ? { motionTimeline } : {}),
   };
 }

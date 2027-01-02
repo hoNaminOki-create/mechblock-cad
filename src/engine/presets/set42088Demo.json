@@ -1,7 +1,7 @@
 {
   "app": "mechblock-cad",
   "version": 2,
-  "exportedAt": "2026-12-28T06:42:46.129Z",
+  "exportedAt": "2027-01-02T03:43:42.047Z",
   "parts": {
     "beam_my27bz2j_13": {
       "instanceId": "beam_my27bz2j_13",
@@ -2979,5 +2979,43 @@
       "rootInstanceId": "pin_my6vw2je_10",
       "collapsed": true
     }
+  },
+  "motionTimeline": {
+    "mode": "timeline",
+    "durationSec": 6,
+    "loop": true,
+    "expanded": true,
+    "playbackSpeed": 1,
+    "selectedTrackId": "track_1798861341681_z3ev",
+    "tracks": [
+      {
+        "id": "track_1798861341681_z3ev",
+        "instanceId": "axle_my6vxy71_16",
+        "property": "rotation_deg",
+        "startSec": 0,
+        "endSec": 4,
+        "fromValue": 0,
+        "toValue": -1080,
+        "easing": "linear",
+        "inputMode": "speed",
+        "speedPerSec": -270,
+        "enabled": true,
+        "color": "#dc2626"
+      },
+      {
+        "id": "track_1798861377531_0p7o",
+        "instanceId": "pin_my27lci0_31",
+        "property": "rotation_deg",
+        "startSec": 2,
+        "endSec": 4,
+        "fromValue": 0,
+        "toValue": 40,
+        "easing": "linear",
+        "inputMode": "speed",
+        "speedPerSec": 20,
+        "enabled": true,
+        "color": "#2563eb"
+      }
+    ]
   }
 }

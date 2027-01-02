@@ -1726,6 +1726,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
       ];
       if (spec.bevel || spec.doubleBevel || spec.crown) {
         const prefix = spec.doubleBevel ? 'double_bevel' : spec.crown ? 'crown' : 'bevel';
+        const isRound = Boolean(spec.roundHole);
         const defaultName = spec.doubleBevel
           ? `両面かさ歯車 ${spec.teeth}T`
           : spec.crown
@@ -1734,8 +1735,8 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
         const bevelConnectors: ConnectorDef[] = [
           createConnectorFromStuds({
             id: 'center',
-            label: '中心アクスル穴',
-            type: 'AXLE_HOLE',
+            label: isRound ? '中心丸穴（フリーホイール）' : '中心アクスル穴',
+            type: isRound ? 'PIN_HOLE' : 'AXLE_HOLE',
             posStuds: [0, 0, 0],
           }),
           createConnectorFromStuds({
@@ -1768,6 +1769,7 @@ export function createPartFromSpec(spec: ParametricPartSpec): PartDefinition {
           geometrySpec: {
             kind: spec.crown ? 'crown_gear' : 'bevel_gear',
             teeth: spec.teeth,
+            ...(isRound ? { roundHole: true } : {}),
             variant: prefix,
           },
         };

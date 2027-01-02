@@ -3,6 +3,7 @@ import { HOLE_RADIUS, STUD_PITCH } from '../catalog/partsCatalog';
 import type { PartDefinition } from '../types/cad';
 import {
   createCrossAxlePath,
+  createExtrudedWithCounterbores,
   createHoleBoss,
   createRoundedRectShape,
   createStadiumShape,
@@ -589,19 +590,62 @@ export function createFlexAxleGeometry(
   return g;
 }
 
-export function createRackHousingGeometry(insetMm: number): THREE.BufferGeometry {
+export function createRackHousingGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  // Authentic LEGO 18940 C-channel steering rack housing with open center rack slot & punched holes
   const w = 4 * STUD_PITCH - 0.4 - insetMm * 2;
-  const outer = new THREE.BoxGeometry(w, 15.6 - insetMm * 2, 11.6 - insetMm * 2);
-  return outer;
+  const h = 15.6 - insetMm * 2;
+  const d = 11.6 - insetMm * 2;
+  if (insetMm > 0) {
+    return new THREE.BoxGeometry(w, h, d);
+  }
+  const backWall = new THREE.BoxGeometry(w, h, 3.2);
+  backWall.translate(0, 0, -d / 2 + 1.6);
+  const topLip = new THREE.BoxGeometry(w, 3.2, d);
+  topLip.translate(0, h / 2 - 1.6, 0);
+  const botLip = topLip.clone();
+  botLip.translate(0, -(h - 3.2), 0);
+  const earShape = new THREE.Shape();
+  earShape.absarc(0, 0, 3.8, 0, Math.PI * 2, false);
+  const ears = def.connectors
+    .filter((c) => c.type === 'PIN_HOLE')
+    .map((c) => {
+      const e = createExtrudedWithCounterbores(earShape, [[0, 0]], [], d, { insetMm: 0, curveSegments: 16 });
+      e.translate(c.localPosition[0], c.localPosition[1], 0);
+      return e;
+    });
+  return mergeNormalized([backWall, topLip, botLip, ...ears]);
 }
 
 export function createDrivingRingExtenderGeometry(
   def: PartDefinition,
   insetMm: number,
 ): THREE.BufferGeometry {
+  // Authentic LEGO 35186 / 18948: cross-axle sleeve with 8 radial dog-clutch splines
   const len = Math.max(6, def.lengthStuds * STUD_PITCH - 0.6 - insetMm * 2);
   const shape = new THREE.Shape();
-  shape.absarc(0, 0, Math.max(2.6, 4.9 - insetMm), 0, Math.PI * 2, false);
+  if (insetMm === 0 && def.lengthStuds <= 1.5) {
+    const teeth = 8;
+    const rIn = 4.3;
+    const rOut = 5.45;
+    const step = (Math.PI * 2) / teeth;
+    for (let i = 0; i < teeth; i++) {
+      const a0 = i * step;
+      const a1 = a0 + step * 0.22;
+      const a2 = a0 + step * 0.5;
+      const a3 = a0 + step * 0.78;
+      if (i === 0) shape.moveTo(rIn * Math.cos(a0), rIn * Math.sin(a0));
+      else shape.lineTo(rIn * Math.cos(a0), rIn * Math.sin(a0));
+      shape.lineTo(rOut * Math.cos(a1), rOut * Math.sin(a1));
+      shape.lineTo(rOut * Math.cos(a2), rOut * Math.sin(a2));
+      shape.lineTo(rIn * Math.cos(a3), rIn * Math.sin(a3));
+    }
+    shape.closePath();
+  } else {
+    shape.absarc(0, 0, Math.max(2.6, 4.9 - insetMm), 0, Math.PI * 2, false);
+  }
   shape.holes.push(createCrossAxlePath(insetMm));
   const body = new THREE.ExtrudeGeometry(shape, {
     depth: len,
@@ -616,21 +660,65 @@ export function createDrivingRingExtenderGeometry(
 }
 
 export function createWaveSelectorGeometry(insetMm: number): THREE.BufferGeometry {
-  const drum = new THREE.CylinderGeometry(9.5 - insetMm, 9.5 - insetMm, 20 - insetMm * 2, 18);
-  drum.rotateX(Math.PI / 2);
+  // Authentic wave selector drum with punched center cross-axle hole & twin wave cam flanges
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, Math.max(3.6, 9.2 - insetMm), 0, Math.PI * 2, false);
+  shape.holes.push(createCrossAxlePath(insetMm));
+  const depth = Math.max(6, 18 - insetMm * 2);
+  const drum = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: insetMm === 0,
+    bevelThickness: 0.16,
+    bevelSize: 0.12,
+    bevelSegments: 1,
+    curveSegments: 22,
+  });
+  drum.translate(0, 0, -depth / 2);
   if (insetMm > 0) return drum;
-  const ridge = new THREE.TorusGeometry(9.2, 1.4, 8, 20);
-  return mergeNormalized([drum, ridge]);
+  const ridgeA = new THREE.TorusGeometry(9.2, 1.4, 8, 22);
+  ridgeA.translate(0, 0, -3.5);
+  const ridgeB = ridgeA.clone();
+  ridgeB.translate(0, 0, 7.0);
+  return mergeNormalized([drum, ridgeA, ridgeB]);
 }
 
-export function createGearboxHousingGeometry(insetMm: number): THREE.BufferGeometry {
-  const outer = new THREE.BoxGeometry(31.6 - insetMm * 2, 15.6 - insetMm * 2, 15.6 - insetMm * 2);
-  return outer;
+export function createGearboxHousingGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  // Authentic LEGO 6588 open-center gearbox housing with corner mounting pin holes
+  const w = 31.6 - insetMm * 2;
+  const h = 15.6 - insetMm * 2;
+  const d = 15.6 - insetMm * 2;
+  if (insetMm > 0) {
+    return new THREE.BoxGeometry(w, h, d);
+  }
+  const frameShape = createRoundedRectShape(w, h, 1.6);
+  const cavity = new THREE.Path();
+  cavity.moveTo(-8.5, -4.5);
+  cavity.lineTo(8.5, -4.5);
+  cavity.lineTo(8.5, 4.5);
+  cavity.lineTo(-8.5, 4.5);
+  cavity.closePath();
+  frameShape.holes.push(cavity);
+  const pinCenters: [number, number][] = def.connectors
+    .filter((c) => c.type === 'PIN_HOLE')
+    .map((c) => [c.localPosition[0], c.localPosition[1]]);
+  return createExtrudedWithCounterbores(frameShape, pinCenters, [], d, {
+    insetMm: 0,
+    curveSegments: 16,
+  });
 }
 
 export function createChainLinkGeometry(insetMm: number): THREE.BufferGeometry {
-  const body = new THREE.BoxGeometry(6.8 - insetMm, 4.2 - insetMm, 5.2 - insetMm);
-  return body;
+  const plate = new THREE.BoxGeometry(6.8 - insetMm, 4.2 - insetMm, 2.2 - insetMm * 0.4);
+  if (insetMm > 0) return plate;
+  const knuckleL = new THREE.CylinderGeometry(1.7, 1.7, 4.6, 12);
+  knuckleL.rotateX(Math.PI / 2);
+  knuckleL.translate(-2.4, 0, 1.6);
+  const knuckleR = knuckleL.clone();
+  knuckleR.translate(4.8, 0, 0);
+  return mergeNormalized([plate, knuckleL, knuckleR]);
 }
 
 export function createTreadLinkGeometry(
@@ -638,11 +726,17 @@ export function createTreadLinkGeometry(
   insetMm: number,
 ): THREE.BufferGeometry {
   const wStuds = def.geometrySpec?.widthStuds ?? 5;
-  const plate = new THREE.BoxGeometry(wStuds * STUD_PITCH - 0.4 - insetMm * 2, 7.2 - insetMm, 3.6 - insetMm);
+  const w = wStuds * STUD_PITCH - 0.4 - insetMm * 2;
+  const plate = new THREE.BoxGeometry(w, 7.2 - insetMm, 3.0 - insetMm * 0.5);
   if (insetMm > 0) return plate;
-  const rib = new THREE.BoxGeometry(wStuds * STUD_PITCH - 0.8, 1.8, 2.2);
-  rib.translate(0, 0, 2.4);
-  return mergeNormalized([plate, rib]);
+  const ribA = new THREE.BoxGeometry(w - 0.8, 1.5, 2.2);
+  ribA.translate(0, -1.8, 2.2);
+  const ribB = ribA.clone();
+  ribB.translate(0, 3.6, 0);
+  const pinBar = new THREE.CylinderGeometry(1.4, 1.4, w, 12);
+  pinBar.rotateZ(Math.PI / 2);
+  pinBar.translate(0, 3.2, -0.6);
+  return mergeNormalized([plate, ribA, ribB, pinBar]);
 }
 
 export function createRubberBeltGeometry(
@@ -660,19 +754,72 @@ export function createPortalHousingGeometry(
 ): THREE.BufferGeometry {
   const variant = def.geometrySpec?.variant ?? 'portal';
   if (variant === 'hub_3pin' || variant === 'hub_6pin' || variant === 'planetary') {
-    const r = variant === 'hub_3pin' ? 11.5 : 15.5;
-    const base = new THREE.CylinderGeometry(r - insetMm, r - insetMm, 12 - insetMm * 2, 18);
-    base.rotateX(Math.PI / 2);
-    return base;
+    const r = Math.max(4.0, (variant === 'hub_3pin' ? 11.5 : 15.5) - insetMm);
+    const depth = Math.max(4.0, 9.6 - insetMm * 2);
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, r, 0, Math.PI * 2, false);
+    const flange = createExtrudedWithCounterbores(shape, [], [[0, 0]], depth, {
+      insetMm,
+      curveSegments: insetMm > 0 ? 12 : 24,
+    });
+    const parts: THREE.BufferGeometry[] = [flange];
+    if (insetMm === 0) {
+      for (const c of def.connectors) {
+        if (c.type === 'PIN') {
+          const pin = new THREE.CylinderGeometry(2.3, 2.3, 8.0, 14);
+          pin.rotateX(Math.PI / 2);
+          pin.translate(c.localPosition[0], c.localPosition[1], depth / 2 + 2.5);
+          parts.push(pin);
+        }
+      }
+    }
+    return mergeNormalized(parts);
   }
-  const box = new THREE.BoxGeometry(22 - insetMm * 2, 26 - insetMm * 2, 14 - insetMm * 2);
-  return box;
+  // Authentic LEGO 92908 portal axle housing: open frame with twin offset axle bores & mounting ears
+  const w = 22 - insetMm * 2;
+  const h = 26 - insetMm * 2;
+  const d = 14 - insetMm * 2;
+  if (insetMm > 0) return new THREE.BoxGeometry(w, h, d);
+  const shape = createRoundedRectShape(w, h, 3.0);
+  const axleCenters: [number, number][] = [
+    [0, STUD_PITCH],
+    [0, -STUD_PITCH],
+  ];
+  const pinCenters: [number, number][] = [
+    [-STUD_PITCH, STUD_PITCH],
+    [STUD_PITCH, STUD_PITCH],
+  ];
+  return createExtrudedWithCounterbores(shape, pinCenters, axleCenters, d, {
+    insetMm: 0,
+    curveSegments: 18,
+  });
 }
 
 export function createSteeringArmGeometry(
   def: PartDefinition,
   insetMm: number,
 ): THREE.BufferGeometry {
+  if (def.geometrySpec?.variant === '3ball_15460') {
+    // Authentic LEGO 15460: center cross-axle hub + 3 radial towball studs
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, Math.max(2.4, 4.2 - insetMm), 0, Math.PI * 2, false);
+    const hub = createExtrudedWithCounterbores(shape, [], [[0, 0]], Math.max(2.0, 7.2 - insetMm * 2), {
+      insetMm,
+      curveSegments: insetMm > 0 ? 10 : 20,
+    });
+    const armH = new THREE.BoxGeometry(2 * STUD_PITCH - 2, 4.2 - insetMm * 0.5, 4.2 - insetMm * 0.5);
+    const armV = new THREE.BoxGeometry(4.2 - insetMm * 0.5, STUD_PITCH, 4.2 - insetMm * 0.5);
+    armV.translate(0, STUD_PITCH / 2, 0);
+    const parts: THREE.BufferGeometry[] = [hub, armH, armV];
+    for (const c of def.connectors) {
+      if (c.type === 'PIN') {
+        const ball = new THREE.SphereGeometry(Math.max(1.8, 3.05 - insetMm), 14, 12);
+        ball.translate(c.localPosition[0], c.localPosition[1], c.localPosition[2]);
+        parts.push(ball);
+      }
+    }
+    return mergeNormalized(parts);
+  }
   const len = def.lengthStuds * STUD_PITCH - 0.4 - insetMm * 2;
   const shape = createStadiumShape(len / 2 - 3.5, Math.max(1.5, 3.4 - insetMm));
   if (insetMm === 0) punchPinHoles(shape, def, insetMm);
@@ -700,8 +847,12 @@ export function createSteeringWheelGeometry(
     return c;
   }
   const rim = new THREE.TorusGeometry(r - 1.6, 1.6, 10, 24);
-  const hub = new THREE.CylinderGeometry(4.2, 4.2, 5.0, 16);
-  hub.rotateX(Math.PI / 2);
+  const hubShape = new THREE.Shape();
+  hubShape.absarc(0, 0, 4.2, 0, Math.PI * 2, false);
+  const hub = createExtrudedWithCounterbores(hubShape, [], [[0, 0]], 5.0, {
+    insetMm: 0,
+    curveSegments: 18,
+  });
   const parts: THREE.BufferGeometry[] = [rim, hub];
   for (let i = 0; i < 3; i++) {
     const ang = (i * Math.PI * 2) / 3 - Math.PI / 2;
@@ -725,22 +876,36 @@ export function createEngineExtraGeometry(
   insetMm: number,
 ): THREE.BufferGeometry {
   if (kind === 'engine_fan') {
-    const hub = new THREE.CylinderGeometry(4.5 - insetMm, 4.5 - insetMm, 7.6 - insetMm, 16);
-    hub.rotateX(Math.PI / 2);
+    const hubShape = new THREE.Shape();
+    hubShape.absarc(0, 0, Math.max(2.6, 4.8 - insetMm), 0, Math.PI * 2, false);
+    const hub = createExtrudedWithCounterbores(hubShape, [], [[0, 0]], Math.max(2.4, 7.6 - insetMm * 2), {
+      insetMm,
+      curveSegments: insetMm > 0 ? 10 : 18,
+    });
     const parts: THREE.BufferGeometry[] = [hub];
     for (let i = 0; i < 3; i++) {
       const ang = (i * Math.PI * 2) / 3;
-      const blade = new THREE.BoxGeometry(16 - insetMm, 6.5 - insetMm, 2.0);
-      blade.rotateX(0.35);
+      const bladeShape = new THREE.Shape();
+      bladeShape.moveTo(3.8, -2.0);
+      bladeShape.lineTo(17.5 - insetMm, -3.8);
+      bladeShape.absarc(17.5 - insetMm, 0, 3.8, -Math.PI / 2, Math.PI / 2, false);
+      bladeShape.lineTo(3.8, 2.0);
+      bladeShape.closePath();
+      const blade = new THREE.ExtrudeGeometry(bladeShape, { depth: 1.8, bevelEnabled: false, curveSegments: 8 });
+      blade.translate(0, 0, -0.9);
+      blade.rotateX(0.32);
       blade.rotateZ(ang);
-      blade.translate(Math.cos(ang) * 10, Math.sin(ang) * 10, 0);
       parts.push(blade);
     }
     return mergeNormalized(parts);
   }
   if (kind === 'engine_camshaft') {
-    const shaft = new THREE.CylinderGeometry(3.8 - insetMm, 3.8 - insetMm, 15.6 - insetMm * 2, 14);
-    shaft.rotateX(Math.PI / 2);
+    const shaftShape = new THREE.Shape();
+    shaftShape.absarc(0, 0, Math.max(2.4, 3.8 - insetMm), 0, Math.PI * 2, false);
+    const shaft = createExtrudedWithCounterbores(shaftShape, [], [[0, 0]], Math.max(4.0, 15.6 - insetMm * 2), {
+      insetMm,
+      curveSegments: insetMm > 0 ? 10 : 18,
+    });
     const lobe = new THREE.BoxGeometry(6.5 - insetMm, 11 - insetMm, 5 - insetMm);
     lobe.translate(0, 2.5, 0);
     return mergeNormalized([shaft, lobe]);
@@ -749,9 +914,28 @@ export function createEngineExtraGeometry(
   return new THREE.BoxGeometry(15.6 - insetMm * 2, 7.6 - insetMm * 2, 15.6 - insetMm * 2);
 }
 
-export function createRotorBladeGeometry(insetMm: number): THREE.BufferGeometry {
-  const blade = new THREE.BoxGeometry(120 - insetMm * 2, 11.5 - insetMm * 2, 3.2 - insetMm);
-  return blade;
+export function createRotorBladeGeometry(
+  def: PartDefinition,
+  insetMm: number,
+): THREE.BufferGeometry {
+  // Tapered helicopter rotor blade with rounded root & punched pin holes matching def.connectors
+  const shape = new THREE.Shape();
+  shape.moveTo(-56, -4.6 + insetMm);
+  shape.lineTo(58 - insetMm, -6.2 + insetMm);
+  shape.absarc(58 - insetMm, 0, Math.max(2.2, 6.2 - insetMm), -Math.PI / 2, Math.PI / 2, false);
+  shape.lineTo(-56, 4.6 - insetMm);
+  shape.absarc(-56, 0, Math.max(2.2, 4.6 - insetMm), Math.PI / 2, (3 * Math.PI) / 2, false);
+  shape.closePath();
+  const pinCenters: [number, number][] =
+    insetMm === 0
+      ? def.connectors
+          .filter((c) => c.type === 'PIN_HOLE')
+          .map((c) => [c.localPosition[0], c.localPosition[1]])
+      : [];
+  return createExtrudedWithCounterbores(shape, pinCenters, [], Math.max(1.6, 3.2 - insetMm), {
+    insetMm,
+    curveSegments: insetMm > 0 ? 8 : 16,
+  });
 }
 
 export function createCrankArmGeometry(insetMm: number): THREE.BufferGeometry {
@@ -850,12 +1034,26 @@ export function createElectronicsExtraGeometry(
       const large = def.geometrySpec?.variant === 'large_6port';
       const w = (large ? 87 : 71) - insetMm * 2;
       const h = (large ? 55 : 39) - insetMm * 2;
-      const d = (large ? 31 : 31) - insetMm * 2;
-      const body = new THREE.BoxGeometry(w, h, d);
-      if (insetMm > 0) return body;
-      const cap = new THREE.BoxGeometry(w * 0.65, h * 0.72, 2.2);
-      cap.translate(0, 0, d / 2 + 0.8);
-      return mergeNormalized([body, cap]);
+      const d = 31 - insetMm * 2;
+      if (insetMm > 0) return new THREE.BoxGeometry(w, h, d);
+      const body = new THREE.ExtrudeGeometry(createRoundedRectShape(w, h, 3.6), {
+        depth: d - 0.8,
+        bevelEnabled: true,
+        bevelThickness: 0.4,
+        bevelSize: 0.3,
+        bevelSegments: 2,
+        curveSegments: 12,
+      });
+      body.translate(0, 0, -(d - 0.8) / 2);
+      const cap = new THREE.BoxGeometry(w * 0.65, h * 0.72, 2.0);
+      cap.translate(0, 0, d / 2 + 0.6);
+      const parts: THREE.BufferGeometry[] = [body, cap];
+      for (const c of def.connectors) {
+        if (c.type === 'PIN_HOLE') {
+          parts.push(createHoleBoss(c.localPosition[0], c.localPosition[1], d + 0.4, HOLE_RADIUS, 3.35));
+        }
+      }
+      return mergeNormalized(parts);
     }
     case 'pu_motor': {
       const variant = def.geometrySpec?.variant ?? 'pu_l';
@@ -1375,32 +1573,57 @@ export function createSpecialPartGeometry(
     case 'bucket': {
       const w = (def.geometrySpec?.widthStuds ?? 7) * STUD_PITCH - insetMm * 2;
       const h = (def.geometrySpec?.heightStuds ?? 4) * STUD_PITCH - insetMm * 2;
-      const back = new THREE.BoxGeometry(w, h, 4);
+      const back = new THREE.BoxGeometry(w, h, 3.6);
       back.translate(0, 0, -h * 0.35);
-      const floor = new THREE.BoxGeometry(w, 4, h * 0.9);
-      floor.translate(0, -h * 0.45, 0);
-      const sideL = new THREE.BoxGeometry(3.5, h * 0.9, h * 0.9);
-      sideL.translate(-w / 2 + 1.8, -h * 0.05, 0);
+      const floor = new THREE.BoxGeometry(w, 3.6, h * 0.92);
+      floor.translate(0, -h * 0.45, 0.4);
+      const sideL = new THREE.BoxGeometry(3.2, h * 0.9, h * 0.9);
+      sideL.translate(-w / 2 + 1.6, -h * 0.05, 0);
       const sideR = sideL.clone();
-      sideR.translate(w - 3.6, 0, 0);
-      return mergeNormalized([back, floor, sideL, sideR]);
+      sideR.translate(w - 3.2, 0, 0);
+      const parts: THREE.BufferGeometry[] = [back, floor, sideL, sideR];
+      if (insetMm === 0) {
+        const toothCount = Math.max(3, Math.round(w / 10));
+        for (let i = 0; i < toothCount; i++) {
+          const tx = -w / 2 + 5 + ((w - 10) * i) / Math.max(1, toothCount - 1);
+          const tooth = new THREE.BoxGeometry(3.0, 2.4, 5.2);
+          tooth.translate(tx, -h * 0.45, h * 0.56);
+          parts.push(tooth);
+        }
+      }
+      return mergeNormalized(parts);
     }
     case 'crane_hook': {
-      const stem = new THREE.BoxGeometry(7.6 - insetMm, 12 - insetMm, 7.6 - insetMm);
-      stem.translate(0, 4, 0);
+      const eyeShape = new THREE.Shape();
+      eyeShape.absarc(0, 0, Math.max(2.4, 4.0 - insetMm), 0, Math.PI * 2, false);
+      const eye = createExtrudedWithCounterbores(eyeShape, insetMm === 0 ? [[0, 0]] : [], [], Math.max(2.2, 7.2 - insetMm * 2), {
+        insetMm,
+        curveSegments: insetMm > 0 ? 8 : 16,
+      });
+      eye.translate(0, STUD_PITCH, 0);
+      const neck = new THREE.BoxGeometry(5.2 - insetMm, 8.0, 5.2 - insetMm);
+      neck.translate(0, 3.2, 0);
       const hook = new THREE.TorusGeometry(5.5 - insetMm * 0.5, 1.8 - insetMm * 0.3, 8, 16, Math.PI * 1.45);
       hook.rotateZ(Math.PI * 0.85);
       hook.translate(0, -5, 0);
-      return mergeNormalized([stem, hook]);
+      return mergeNormalized([eye, neck, hook]);
     }
     case 'winch_drum': {
-      const core = new THREE.CylinderGeometry(7.5 - insetMm, 7.5 - insetMm, 18 - insetMm * 2, 16);
-      core.rotateX(Math.PI / 2);
-      const flA = new THREE.CylinderGeometry(12 - insetMm, 12 - insetMm, 2.5, 18);
-      flA.rotateX(Math.PI / 2);
-      flA.translate(0, 0, -9);
+      const coreShape = new THREE.Shape();
+      coreShape.absarc(0, 0, Math.max(4.0, 7.5 - insetMm), 0, Math.PI * 2, false);
+      const core = createExtrudedWithCounterbores(coreShape, [], [[0, 0]], Math.max(6.0, 18 - insetMm * 2), {
+        insetMm,
+        curveSegments: insetMm > 0 ? 10 : 18,
+      });
+      const flShape = new THREE.Shape();
+      flShape.absarc(0, 0, Math.max(6.0, 12.0 - insetMm), 0, Math.PI * 2, false);
+      const flA = createExtrudedWithCounterbores(flShape, [], [[0, 0]], 2.6, {
+        insetMm,
+        curveSegments: insetMm > 0 ? 10 : 20,
+      });
+      flA.translate(0, 0, -9.0);
       const flB = flA.clone();
-      flB.translate(0, 0, 18);
+      flB.translate(0, 0, 18.0);
       return mergeNormalized([core, flA, flB]);
     }
     case 'string_reel': {
@@ -1409,18 +1632,41 @@ export function createSpecialPartGeometry(
       return cord;
     }
     case 'forklift_fork': {
-      const mast = new THREE.BoxGeometry(7.6 - insetMm, 24 - insetMm * 2, 7.6 - insetMm);
-      mast.translate(-20, 4, 0);
+      const mastShape = createRoundedRectShape(7.6 - insetMm, 24 - insetMm * 2, 2.2);
+      const mast = createExtrudedWithCounterbores(
+        mastShape,
+        insetMm === 0
+          ? [
+              [0, STUD_PITCH],
+              [0, -STUD_PITCH],
+            ]
+          : [],
+        [],
+        Math.max(2.2, 7.6 - insetMm),
+        { insetMm, curveSegments: insetMm > 0 ? 8 : 16 },
+      );
+      mast.translate(-20, 0, 0);
       const tine = new THREE.BoxGeometry(48 - insetMm * 2, 3.6 - insetMm, 7.6 - insetMm);
       tine.translate(4, -6, 0);
       return mergeNormalized([mast, tine]);
     }
     case 'dozer_blade': {
       const w = 15 * STUD_PITCH - insetMm * 2;
-      const blade = new THREE.BoxGeometry(w, 36 - insetMm * 2, 6 - insetMm);
+      const blade = new THREE.BoxGeometry(w, 36 - insetMm * 2, 5.2 - insetMm);
       const lip = new THREE.BoxGeometry(w, 5, 12);
       lip.translate(0, -16, 4);
-      return mergeNormalized([blade, lip]);
+      const parts: THREE.BufferGeometry[] = [blade, lip];
+      if (insetMm === 0) {
+        const earShape = new THREE.Shape();
+        earShape.absarc(0, 0, 4.0, 0, Math.PI * 2, false);
+        for (const c of def.connectors) {
+          if (c.type !== 'PIN_HOLE') continue;
+          const e = createExtrudedWithCounterbores(earShape, [[0, 0]], [], 7.6, { insetMm: 0, curveSegments: 16 });
+          e.translate(c.localPosition[0], c.localPosition[1], c.localPosition[2]);
+          parts.push(e);
+        }
+      }
+      return mergeNormalized(parts);
     }
     case 'outrigger_foot': {
       const pad = new THREE.BoxGeometry(20 - insetMm * 2, 4.5 - insetMm, 20 - insetMm * 2);

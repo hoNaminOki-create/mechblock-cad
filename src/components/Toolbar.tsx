@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
   Box,
   Camera,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   FolderOpen,
   GitCommitHorizontal,
   Grid3X3,
+  Layers,
   Link2,
   Magnet,
   MousePointer2,
@@ -42,6 +44,8 @@ export function Toolbar() {
   const activePresetId = useCadStore((s) => s.activePresetId);
   const movingInstanceId = useCadStore((s) => s.movingInstanceId);
   const interferenceEnabled = useCadStore((s) => s.interferenceEnabled);
+  const gravityEnabled = useCadStore((s) => s.gravityEnabled);
+  const partCount = useCadStore((s) => Object.keys(s.parts).length);
   const showEdges = useCadStore((s) => s.showEdges);
   const showFloor = useCadStore((s) => s.showFloor);
   const showJointOrigins = useCadStore((s) => s.showJointOrigins);
@@ -58,6 +62,8 @@ export function Toolbar() {
   const toggleLeftPanel = useCadStore((s) => s.toggleLeftPanel);
   const toggleRightPanel = useCadStore((s) => s.toggleRightPanel);
   const toggleInterference = useCadStore((s) => s.toggleInterference);
+  const toggleGravity = useCadStore((s) => s.toggleGravity);
+  const snapAssemblyToFloor = useCadStore((s) => s.snapAssemblyToFloor);
   const toggleShowEdges = useCadStore((s) => s.toggleShowEdges);
   const toggleShowFloor = useCadStore((s) => s.toggleShowFloor);
   const toggleShowJointOrigins = useCadStore((s) => s.toggleShowJointOrigins);
@@ -259,6 +265,42 @@ export function Toolbar() {
                 <span className="font-mono text-[10px] font-semibold">
                   {autoPinJoinEnabled ? 'ON' : 'OFF'}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleGravity}
+                title="物理エンジンなし: 非駆動フリーヒンジの垂れ下がり・非固定パーツの床接地"
+                className={`w-full flex items-center justify-between px-2 py-1.5 rounded border cursor-pointer ${
+                  gravityEnabled
+                    ? 'bg-blue-50 text-blue-700 border-blue-300'
+                    : 'bg-neutral-50 text-neutral-600 border-neutral-200'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                  <span>簡易重力 (Lv.1)</span>
+                </span>
+                <span className="font-mono text-[10px] font-semibold">
+                  {gravityEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={partCount === 0}
+                onClick={() => {
+                  snapAssemblyToFloor();
+                  setViewMenuOpen(false);
+                }}
+                title="モデル全体の最下点を床面 (Y=-24.06mm) に合わせて接地"
+                className="w-full flex items-center justify-between px-2 py-1.5 rounded border bg-neutral-50 hover:bg-neutral-100 text-neutral-700 border-neutral-200 disabled:opacity-40 cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>床に接地スナップ</span>
+                </span>
+                <span className="font-mono text-[10px] text-neutral-500">Y=-24</span>
               </button>
 
               <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 px-1 pt-1">

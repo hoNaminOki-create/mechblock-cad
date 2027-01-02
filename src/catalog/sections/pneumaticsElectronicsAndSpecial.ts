@@ -136,10 +136,11 @@ export const PNEUMATICS_ELECTRONICS_AND_SPECIAL_PARTS: PartDefinition[] = [
   },
   {
     id: 'pneumatic_switch',
-    name: 'ニューマチックスイッチ（バルブ・ピン穴付き）',
+    name: 'ニューマチックスイッチ（バルブ・ピン穴付き・4694）',
     category: 'electronics',
     lengthStuds: 3,
     catalogNumber: 355,
+    designId: '4694',
     subcategory: SUB_PNEU,
     connectors: [
       pinHole('mount_0', '固定穴 #1', [-STUD_PITCH, 0, 0]),

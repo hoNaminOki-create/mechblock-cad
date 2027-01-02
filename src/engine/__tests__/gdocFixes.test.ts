@@ -14,7 +14,17 @@ import {
 } from '../../catalog/partsCatalog';
 import { autoJoinNearbyFasteners } from '../autoJoin';
 import { areConnectorsCompatible } from '../../solver/mateSolver';
-import { getPartAccentMeshes, getPartEdgesGeometry, getPartGeometry } from '../../scene/partGeometries';
+import {
+  getPartAccentMeshes,
+  getPartCollisionGeometry,
+  getPartEdgesGeometry,
+  getPartGeometry,
+} from '../../scene/partGeometries';
+import {
+  applySimpleGravityPass,
+  computeAssemblyMinY,
+  STUDIO_FLOOR_Y,
+} from '../simpleGravity';
 import {
   clearLiveMotionFrame,
   liveMotionBridge,
@@ -718,7 +728,7 @@ describe('Google Doc part & spec fixes verification', () => {
       expect(def.connectors.some((c) => technicTypes.has(c.type))).toBe(false);
     }
     expect(PARTS_CATALOG.plate_1x2_pin_hole_18677.category).toBe('brick');
-    expect(PARTS_CATALOG.beacon_light_58176.category).toBe('brick');
+    expect(PARTS_CATALOG.beacon_light_58176.category).toBe('system');
   });
 
   it('blocks power/rotation transmission across friction pin joints while allowing smooth pins', () => {
@@ -2094,5 +2104,168 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(useCadStore.getState().isPlaying).toBe(false);
     expect(useCadStore.getState().motionTimeSec).toBeCloseTo(afterImport.motionTimelineDurationSec, 3);
     clearLiveMotionFrame();
+  });
+
+  it('implements Level-1 simple gravity: floor grounding snap, free-hinge droop, and ungrounded component settlement', () => {
+    const store = useCadStore.getState();
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+
+    // 1. snapAssemblyToFloor shifts a floating beam flush to STUDIO_FLOOR_Y
+    store.addRootPart('beam_5L', '#6C6E68', [0, 30, 0]);
+    const baseId = useCadStore.getState().selectedInstanceId!;
+    store.snapAssemblyToFloor();
+    let st = useCadStore.getState();
+    const minAfterSnap = computeAssemblyMinY(st.parts, st.computedAssembly.solvedScene);
+    expect(minAfterSnap).not.toBeNull();
+    expect(minAfterSnap!).toBeCloseTo(STUDIO_FLOOR_Y, 2);
+
+    // 2. Free smooth-pin revolute beam droops toward -Y when gravityEnabled is true
+    store.attachPartToConnector(baseId, 'hole_4', 'pin_2L_smooth', '#A0A5A9', {
+      myConnectorId: 'pin_a',
+      jointType: 'revolute',
+    });
+    const smoothPinId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(smoothPinId, 'pin_b', 'beam_7L', '#C91A09', {
+      myConnectorId: 'hole_0',
+      jointType: 'revolute',
+      angleOffset: 0, // horizontal initially (+X)
+    });
+    const freeArmId = useCadStore.getState().selectedInstanceId!;
+
+    // Friction-pin beam must NOT droop under simple gravity
+    store.attachPartToConnector(baseId, 'hole_0', 'pin_2L', '#1B2A34', {
+      myConnectorId: 'pin_a',
+      jointType: 'rigid',
+    });
+    const fricPinId = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(fricPinId, 'pin_b', 'beam_7L', '#0055BF', {
+      myConnectorId: 'hole_0',
+      jointType: 'revolute',
+      angleOffset: 0,
+    });
+    const fricArmId = useCadStore.getState().selectedInstanceId!;
+
+    // Ungrounded floating part settles down onto STUDIO_FLOOR_Y
+    store.addRootPart('beam_3L', '#F2CD37', [80, 40, 0]);
+    const floatId = useCadStore.getState().selectedInstanceId!;
+    useCadStore.setState((s) => ({
+      parts: {
+        ...s.parts,
+        [floatId]: { ...s.parts[floatId], grounded: false },
+      },
+    }));
+
+    st = useCadStore.getState();
+    const res = applySimpleGravityPass(st.parts, PARTS_CATALOG, st.computedAssembly, {
+      floorY: STUDIO_FLOOR_Y,
+    });
+    const pivotY = res.solvedScene[smoothPinId].connectors.pin_b.worldPosition[1];
+    const freeTipY = res.solvedScene[freeArmId].connectors.hole_6.worldPosition[1];
+    // Free smooth-pin arm droops straight down (~-48mm below pivot)
+    expect(freeTipY).toBeLessThan(pivotY - 40);
+
+    const fricPivotY = res.solvedScene[fricPinId].connectors.pin_b.worldPosition[1];
+    const fricTipY = res.solvedScene[fricArmId].connectors.hole_6.worldPosition[1];
+    // Friction-pin arm stays horizontal
+    expect(Math.abs(fricTipY - fricPivotY)).toBeLessThan(0.5);
+
+    const floatMinY = computeAssemblyMinY(st.parts, res.solvedScene, [floatId]);
+    expect(floatMinY!).toBeCloseTo(STUDIO_FLOOR_Y, 2);
+
+    // Store toggleGravity flips state cleanly
+    store.toggleGravity();
+    expect(useCadStore.getState().gravityEnabled).toBe(true);
+    store.toggleGravity();
+    expect(useCadStore.getState().gravityEnabled).toBe(false);
+  });
+
+  it('applies all 7 Google Doc parts fixes and adds 18939 turntable family & 18942 gear rack', () => {
+    const listIds = new Set(PARTS_LIST.map((p) => p.id));
+
+    // 2. triangle_thin (2905): 6 holes (no center [0,0,0] hole) + dual open cutout windows
+    const tri = PARTS_CATALOG.triangle_thin;
+    expect(tri.designId).toBe('2905');
+    expect(tri.connectors).toHaveLength(6);
+    expect(
+      tri.connectors.some(
+        (c) => Math.abs(c.localPosition[0]) < 0.1 && Math.abs(c.localPosition[1]) < 0.1,
+      ),
+    ).toBe(false);
+    const triGeom = getPartGeometry('triangle_thin');
+    expect(triGeom.attributes.position.count).toBeGreaterThan(0);
+    // Verify hanger cutout windows are open (no triangles inside x in [4.5..7.5], y in [-3.2..-1.8])
+    const tPos = triGeom.attributes.position;
+    let windowHits = 0;
+    for (let i = 0; i < tPos.count; i += 3) {
+      const mx = (tPos.getX(i) + tPos.getX(i + 1) + tPos.getX(i + 2)) / 3;
+      const my = (tPos.getY(i) + tPos.getY(i + 1) + tPos.getY(i + 2)) / 3;
+      if (Math.abs(mx) > 4.5 && Math.abs(mx) < 7.5 && my > -3.2 && my < -1.8) {
+        windowHits++;
+      }
+    }
+    expect(windowHits).toBe(0);
+
+    // 3. crank_cam (6575): thin ~4mm eccentric cam with designId 6575
+    const cam = PARTS_CATALOG.crank_cam;
+    expect(cam.designId).toBe('6575');
+    const camGeom = getPartGeometry('crank_cam');
+    camGeom.computeBoundingBox();
+    const camDepth = camGeom.boundingBox!.max.z - camGeom.boundingBox!.min.z;
+    expect(camDepth).toBeGreaterThan(3.0);
+    expect(camDepth).toBeLessThan(5.0);
+    expect(PARTS_CATALOG.engine_camshaft.designId).toBeUndefined();
+
+    // 4. brick_1x2_vertical_axle removed from PARTS_LIST but kept in PARTS_CATALOG as legacy
+    expect(listIds.has('brick_1x2_vertical_axle')).toBe(false);
+    expect(PARTS_CATALOG.brick_1x2_vertical_axle).toBeDefined();
+
+    // 5. beacon_light_58176 classified under system (通常パーツ)
+    expect(PARTS_CATALOG.beacon_light_58176.category).toBe('system');
+    expect(PARTS_CATALOG.beacon_light_58176.subcategory).toBe('通常パーツ');
+
+    // 6. axle_5_5L_stop (32209): stop collar positioned at 1L from short end (~z=-13.2mm, NOT z=0)
+    const axleGeom = getPartGeometry('axle_5_5L_stop');
+    const aPos = axleGeom.attributes.position;
+    let maxRAtStop = 0;
+    let maxRAtCenter = 0;
+    for (let i = 0; i < aPos.count; i++) {
+      const r = Math.hypot(aPos.getX(i), aPos.getY(i));
+      const z = aPos.getZ(i);
+      if (Math.abs(z - -13.2) < 1.5) maxRAtStop = Math.max(maxRAtStop, r);
+      if (Math.abs(z) < 1.5) maxRAtCenter = Math.max(maxRAtCenter, r);
+    }
+    expect(maxRAtStop).toBeGreaterThan(2.9);
+    expect(maxRAtCenter).toBeLessThan(2.6);
+
+    // 7. 18939 turntable family & 18942 gear rack registered with valid BVH geometries
+    for (const id of [
+      'turntable_60T_base_18939',
+      'turntable_60T_18938',
+      'gear_rack_1x14x2_18942',
+    ] as const) {
+      expect(listIds.has(id)).toBe(true);
+      const col = getPartCollisionGeometry(id);
+      expect(col.boundsTree).toBeDefined();
+      expect(col.attributes.position.count).toBeGreaterThan(0);
+    }
+    expect(PARTS_CATALOG.turntable_60T_base_18939.connectors.filter((c) => c.id.startsWith('mount_'))).toHaveLength(8);
+    expect(PARTS_CATALOG.turntable_60T_18938.connectors.filter((c) => c.id.startsWith('mount_'))).toHaveLength(8);
+    expect(PARTS_CATALOG.gear_rack_1x14x2_18942.connectors.filter((c) => c.type === 'AXLE_HOLE')).toHaveLength(4);
+    expect(PARTS_CATALOG.gear_rack_1x14x2_18942.connectors.filter((c) => c.type === 'PIN_HOLE')).toHaveLength(7);
+
+    // 18939 base & 18938 top mate coaxially as a revolute joint
+    const store = useCadStore.getState();
+    store.clearScene();
+    store.setAutoPinJoinEnabled(false);
+    store.addRootPart('turntable_60T_base_18939', '#A0A5A9', [0, 0, 0]);
+    const baseTt = useCadStore.getState().selectedInstanceId!;
+    store.attachPartToConnector(baseTt, 'turntable_axis', 'turntable_60T_18938', '#1B2A34', {
+      myConnectorId: 'center',
+      jointType: 'revolute',
+    });
+    const topTt = useCadStore.getState().selectedInstanceId!;
+    expect(useCadStore.getState().parts[topTt].parentConnection?.jointType).toBe('revolute');
+    expect(useCadStore.getState().computedAssembly.warnings).toEqual([]);
   });
 });

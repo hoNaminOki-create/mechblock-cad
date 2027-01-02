@@ -30,18 +30,18 @@ const BEAM_SPECS: ParametricPartSpec[] = [
   { kind: 'straight_beam', lengthStuds: 7, flipFlop: true, id: 'beam_flipflop_7L', name: 'リフトアーム 1 x 7 交互穴', catalogNumber: 16, designId: '2391', subcategory: SUB_BEAM_THICK },
 
   // 2. ビーム / リフトアーム（薄型・Thin） #19 - #34
-  { kind: 'straight_beam', lengthStuds: 2, thin: true, axleHoleIndices: [0, 1], id: 'beam_2L_thin', name: 'リフトアーム 1 x 2 薄型（十字穴×2）', catalogNumber: 20, subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 2, thin: true, axleHoleIndices: [0, 1], id: 'beam_2L_thin', name: 'リフトアーム 1 x 2 薄型（十字穴×2）', catalogNumber: 20, designId: '41677', subcategory: SUB_BEAM_THIN },
   { kind: 'straight_beam', lengthStuds: 3, thin: true, axleHoleIndices: [0, 2], id: 'beam_3L_thin', name: 'リフトアーム 1 x 3 薄型（両端十字穴・6632）', catalogNumber: 23, designId: '6632', elementId: '4107828', elementIdsByColor: { BLK: '4107828' }, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 4, thin: true, axleHoleIndices: [0, 3], id: 'beam_4L_thin', name: 'リフトアーム 1 x 4 薄型（両端十字穴）', catalogNumber: 24, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 5, thin: true, axleHoleIndices: [0, 4], id: 'beam_5L_thin', name: 'リフトアーム 1 x 5 薄型（両端十字穴）', catalogNumber: 26, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 6, thin: true, id: 'beam_6L_thin', name: 'リフトアーム 1 x 6 薄型（丸穴×6）', catalogNumber: 27, subcategory: SUB_BEAM_THIN },
-  { kind: 'straight_beam', lengthStuds: 7, thin: true, id: 'beam_7L_thin', name: 'リフトアーム 1 x 7 薄型（丸穴×7）', catalogNumber: 28, subcategory: SUB_BEAM_THIN },
-  { kind: 'bent_beam', id: 'beam_3x3_thin_L', name: 'リフトアーム 1 x 3 x 3 薄型 L字', armAStuds: 3, armBStuds: 3, angleDeg: 90, thin: true, axleHoleIndices: [0, 2, 4], catalogNumber: 30, subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 4, thin: true, axleHoleIndices: [0, 3], id: 'beam_4L_thin', name: 'リフトアーム 1 x 4 薄型（両端十字穴）', catalogNumber: 24, designId: '32449', subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 5, thin: true, axleHoleIndices: [0, 4], id: 'beam_5L_thin', name: 'リフトアーム 1 x 5 薄型（両端十字穴）', catalogNumber: 26, designId: '11478', subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 5, thin: true, id: 'beam_5L_thin_32017', name: 'リフトアーム 1 x 5 薄型（丸穴×5・32017）', catalogNumber: 500, designId: '32017', subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 6, thin: true, id: 'beam_6L_thin', name: 'リフトアーム 1 x 6 薄型（丸穴×6）', catalogNumber: 27, designId: '32063', subcategory: SUB_BEAM_THIN },
+  { kind: 'straight_beam', lengthStuds: 7, thin: true, id: 'beam_7L_thin', name: 'リフトアーム 1 x 7 薄型（丸穴×7）', catalogNumber: 28, designId: '32065', subcategory: SUB_BEAM_THIN },
+  { kind: 'bent_beam', id: 'beam_3x3_thin_L', name: 'リフトアーム 1 x 3 x 3 薄型 L字', armAStuds: 3, armBStuds: 3, angleDeg: 90, thin: true, axleHoleIndices: [0, 2, 4], catalogNumber: 30, designId: '32056', subcategory: SUB_BEAM_THIN },
   // #32 is custom triangle_thin
 
   // 3. ビーム / リフトアーム（角度付き・L字・T字） #35 - #46
   { kind: 'bent_beam', id: 'beam_2x4_L', name: 'リフトアーム L字 2 x 4 厚型', armAStuds: 4, armBStuds: 2, angleDeg: 90, axleHoleIndices: [3], catalogNumber: 35, designId: '32140', elementId: '4112287', elementIdsByColor: { BLK: '4112287', ORG: '4508664' }, subcategory: SUB_BEAM_BENT },
-  { kind: 'bent_beam', id: 'beam_2x3_L_oval', name: 'リフトアーム 2 x 3 - L型 (71708)', armAStuds: 3, armBStuds: 2, angleDeg: 90, catalogNumber: 469, designId: '71708', subcategory: SUB_BEAM_BENT },
   { kind: 'bent_beam', id: 'beam_3x5_L', name: 'リフトアーム L字 3 x 5 厚型', armAStuds: 5, armBStuds: 3, angleDeg: 90, catalogNumber: 36, designId: '32526', subcategory: SUB_BEAM_BENT },
   // #37 is custom beam_3x3_T
   { kind: 'bent_beam', id: 'beam_4x4_bent', name: 'リフトアーム ベント 1 x 7（4-4 角度付き）', armAStuds: 4, armBStuds: 4, angleDeg: 53.13, axleHoleIndices: [0, 6], catalogNumber: 38, designId: '32348', subcategory: SUB_BEAM_BENT },
@@ -117,8 +117,7 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
       pinHole('hole_2', '底辺中央穴', [0, -STUD_PITCH, 0]),
       pinHole('hole_3', '底辺穴 #4', [STUD_PITCH, -STUD_PITCH, 0]),
       pinHole('hole_4', '右頂点穴', [2 * STUD_PITCH, -STUD_PITCH, 0]),
-      pinHole('hole_5', '中央穴', [0, 0, 0]),
-      pinHole('hole_6', '上頂点穴', [0, STUD_PITCH, 0]),
+      pinHole('hole_5', '上頂点穴', [0, STUD_PITCH, 0]),
     ],
     geometrySpec: { kind: 'triangle_beam', thin: true },
   },
@@ -140,27 +139,106 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
     ],
     geometrySpec: { kind: 't_beam' },
   },
-  // #41
+  // #41 (32009.dat: 7 holes along long arm, 45° diagonal jump (+2,+2), 3 holes along upper arm)
   {
     id: 'beam_double_bent_11_5',
-    name: 'リフトアーム ベント 1 x 11.5（ダブルベント）',
+    name: 'リフトアーム ベント 1 x 11.5（ダブルベント・32009）',
     category: 'beam',
     lengthStuds: 12,
     catalogNumber: 41,
     designId: '32009',
     subcategory: SUB_BEAM_BENT,
     connectors: [
-      axleHole('hole_0', '端アクスル穴 #1', [-4 * STUD_PITCH, 0, 0]),
-      pinHole('hole_1', '横穴 #2', [-3 * STUD_PITCH, 0, 0]),
-      pinHole('hole_2', '横穴 #3', [-2 * STUD_PITCH, 0, 0]),
-      pinHole('hole_3', '横穴 #4', [-STUD_PITCH, 0, 0]),
-      pinHole('hole_4', '中央ベント穴 #5', [0, 0, 0]),
-      pinHole('hole_5', '斜め穴 #6', [0.8 * STUD_PITCH, 0.6 * STUD_PITCH, 0]),
-      pinHole('hole_6', '斜め穴 #7', [1.6 * STUD_PITCH, 1.2 * STUD_PITCH, 0]),
-      pinHole('hole_7', '縦穴 #8', [1.6 * STUD_PITCH, 2.2 * STUD_PITCH, 0]),
-      axleHole('hole_8', '端アクスル穴 #9', [1.6 * STUD_PITCH, 3.2 * STUD_PITCH, 0]),
+      axleHole('hole_0', '端アクスル穴 #1', [-6 * STUD_PITCH, 0, 0]),
+      pinHole('hole_1', '横穴 #2', [-5 * STUD_PITCH, 0, 0]),
+      pinHole('hole_2', '横穴 #3', [-4 * STUD_PITCH, 0, 0]),
+      pinHole('hole_3', '横穴 #4', [-3 * STUD_PITCH, 0, 0]),
+      pinHole('hole_4', '横穴 #5', [-2 * STUD_PITCH, 0, 0]),
+      pinHole('hole_5', '横穴 #6', [-1 * STUD_PITCH, 0, 0]),
+      pinHole('hole_6', '中央ベント穴 #7', [0, 0, 0]),
+      pinHole('hole_7', '上ベント穴 #8', [2 * STUD_PITCH, 2 * STUD_PITCH, 0]),
+      pinHole('hole_8', '上横穴 #9', [3 * STUD_PITCH, 2 * STUD_PITCH, 0]),
+      axleHole('hole_9', '端アクスル穴 #10', [4 * STUD_PITCH, 2 * STUD_PITCH, 0]),
     ],
     geometrySpec: { kind: 'double_bent_beam' },
+  },
+  // Authentic LEGO 71708 (71708.dat): Thick 2x3 L-shape quarter ellipse
+  {
+    id: 'beam_2x3_L_oval',
+    name: 'リフトアーム 2 x 3 厚型 1/4楕円（71708）',
+    category: 'beam',
+    lengthStuds: 3,
+    catalogNumber: 469,
+    designId: '71708',
+    subcategory: SUB_BEAM_BENT,
+    connectors: [
+      axleHole('hole_0', '角十字穴', [0, 0, 0]),
+      pinHole('hole_1', '短辺ピン穴', [STUD_PITCH, 0, 0]),
+      pinHole('hole_2', '長辺ピン穴 #1', [0, STUD_PITCH, 0]),
+      pinHole('hole_3', '長辺ピン穴 #2', [0, 2 * STUD_PITCH, 0]),
+    ],
+    geometrySpec: { kind: 'quarter_ellipse_beam', armAStuds: 2, armBStuds: 3, thin: false },
+  },
+  // Authentic LEGO 80286 (80286.dat): Thick 2x5 L-shape quarter ellipse
+  {
+    id: 'beam_2x5_quarter_thick',
+    name: 'リフトアーム 2 x 5 厚型 1/4楕円（80286）',
+    category: 'beam',
+    lengthStuds: 5,
+    catalogNumber: 501,
+    designId: '80286',
+    subcategory: SUB_BEAM_BENT,
+    connectors: [
+      axleHole('hole_0', '角十字穴', [0, 0, 0]),
+      pinHole('hole_1', '短辺ピン穴', [STUD_PITCH, 0, 0]),
+      pinHole('hole_2', '長辺ピン穴 #1', [0, STUD_PITCH, 0]),
+      pinHole('hole_3', '長辺ピン穴 #2', [0, 2 * STUD_PITCH, 0]),
+      pinHole('hole_4', '長辺ピン穴 #3', [0, 3 * STUD_PITCH, 0]),
+      pinHole('hole_5', '長辺端ピン穴', [0, 4 * STUD_PITCH, 0]),
+    ],
+    geometrySpec: { kind: 'quarter_ellipse_beam', armAStuds: 2, armBStuds: 5, thin: false },
+  },
+  // Authentic LEGO 99773 (99773.dat): Thin 3x5 Triangle Type 2
+  {
+    id: 'beam_triangle_3x5_thin_v2',
+    name: 'リフトアーム 3 x 5 薄型 トライアングル Type 2（99773）',
+    category: 'beam',
+    lengthStuds: 5,
+    catalogNumber: 502,
+    designId: '99773',
+    subcategory: SUB_BEAM_THIN,
+    connectors: [
+      axleHole('hole_0', '左頂点十字穴', [-2 * STUD_PITCH, -STUD_PITCH, 0]),
+      pinHole('hole_1', '底辺穴 #2', [-STUD_PITCH, -STUD_PITCH, 0]),
+      pinHole('hole_2', '底辺中央穴', [0, -STUD_PITCH, 0]),
+      pinHole('hole_3', '底辺穴 #4', [STUD_PITCH, -STUD_PITCH, 0]),
+      axleHole('hole_4', '右頂点十字穴', [2 * STUD_PITCH, -STUD_PITCH, 0]),
+      pinHole('hole_5', '上頂点ピン穴', [0, STUD_PITCH, 0]),
+    ],
+    geometrySpec: { kind: 'triangle_beam', thin: true, variant: 'cutout_v2' },
+  },
+  // Authentic LEGO 32125 (32125.dat): 3-Blade Rotor Hub
+  {
+    id: 'beam_3_blade_rotor_32125',
+    name: 'テクニック 3ブレード ローターハブ（32125）',
+    category: 'beam',
+    lengthStuds: 5,
+    catalogNumber: 503,
+    designId: '32125',
+    subcategory: SUB_FRAME,
+    connectors: [
+      axleHole('center', '中心十字穴', [0, 0, 0]),
+      ...[0, 1, 2].flatMap((arm) => {
+        const ang = (arm * Math.PI * 2) / 3;
+        const c = Math.cos(ang);
+        const s = Math.sin(ang);
+        return [
+          pinHole(`arm_${arm}_0`, `アーム${arm + 1} 内側穴`, [c * 1.5 * STUD_PITCH, s * 1.5 * STUD_PITCH, 0]),
+          pinHole(`arm_${arm}_1`, `アーム${arm + 1} 外側穴`, [c * 2.5 * STUD_PITCH, s * 2.5 * STUD_PITCH, 0]),
+        ];
+      }),
+    ],
+    geometrySpec: { kind: 'rotor_3blade_32125' },
   },
   // #54
   {
@@ -184,19 +262,20 @@ const CUSTOM_BEAMS_AND_FRAMES: PartDefinition[] = [
     ],
     geometrySpec: { kind: 'h_frame', rows: 5 },
   },
-  // #61
+  // #61 (Authentic LEGO 6575 Technic Cam: thin 4mm eccentric cam lobe)
   {
     id: 'crank_cam',
-    name: 'カム（Cam）3L',
+    name: 'テクニック カム（6575）',
     category: 'frame',
-    lengthStuds: 3,
+    lengthStuds: 2,
     catalogNumber: 61,
+    designId: '6575',
     subcategory: SUB_FRAME,
     connectors: [
       axleHole('axle_center', '中心アクスル穴', [-STUD_PITCH / 2, 0, 0]),
       pinHole('pin_offset', '偏心ピン穴', [STUD_PITCH / 2, 0, 0]),
     ],
-    geometrySpec: { kind: 'crank_cam' },
+    geometrySpec: { kind: 'crank_cam', thin: true },
   },
   // #62
   {

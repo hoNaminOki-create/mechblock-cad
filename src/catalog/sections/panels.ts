@@ -11,6 +11,7 @@ function makeCurvedPanel(
   heightStuds: number,
   catalogNumber: number,
   holeCount = 4,
+  designId?: string,
 ): PartDefinition {
   const halfW = ((widthStuds - 1) / 2) * STUD_PITCH;
   const y = -((heightStuds - 1) / 2) * STUD_PITCH;
@@ -26,6 +27,7 @@ function makeCurvedPanel(
     category: 'panel',
     lengthStuds: widthStuds,
     catalogNumber,
+    ...(designId ? { designId } : {}),
     subcategory: SUB_PANEL,
     connectors,
     geometrySpec: { kind: 'curved_panel', widthStuds, heightStuds },
@@ -38,6 +40,7 @@ function makeFlatPanel(
   widthStuds: number,
   heightStuds: number,
   catalogNumber: number,
+  designId?: string,
 ): PartDefinition {
   const halfW = ((widthStuds - 1) / 2) * STUD_PITCH;
   const halfH = ((heightStuds - 1) / 2) * STUD_PITCH;
@@ -54,6 +57,7 @@ function makeFlatPanel(
     category: 'panel',
     lengthStuds: widthStuds,
     catalogNumber,
+    ...(designId ? { designId } : {}),
     subcategory: SUB_PANEL,
     connectors: coords.map(([x, y], i) => pinHole(`hole_${i}`, `固定穴 #${i + 1}`, [x, y, 0])),
     geometrySpec: { kind: 'panel', widthStuds, heightStuds },
@@ -94,6 +98,7 @@ function makeFairing(
   heightStuds: number,
   side: 'L' | 'R',
   catalogNumber: number,
+  designId?: string,
 ): PartDefinition {
   const halfW = ((widthStuds - 1) / 2) * STUD_PITCH;
   return {
@@ -102,6 +107,7 @@ function makeFairing(
     category: 'panel',
     lengthStuds: widthStuds,
     catalogNumber,
+    ...(designId ? { designId } : {}),
     subcategory: SUB_PANEL,
     connectors: [
       pinHole('hole_0', 'マウント穴 A', [-halfW * 0.7, 0, 0]),
@@ -118,6 +124,7 @@ function makeWheelArch(
   heightStuds: number,
   variant: 'round' | 'angular',
   catalogNumber: number,
+  designId?: string,
 ): PartDefinition {
   const halfW = ((widthStuds - 1) / 2) * STUD_PITCH;
   return {
@@ -126,6 +133,7 @@ function makeWheelArch(
     category: 'panel',
     lengthStuds: widthStuds,
     catalogNumber,
+    ...(designId ? { designId } : {}),
     subcategory: SUB_PANEL,
     connectors: [
       pinHole('hole_l', '左端マウント穴', [-halfW, -0.5 * STUD_PITCH, 0]),
@@ -138,16 +146,17 @@ function makeWheelArch(
 
 export const PANELS_PARTS: PartDefinition[] = [
   // 15. パネル・外装（カーブ・フラット・フェアリング） #301 - #345
-  makeCurvedPanel('panel_curved_3x11', 'カーブパネル 3 x 11（ピン穴×10）', 11, 3, 301, 5),
+  makeCurvedPanel('panel_curved_3x13', 'カーブパネル 3 x 13（18944）', 13, 3, 525, 5, '18944'),
+  makeCurvedPanel('panel_curved_3x11', 'カーブパネル 3 x 11（ピン穴×10・11954）', 11, 3, 301, 5, '11954'),
   makeCurvedPanel('panel_curved_5x11', 'カーブパネル 5 x 11（ピン穴×10）', 11, 5, 302, 5),
-  makeCurvedPanel('panel_curved_3x7', 'カーブパネル 3 x 7', 7, 3, 303, 4),
-  makeCurvedPanel('panel_curved_3x5', 'カーブパネル 3 x 5', 5, 3, 304, 3),
+  makeCurvedPanel('panel_curved_3x7', 'カーブパネル 3 x 7（24119）', 7, 3, 303, 4, '24119'),
+  makeCurvedPanel('panel_curved_3x5', 'カーブパネル 3 x 5（24116）', 5, 3, 304, 3, '24116'),
   makeCurvedPanel('panel_curved_2x5', 'カーブパネル 2 x 5', 5, 2, 305, 3),
   makeCurvedPanel('panel_curved_2x3', 'カーブパネル 2 x 3（コーナー）', 3, 2, 308, 2),
 
   makeFlatPanel('panel_3x11', 'フラットパネル 3 x 11', 11, 3, 309),
-  makeFlatPanel('panel_5x11', 'フラットパネル 5 x 11', 11, 5, 310),
-  makeFlatPanel('panel_3x7', 'フラットパネル 3 x 7', 7, 3, 311),
+  makeFlatPanel('panel_5x11', 'フラットパネル 5 x 11（64782）', 11, 5, 310, '64782'),
+  makeFlatPanel('panel_3x7', 'フラットパネル 3 x 7（71709）', 7, 3, 311, '71709'),
   makeFlatPanel('panel_3x5', 'フラットパネル 3 x 5', 5, 3, 312),
   makeFlatPanel('panel_2x3', 'フラットパネル 2 x 3', 3, 2, 313),
   makeFlatPanel('panel_5x7', 'フラットパネル 5 x 7', 7, 5, 314),
@@ -159,18 +168,18 @@ export const PANELS_PARTS: PartDefinition[] = [
 
   makeFairing('fairing_1_R', 'フェアリング #1（小・右）', 5, 2, 'R', 322),
   makeFairing('fairing_2_L', 'フェアリング #2（小・左）', 5, 2, 'L', 323),
-  makeFairing('fairing_3_R', 'フェアリング #3（小・ロング・右）', 7, 2, 'R', 324),
-  makeFairing('fairing_4_L', 'フェアリング #4（小・ロング・左）', 7, 2, 'L', 325),
-  makeFairing('fairing_5_R', 'フェアリング #5（大・ロング・右）', 11, 3, 'R', 326),
-  makeFairing('fairing_6_L', 'フェアリング #6（大・ロング・左）', 11, 3, 'L', 327),
+  makeFairing('fairing_3_R', 'フェアリング #3（小・ロング・右・64683）', 7, 2, 'R', 324, '64683'),
+  makeFairing('fairing_4_L', 'フェアリング #4（小・ロング・左・64391）', 7, 2, 'L', 325, '64391'),
+  makeFairing('fairing_5_R', 'フェアリング #5（大・ロング・右・64681）', 11, 3, 'R', 326, '64681'),
+  makeFairing('fairing_6_L', 'フェアリング #6（大・ロング・左・64393）', 11, 3, 'L', 327, '64393'),
   makeFairing('fairing_7_R', 'フェアリング #7（極小・右）', 3, 2, 'R', 328),
   makeFairing('fairing_8_L', 'フェアリング #8（極小・左）', 3, 2, 'L', 329),
   makeFairing('fairing_13_R', 'フェアリング #13（大型カーブ・右）', 9, 3, 'R', 330),
-  makeFairing('fairing_14_L', 'フェアリング #14（大型カーブ・左）', 9, 3, 'L', 331),
-  makeFairing('fairing_17_R', 'フェアリング #17（中型・右）', 7, 3, 'R', 332),
-  makeFairing('fairing_18_L', 'フェアリング #18（中型・左）', 7, 3, 'L', 333),
-  makeFairing('fairing_21_R', 'フェアリング #21（極小カーブ・右）', 5, 2, 'R', 334),
-  makeFairing('fairing_22_L', 'フェアリング #22（極小カーブ・左）', 5, 2, 'L', 335),
+  makeFairing('fairing_14_L', 'フェアリング #14（大型カーブ・左・64680）', 9, 3, 'L', 331, '64680'),
+  makeFairing('fairing_17_R', 'フェアリング #17（中型・右・64392）', 7, 3, 'R', 332, '64392'),
+  makeFairing('fairing_18_L', 'フェアリング #18（中型・左・64682）', 7, 3, 'L', 333, '64682'),
+  makeFairing('fairing_21_R', 'フェアリング #21（極小カーブ・右・11946）', 5, 2, 'R', 334, '11946'),
+  makeFairing('fairing_22_L', 'フェアリング #22（極小カーブ・左・11947）', 5, 2, 'L', 335, '11947'),
 
   {
     id: 'panel_plate_1x2x1',
@@ -204,7 +213,7 @@ export const PANELS_PARTS: PartDefinition[] = [
   makeWheelArch('wheel_arch_9x2', 'ホイールアーチ（フェンダー）9 x 2（小）', 9, 2, 'round', 338),
   makeWheelArch('wheel_arch_11x3', 'ホイールアーチ（フェンダー）11 x 3（中）', 11, 3, 'round', 339),
   makeWheelArch('wheel_arch_13x2', 'ホイールアーチ（フェンダー）13 x 2（中・角型）', 13, 2, 'angular', 340),
-  makeWheelArch('wheel_arch_15x2', 'ホイールアーチ（フェンダー）15 x 2（大・スポーツカー用）', 15, 2, 'round', 341),
+  makeWheelArch('wheel_arch_15x2', 'ホイールアーチ（フェンダー）15 x 2（大・スポーツカー用・24118）', 15, 2, 'round', 341, '24118'),
   makeWheelArch('wheel_arch_15x3', 'ホイールアーチ（フェンダー）15 x 3（大・SUV用）', 15, 3, 'angular', 342),
 
   {

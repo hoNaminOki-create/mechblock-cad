@@ -13,7 +13,8 @@ import {
   findParallelGearMeshSnap,
   getGearConnectorSpec,
 } from '../engine/gearMesh';
-import { createSet42088PresetParts } from '../engine/buildSet42088';
+import { createSet42088PresetParts, type PresetMotionTimeline } from '../engine/buildSet42088';
+import { applySimpleGravityPass, snapPartsToFloor, STUDIO_FLOOR_Y } from '../engine/simpleGravity';
 import {
   analyzeJointConnection,
   applyDeltaToExtraRoots,
@@ -298,6 +299,7 @@ interface CadState {
 
   // BVH Interference toggle & CAD View options
   interferenceEnabled: boolean;
+  gravityEnabled: boolean;
   showEdges: boolean;
   showFloor: boolean;
   autoPinJoinEnabled: boolean;
@@ -380,6 +382,8 @@ interface CadState {
   updateSelectedPartsColor: (color: string) => void;
   clearStatus: () => void;
   toggleInterference: () => void;
+  toggleGravity: () => void;
+  snapAssemblyToFloor: () => void;
   toggleShowEdges: () => void;
   toggleShowFloor: () => void;
   toggleAutoPinJoin: () => void;
@@ -679,6 +683,7 @@ function resolveValidColorHex(partTypeId: string, desiredColor: string): string 
 function createPresetParts(presetId: PresetId): {
   parts: Record<string, PlacedPart>;
   submodels?: Record<string, SubmodelDefinition>;
+  motionTimeline?: PresetMotionTimeline;
   selectedId: string;
   info: string;
 } {
@@ -1585,31 +1590,42 @@ function computeWithState(
   parts: Record<string, PlacedPart>,
   timeSec = 0,
   lockedInstanceIds?: Set<string>,
+  gravityEnabled = false,
 ): AssemblyComputeResult {
-  return computeAssembly(parts, PARTS_CATALOG, {
+  const res = computeAssembly(parts, PARTS_CATALOG, {
     timeSec,
     seedBranches: true,
     ...(lockedInstanceIds ? { lockedInstanceIds } : {}),
   });
+  return gravityEnabled
+    ? applySimpleGravityPass(parts, PARTS_CATALOG, res, {
+        floorY: STUDIO_FLOOR_Y,
+        lockedInstanceIds,
+      })
+    : res;
 }
 
 function computeMotionFrameForState(
-  state: Pick<CadState, 'parts' | 'motionStudyMode' | 'motionTimelineTracks'>,
+  state: Pick<CadState, 'parts' | 'motionStudyMode' | 'motionTimelineTracks'> & {
+    gravityEnabled?: boolean;
+  },
   timeSec: number,
   prevResult?: AssemblyComputeResult | null,
 ): AssemblyComputeResult {
+  let result: AssemblyComputeResult;
+  let gravityLockedIds: Set<string> | undefined;
   if (state.motionStudyMode === 'timeline') {
     const drivenIds = getDrivenInstanceIdSet(state.parts, PARTS_CATALOG);
     const drivenTracks = state.motionTimelineTracks.filter((t) => drivenIds.has(t.instanceId));
-    return computeTimelineAssembly(
+    gravityLockedIds = new Set(drivenTracks.filter((t) => t.enabled !== false).map((t) => t.instanceId));
+    result = computeTimelineAssembly(
       state.parts,
       drivenTracks,
       timeSec,
       PARTS_CATALOG,
       { prevResult: prevResult ?? null },
     );
-  }
-  if (prevResult && timeSec > 0) {
+  } else if (prevResult && timeSec > 0) {
     const skipWarmIds = new Set<string>();
     for (const [id, p] of Object.entries(state.parts)) {
       const def = PARTS_CATALOG[p.partTypeId];
@@ -1639,14 +1655,26 @@ function computeMotionFrameForState(
       initialStateOverrides: warmOverrides,
       maxIterations: 15,
     });
-    if (warmRes.residualErrorMm <= 0.05) {
-      return warmRes;
-    }
+    result =
+      warmRes.residualErrorMm <= 0.05
+        ? warmRes
+        : computeAssembly(state.parts, PARTS_CATALOG, {
+            timeSec,
+            seedBranches: true,
+          });
+  } else {
+    result = computeAssembly(state.parts, PARTS_CATALOG, {
+      timeSec,
+      seedBranches: true,
+    });
   }
-  return computeAssembly(state.parts, PARTS_CATALOG, {
-    timeSec,
-    seedBranches: true,
-  });
+  if (state.gravityEnabled) {
+    return applySimpleGravityPass(state.parts, PARTS_CATALOG, result, {
+      floorY: STUDIO_FLOOR_Y,
+      lockedInstanceIds: gravityLockedIds,
+    });
+  }
+  return result;
 }
 
 const TRACK_PALETTE = [
@@ -1697,6 +1725,7 @@ export const useCadStore = create<CadState>((set, get) => ({
   motionTimelineExpanded: false,
   selectedMotionTrackId: null,
   interferenceEnabled: true,
+  gravityEnabled: false,
   showEdges: true,
   showFloor: true,
   autoPinJoinEnabled: true,
@@ -2286,6 +2315,66 @@ export const useCadStore = create<CadState>((set, get) => ({
           : '干渉判定を OFF にしました。',
       },
     })),
+
+  toggleGravity: () => {
+    clearLiveMotionFrame();
+    set((s) => {
+      const nextGravity = !s.gravityEnabled;
+      const computed = computeMotionFrameForState(
+        {
+          parts: s.parts,
+          motionStudyMode: s.motionStudyMode,
+          motionTimelineTracks: s.motionTimelineTracks,
+          gravityEnabled: nextGravity,
+        },
+        s.motionTimeSec,
+      );
+      return {
+        gravityEnabled: nextGravity,
+        computedAssembly: computed,
+        isDirty: false,
+        computeVersion: s.computeVersion + 1,
+        statusMessage: {
+          type: 'info',
+          text: nextGravity
+            ? '簡易重力 (Lv.1) をONにしました（フリーヒンジ垂れ下がり・非固定パーツ床接地）。'
+            : '簡易重力 (Lv.1) をOFFにしました。',
+        },
+      };
+    });
+  },
+
+  snapAssemblyToFloor: () => {
+    const state = get();
+    if (Object.keys(state.parts).length === 0) return;
+    clearLiveMotionFrame();
+    state.pushHistorySnapshot();
+    const { parts: shifted, deltaY } = snapPartsToFloor(
+      state.parts,
+      PARTS_CATALOG,
+      state.computedAssembly.solvedScene,
+      STUDIO_FLOOR_Y,
+    );
+    const computed = computeMotionFrameForState(
+      {
+        parts: shifted,
+        motionStudyMode: state.motionStudyMode,
+        motionTimelineTracks: state.motionTimelineTracks,
+        gravityEnabled: state.gravityEnabled,
+      },
+      state.motionTimeSec,
+    );
+    set((s) => ({
+      parts: shifted,
+      computedAssembly: computed,
+      isDirty: false,
+      computeVersion: s.computeVersion + 1,
+      statusMessage: {
+        type: 'success',
+        text: `モデル全体を床面 (Y=${STUDIO_FLOOR_Y.toFixed(2)}mm) に接地スナップしました（ΔY=${deltaY >= 0 ? '+' : ''}${deltaY.toFixed(2)}mm）。`,
+      },
+    }));
+  },
 
   toggleShowEdges: () => set((s) => ({ showEdges: !s.showEdges })),
 
@@ -3279,7 +3368,23 @@ export const useCadStore = create<CadState>((set, get) => ({
     clearLiveMotionFrame();
     get().pushHistorySnapshot();
     const preset = createPresetParts(presetId);
-    const computed = computeWithState(preset.parts, 0);
+    const mt = preset.motionTimeline;
+    const loadedMode: 'driver' | 'timeline' = mt?.mode ?? 'driver';
+    const loadedTracks = mt?.tracks ?? [];
+    const loadedDuration = mt?.durationSec ?? 6;
+    const loadedLoop = mt?.loop ?? true;
+    const loadedExpanded = mt?.expanded ?? false;
+    const loadedPlaybackSpeed = mt?.playbackSpeed ?? 1.0;
+    const loadedSelectedTrackId = mt?.selectedTrackId ?? (loadedTracks[0]?.id ?? null);
+    const computed = computeMotionFrameForState(
+      {
+        parts: preset.parts,
+        motionStudyMode: loadedMode,
+        motionTimelineTracks: loadedTracks,
+        gravityEnabled: get().gravityEnabled,
+      },
+      0,
+    );
     set((s) => ({
       parts: preset.parts,
       submodels: preset.submodels ?? {},
@@ -3297,9 +3402,14 @@ export const useCadStore = create<CadState>((set, get) => ({
       jointDraft: { ...INITIAL_JOINT_DRAFT },
       isPlaying: false,
       motionTimeSec: 0,
-      motionStudyMode: 'driver',
-      motionTimelineTracks: [],
-      selectedMotionTrackId: null,
+      motionStudyMode: loadedMode,
+      motionTimelineTracks: loadedTracks,
+      motionTimelineDurationSec: loadedDuration,
+      motionTimelineLoop: loadedLoop,
+      motionTimelineExpanded: loadedExpanded,
+      playbackSpeed: loadedPlaybackSpeed,
+      selectedMotionTrackId: loadedSelectedTrackId,
+      motionBarOpen: loadedMode === 'timeline' || loadedTracks.length > 0 ? true : s.motionBarOpen,
       dragTarget: null,
       isDirty: false,
       computeVersion: s.computeVersion + 1,
