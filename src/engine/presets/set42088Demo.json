@@ -1,7 +1,7 @@
 {
   "app": "mechblock-cad",
   "version": 2,
-  "exportedAt": "2027-01-02T03:43:42.047Z",
+  "exportedAt": "2027-01-02T05:10:28.434Z",
   "parts": {
     "beam_my27bz2j_13": {
       "instanceId": "beam_my27bz2j_13",
@@ -10,7 +10,7 @@
       "rootTransform": {
         "position": [
           -56,
-          0,
+          -7.746848071371208,
           0
         ],
         "quaternion": [
@@ -2993,12 +2993,12 @@
         "instanceId": "axle_my6vxy71_16",
         "property": "rotation_deg",
         "startSec": 0,
-        "endSec": 4,
+        "endSec": 5,
         "fromValue": 0,
-        "toValue": -1080,
+        "toValue": -1000,
         "easing": "linear",
         "inputMode": "speed",
-        "speedPerSec": -270,
+        "speedPerSec": -200,
         "enabled": true,
         "color": "#dc2626"
       },
@@ -3006,8 +3006,8 @@
         "id": "track_1798861377531_0p7o",
         "instanceId": "pin_my27lci0_31",
         "property": "rotation_deg",
-        "startSec": 2,
-        "endSec": 4,
+        "startSec": 3,
+        "endSec": 5,
         "fromValue": 0,
         "toValue": 40,
         "easing": "linear",

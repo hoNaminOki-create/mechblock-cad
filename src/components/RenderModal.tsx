@@ -8,6 +8,7 @@ import {
   type MotionTrackProperty,
 } from '../engine/motionTimeline';
 import {
+  computeStudioVideoFrame,
   renderStudioImage,
   renderStudioVideo,
   type StudioBackdrop,
@@ -44,6 +45,7 @@ export function RenderModal() {
   const parts = useCadStore((s) => s.parts);
   const solvedScene = useCadStore((s) => s.computedAssembly.solvedScene);
   const storeShowEdges = useCadStore((s) => s.showEdges);
+  const storeGravityEnabled = useCadStore((s) => s.gravityEnabled);
   const rawTimelineTracks = useCadStore((s) => s.motionTimelineTracks);
   const storeTimelineDurationSec = useCadStore((s) => s.motionTimelineDurationSec);
   const addMotionTimelineTrack = useCadStore((s) => s.addMotionTimelineTrack);
@@ -55,10 +57,12 @@ export function RenderModal() {
   const [backdrop, setBackdrop] = useState<StudioBackdrop>('studio_white');
   const [cameraAngle, setCameraAngle] = useState<StudioCameraAngle>('current');
   const [showEdges, setShowEdges] = useState<boolean>(storeShowEdges);
+  const [gravityEnabled, setGravityEnabled] = useState<boolean>(storeGravityEnabled);
   const [shadows, setShadows] = useState<boolean>(true);
   const [physicalTransmission, setPhysicalTransmission] = useState<boolean>(true);
   const [animationMode, setAnimationMode] = useState<StudioVideoAnimation>('motion_turntable');
   const [durationSec, setDurationSec] = useState<number>(5);
+  const [durationInput, setDurationInput] = useState<string>('5');
   const [fps, setFps] = useState<number>(30);
   const [exposure, setExposure] = useState<number>(0.82);
 
@@ -75,16 +79,29 @@ export function RenderModal() {
   const drivenCandidates = getDrivenJointCandidates(parts, PARTS_CATALOG, solvedScene);
   const drivenIdSet = new Set(drivenCandidates.map((c) => c.instanceId));
   const timelineTracks = rawTimelineTracks.filter((t) => drivenIdSet.has(t.instanceId));
+  const maxTrackEndSec = timelineTracks.reduce((max, t) => Math.max(max, t.endSec), 0);
+  const roundedMaxTrackEndSec = Number(maxTrackEndSec.toFixed(1));
+  const safeStoreTimelineDur = Number(
+    Math.max(0.5, Math.min(120, storeTimelineDurationSec)).toFixed(1),
+  );
+
+  const applyDurationValue = (val: number) => {
+    const clamped = Math.max(0.5, Math.min(120, Number(val.toFixed(2))));
+    setDurationSec(clamped);
+    setDurationInput(String(clamped));
+  };
 
   useEffect(() => {
     if (renderModalOpen && !prevOpenRef.current) {
+      setShowEdges(storeShowEdges);
+      setGravityEnabled(storeGravityEnabled);
       if (timelineTracks.length > 0) {
         setAnimationMode((cur) => (cur === 'motion_turntable' ? 'timeline' : cur));
-        setDurationSec(storeTimelineDurationSec);
+        applyDurationValue(storeTimelineDurationSec);
       }
     }
     prevOpenRef.current = renderModalOpen;
-  }, [renderModalOpen, timelineTracks.length, storeTimelineDurationSec]);
+  }, [renderModalOpen, timelineTracks.length, storeTimelineDurationSec, storeShowEdges, storeGravityEnabled]);
 
   useEffect(() => {
     return () => {
@@ -139,7 +156,20 @@ export function RenderModal() {
     try {
       useCadStore.getState().flushLiveMotionToStore();
       const latestState = useCadStore.getState();
-      const result = await renderStudioImage(latestState.parts, latestState.computedAssembly.solvedScene, {
+      const imageSolvedScene =
+        gravityEnabled === latestState.gravityEnabled
+          ? latestState.computedAssembly.solvedScene
+          : computeStudioVideoFrame(
+              latestState.parts,
+              {
+                animationMode: latestState.motionStudyMode === 'timeline' ? 'timeline' : 'motion',
+                timelineTracks:
+                  latestState.motionStudyMode === 'timeline' ? timelineTracks : undefined,
+                gravityEnabled,
+              },
+              latestState.motionTimeSec,
+            ).solvedScene;
+      const result = await renderStudioImage(latestState.parts, imageSolvedScene, {
         width: activeRes.width,
         height: activeRes.height,
         backdrop,
@@ -148,6 +178,7 @@ export function RenderModal() {
         shadows,
         exposure,
         physicalTransmission,
+        gravityEnabled,
       });
       setImagePreviewUrl(result.dataUrl);
     } catch (err) {
@@ -163,6 +194,7 @@ export function RenderModal() {
     setProgress(0);
     const ac = new AbortController();
     abortRef.current = ac;
+    const clampedDuration = Math.max(0.5, Math.min(120, Number.isFinite(durationSec) ? durationSec : 5));
 
     try {
       const result = await renderStudioVideo(
@@ -173,12 +205,13 @@ export function RenderModal() {
           backdrop: effectiveBackdrop,
           cameraAngle,
           animationMode,
-          durationSec,
+          durationSec: clampedDuration,
           fps,
           showEdges,
           shadows,
           exposure,
           physicalTransmission,
+          gravityEnabled,
           timelineTracks,
         },
         (p) => setProgress(p),
@@ -321,7 +354,13 @@ export function RenderModal() {
                   <select
                     value={animationMode}
                     disabled={isRendering}
-                    onChange={(e) => setAnimationMode(e.target.value as StudioVideoAnimation)}
+                    onChange={(e) => {
+                      const nextMode = e.target.value as StudioVideoAnimation;
+                      setAnimationMode(nextMode);
+                      if (nextMode === 'timeline' || nextMode === 'timeline_turntable') {
+                        applyDurationValue(storeTimelineDurationSec);
+                      }
+                    }}
                     className="w-full px-2.5 py-1.5 rounded bg-white border border-neutral-300 text-neutral-900"
                   >
                     <option value="motion_turntable">機構モーション + 360°回転</option>
@@ -332,35 +371,103 @@ export function RenderModal() {
                   </select>
                 </label>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block space-y-1">
-                    <span className="font-semibold text-neutral-800">長さ (秒)</span>
-                    <select
-                      value={durationSec}
-                      disabled={isRendering}
-                      onChange={(e) => setDurationSec(Number(e.target.value))}
-                      className="w-full px-2 py-1.5 rounded bg-white border border-neutral-300 text-neutral-900"
-                    >
-                      <option value={3}>3秒</option>
-                      <option value={5}>5秒</option>
-                      <option value={8}>8秒</option>
-                      <option value={10}>10秒</option>
-                      <option value={12}>12秒</option>
-                      <option value={15}>15秒</option>
-                    </select>
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="font-semibold text-neutral-800">フレームレート</span>
-                    <select
-                      value={fps}
-                      disabled={isRendering}
-                      onChange={(e) => setFps(Number(e.target.value))}
-                      className="w-full px-2 py-1.5 rounded bg-white border border-neutral-300 text-neutral-900"
-                    >
-                      <option value={30}>30 FPS</option>
-                      <option value={60}>60 FPS</option>
-                    </select>
-                  </label>
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <span className="font-semibold text-neutral-800">長さ (秒)</span>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min={0.5}
+                          max={120}
+                          step={0.5}
+                          value={durationInput}
+                          disabled={isRendering}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setDurationInput(raw);
+                            const parsed = Number.parseFloat(raw);
+                            if (Number.isFinite(parsed) && parsed > 0) {
+                              setDurationSec(Math.max(0.5, Math.min(120, parsed)));
+                            }
+                          }}
+                          onBlur={() => {
+                            const parsed = Number.parseFloat(durationInput);
+                            const next = Number.isFinite(parsed) && parsed > 0 ? parsed : durationSec;
+                            applyDurationValue(next);
+                          }}
+                          className="w-full pl-2 pr-6 py-1.5 rounded bg-white border border-neutral-300 text-neutral-900 font-mono"
+                        />
+                        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-500 text-[11px] pointer-events-none">
+                          s
+                        </span>
+                      </div>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="font-semibold text-neutral-800">フレームレート</span>
+                      <select
+                        value={fps}
+                        disabled={isRendering}
+                        onChange={(e) => setFps(Number(e.target.value))}
+                        className="w-full px-2 py-1.5 rounded bg-white border border-neutral-300 text-neutral-900"
+                      >
+                        <option value={30}>30 FPS</option>
+                        <option value={60}>60 FPS</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {showTimelineEditor ? (
+                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                      <span className="text-neutral-500">サジェスト:</span>
+                      <button
+                        type="button"
+                        disabled={isRendering}
+                        onClick={() => applyDurationValue(safeStoreTimelineDur)}
+                        className={`px-1.5 py-0.5 rounded border font-mono cursor-pointer transition-colors ${
+                          Math.abs(durationSec - safeStoreTimelineDur) < 0.05
+                            ? 'bg-red-50 text-red-700 border-red-300 font-semibold'
+                            : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100'
+                        }`}
+                      >
+                        タイムライン長: {safeStoreTimelineDur}s
+                      </button>
+                      {roundedMaxTrackEndSec > 0 &&
+                        Math.abs(roundedMaxTrackEndSec - safeStoreTimelineDur) > 0.05 && (
+                          <button
+                            type="button"
+                            disabled={isRendering}
+                            onClick={() => applyDurationValue(roundedMaxTrackEndSec)}
+                            className={`px-1.5 py-0.5 rounded border font-mono cursor-pointer transition-colors ${
+                              Math.abs(durationSec - roundedMaxTrackEndSec) < 0.05
+                                ? 'bg-red-50 text-red-700 border-red-300 font-semibold'
+                                : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100'
+                            }`}
+                          >
+                            最終クリップ終了: {roundedMaxTrackEndSec}s
+                          </button>
+                        )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1 text-[10px]">
+                      <span className="text-neutral-500">プリセット:</span>
+                      {[3, 5, 10, 15].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={isRendering}
+                          onClick={() => applyDurationValue(sec)}
+                          className={`px-1.5 py-0.5 rounded border font-mono cursor-pointer transition-colors ${
+                            Math.abs(durationSec - sec) < 0.05
+                              ? 'bg-neutral-900 text-white border-neutral-900'
+                              : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-100'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -615,6 +722,16 @@ export function RenderModal() {
                   disabled={isRendering}
                   onChange={(e) => setPhysicalTransmission(e.target.checked)}
                   className="accent-red-600 w-3.5 h-3.5 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-neutral-800 font-medium">簡易重力 (Lv.1)</span>
+                <input
+                  type="checkbox"
+                  checked={gravityEnabled}
+                  disabled={isRendering}
+                  onChange={(e) => setGravityEnabled(e.target.checked)}
+                  className="accent-blue-600 w-3.5 h-3.5 cursor-pointer"
                 />
               </label>
             </div>

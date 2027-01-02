@@ -34,6 +34,7 @@ import {
   buildSubmodelMergedGeometries,
   canRenderSubmodelMerged,
 } from '../../scene/SubmodelMesh';
+import { computeStudioVideoFrame } from '../../scene/studioRenderer';
 import {
   computeFlushPinSlideOffset,
   detectInterferences,
@@ -2241,6 +2242,74 @@ describe('Google Doc part & spec fixes verification', () => {
     // Reset gravityEnabled back to default OFF for subsequent tests
     store.toggleGravity();
     expect(useCadStore.getState().gravityEnabled).toBe(false);
+  });
+
+  it('reflects simple gravity in studio render frame evaluation for timeline and turntable modes', () => {
+    const store = useCadStore.getState();
+    store.loadPreset('cherry_picker_42088');
+    const { parts, motionTimelineTracks } = useCadStore.getState();
+    expect(motionTimelineTracks).toHaveLength(2);
+
+    // Timeline mode at t = 0s
+    const noGrav0 = computeStudioVideoFrame(
+      parts,
+      { animationMode: 'timeline', timelineTracks: motionTimelineTracks, gravityEnabled: false },
+      0,
+    );
+    const grav0 = computeStudioVideoFrame(
+      parts,
+      { animationMode: 'timeline', timelineTracks: motionTimelineTracks, gravityEnabled: true },
+      0,
+    );
+    const loopDist0 = new THREE.Vector3(...noGrav0.solvedScene.axle_my6wa4h9_47.connectors.axle_2.worldPosition).distanceTo(
+      new THREE.Vector3(...noGrav0.solvedScene.beam_my6wbg31_53.connectors.hole_x2.worldPosition),
+    );
+    expect(grav0.warnings).toEqual([]);
+    expect(grav0.solvedScene.beam_my6w8k78_41.worldTransform.position[1]).toBeLessThan(
+      noGrav0.solvedScene.beam_my6w8k78_41.worldTransform.position[1],
+    );
+    expect(
+      new THREE.Vector3(...grav0.solvedScene.axle_my6wa4h9_47.connectors.axle_2.worldPosition).distanceTo(
+        new THREE.Vector3(...grav0.solvedScene.beam_my6wbg31_53.connectors.hole_x2.worldPosition),
+      ),
+    ).toBeCloseTo(loopDist0, 4);
+
+    // Timeline mode at t = 3.0s
+    const noGrav3 = computeStudioVideoFrame(
+      parts,
+      { animationMode: 'timeline', timelineTracks: motionTimelineTracks, gravityEnabled: false },
+      3.0,
+    );
+    const grav3 = computeStudioVideoFrame(
+      parts,
+      { animationMode: 'timeline', timelineTracks: motionTimelineTracks, gravityEnabled: true },
+      3.0,
+    );
+    expect(grav3.warnings).toEqual([]);
+    expect(grav3.solvedScene.beam_my6w8k78_41.worldTransform.position[1]).toBeLessThan(
+      noGrav3.solvedScene.beam_my6w8k78_41.worldTransform.position[1],
+    );
+    expect(
+      new THREE.Vector3(...grav3.solvedScene.axle_my6wa4h9_47.connectors.axle_2.worldPosition).distanceTo(
+        new THREE.Vector3(...grav3.solvedScene.beam_my6wbg31_53.connectors.hole_x2.worldPosition),
+      ),
+    ).toBeCloseTo(loopDist0, 4);
+
+    // Turntable mode at t = 0s
+    const noGravTurn = computeStudioVideoFrame(
+      parts,
+      { animationMode: 'turntable', gravityEnabled: false },
+      0,
+    );
+    const gravTurn = computeStudioVideoFrame(
+      parts,
+      { animationMode: 'turntable', gravityEnabled: true },
+      0,
+    );
+    expect(gravTurn.warnings).toEqual([]);
+    expect(gravTurn.solvedScene.beam_my6w8k78_41.worldTransform.position[1]).toBeLessThan(
+      noGravTurn.solvedScene.beam_my6w8k78_41.worldTransform.position[1],
+    );
   });
 
   it('applies all 7 Google Doc parts fixes and adds 18939 turntable family & 18942 gear rack', () => {

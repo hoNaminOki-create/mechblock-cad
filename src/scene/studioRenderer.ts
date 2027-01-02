@@ -9,7 +9,8 @@ import {
 } from '../catalog/partsCatalog';
 import { computeAssembly, resolveCoaxialDriveTarget } from '../engine/kinematicsSolver';
 import { computeTimelineAssembly, type MotionTimelineTrack } from '../engine/motionTimeline';
-import type { PlacedPart, SolvedScene } from '../types/cad';
+import { applySimpleGravityPass, STUDIO_FLOOR_Y } from '../engine/simpleGravity';
+import type { AssemblyComputeResult, PlacedPart, SolvedScene } from '../types/cad';
 import { getPartAccentMeshes, getPartGeometry } from './partGeometries';
 import { liveViewportCamera } from './viewportCameraRef';
 
@@ -31,6 +32,7 @@ export interface StudioImageOptions {
   shadows: boolean;
   exposure?: number;
   physicalTransmission?: boolean;
+  gravityEnabled?: boolean;
 }
 
 export interface StudioVideoOptions {
@@ -45,6 +47,7 @@ export interface StudioVideoOptions {
   shadows: boolean;
   exposure?: number;
   physicalTransmission?: boolean;
+  gravityEnabled?: boolean;
   timelineTracks?: MotionTimelineTrack[];
 }
 
@@ -438,19 +441,113 @@ function pickRecorderMimeType(): { mimeType: string; extension: 'mp4' | 'webm' }
   return { mimeType: '', extension: 'webm' };
 }
 
+function computeStudioVideoFrameInternal(
+  parts: Record<string, PlacedPart>,
+  options: Pick<StudioVideoOptions, 'animationMode' | 'timelineTracks' | 'gravityEnabled'>,
+  timeSec: number,
+  prevRawResult?: AssemblyComputeResult | null,
+): { rawResult: AssemblyComputeResult; finalResult: AssemblyComputeResult } {
+  const isTimeline =
+    options.animationMode === 'timeline' || options.animationMode === 'timeline_turntable';
+  let rawResult: AssemblyComputeResult;
+  let lockedInstanceIds: Set<string> | undefined;
+
+  if (isTimeline) {
+    const tracks = options.timelineTracks ?? [];
+    lockedInstanceIds = new Set(
+      tracks.filter((t) => t.enabled !== false).map((t) => t.instanceId),
+    );
+    rawResult = computeTimelineAssembly(parts, tracks, timeSec, PARTS_CATALOG, {
+      prevResult: timeSec > 0 ? (prevRawResult ?? null) : null,
+    });
+  } else if (
+    options.animationMode === 'motion' ||
+    options.animationMode === 'motion_turntable'
+  ) {
+    if (prevRawResult && timeSec > 0) {
+      const skipWarmIds = new Set<string>();
+      for (const [id, p] of Object.entries(parts)) {
+        const def = PARTS_CATALOG[p.partTypeId];
+        const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
+        if (p.driver?.enabled || hasGear) {
+          skipWarmIds.add(id);
+          const driveTarget = resolveCoaxialDriveTarget(
+            id,
+            parts,
+            PARTS_CATALOG,
+            prevRawResult.solvedScene,
+          );
+          if (driveTarget) skipWarmIds.add(driveTarget);
+        }
+      }
+      const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
+      for (const [id, p] of Object.entries(parts)) {
+        if (!p.parentConnection || skipWarmIds.has(id)) continue;
+        warmOverrides[id] = {
+          angleOffset: prevRawResult.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
+          slideOffset: prevRawResult.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
+        };
+      }
+      const warmRes = computeAssembly(parts, PARTS_CATALOG, {
+        timeSec,
+        seedBranches: false,
+        initialStateOverrides: warmOverrides,
+        maxIterations: 15,
+      });
+      rawResult =
+        warmRes.residualErrorMm <= 0.05
+          ? warmRes
+          : computeAssembly(parts, PARTS_CATALOG, {
+              timeSec,
+              seedBranches: true,
+            });
+    } else {
+      rawResult = computeAssembly(parts, PARTS_CATALOG, {
+        timeSec,
+        seedBranches: true,
+      });
+    }
+  } else {
+    // turntable only: evaluate static pose at t = 0
+    rawResult = computeAssembly(parts, PARTS_CATALOG, {
+      timeSec: 0,
+      seedBranches: true,
+    });
+  }
+
+  const finalResult = options.gravityEnabled
+    ? applySimpleGravityPass(parts, PARTS_CATALOG, rawResult, {
+        floorY: STUDIO_FLOOR_Y,
+        lockedInstanceIds,
+      })
+    : rawResult;
+
+  return { rawResult, finalResult };
+}
+
+/**
+ * Evaluates a single frame for studio image or video rendering,
+ * optionally applying Level-1 Simple Gravity on top of kinematics/timeline.
+ */
+export function computeStudioVideoFrame(
+  parts: Record<string, PlacedPart>,
+  options: Pick<StudioVideoOptions, 'animationMode' | 'timelineTracks' | 'gravityEnabled'>,
+  timeSec: number,
+  prevMotionResult?: AssemblyComputeResult | null,
+): AssemblyComputeResult {
+  return computeStudioVideoFrameInternal(parts, options, timeSec, prevMotionResult).finalResult;
+}
+
 export async function renderStudioVideo(
   parts: Record<string, PlacedPart>,
   options: StudioVideoOptions,
   onProgress?: (progress01: number) => void,
   abortSignal?: AbortSignal,
 ): Promise<StudioVideoResult> {
-  const initialRes = computeAssembly(parts, PARTS_CATALOG, {
-    timeSec: 0,
-    seedBranches: true,
-  });
+  const initialFrame = computeStudioVideoFrameInternal(parts, options, 0, null);
   const rig = buildStudioRig(
     parts,
-    initialRes.solvedScene,
+    initialFrame.finalResult.solvedScene,
     options.width,
     options.height,
     options.backdrop,
@@ -483,10 +580,14 @@ export async function renderStudioVideo(
     recorder.onerror = () => reject(new Error('動画エンコード中にエラーが発生しました'));
   });
 
-  const totalFrames = Math.max(1, Math.round(options.durationSec * options.fps));
+  const safeDurationSec = Math.max(
+    0.5,
+    Math.min(120, Number.isFinite(options.durationSec) ? options.durationSec : 5),
+  );
+  const totalFrames = Math.max(1, Math.round(safeDurationSec * options.fps));
   const frameIntervalMs = 1000 / options.fps;
   const upAxis = new THREE.Vector3(0, 1, 0);
-  let prevMotionResult: ReturnType<typeof computeAssembly> | null = null;
+  let prevRawMotionResult: AssemblyComputeResult | null = initialFrame.rawResult;
 
   try {
     recorder.start(150);
@@ -497,7 +598,7 @@ export async function renderStudioVideo(
       }
 
       const progress = frame / totalFrames;
-      const timeSec = (frame / options.fps);
+      const timeSec = frame / options.fps;
 
       const isTimeline =
         options.animationMode === 'timeline' || options.animationMode === 'timeline_turntable';
@@ -511,60 +612,14 @@ export async function renderStudioVideo(
         options.animationMode === 'motion' ||
         options.animationMode === 'motion_turntable'
       ) {
-        let frameResult: ReturnType<typeof computeAssembly>;
-        if (isTimeline) {
-          frameResult = computeTimelineAssembly(
-            parts,
-            options.timelineTracks ?? [],
-            timeSec,
-            PARTS_CATALOG,
-            { prevResult: timeSec > 0 ? prevMotionResult : null },
-          );
-        } else if (prevMotionResult && timeSec > 0) {
-          const skipWarmIds = new Set<string>();
-          for (const [id, p] of Object.entries(parts)) {
-            const def = PARTS_CATALOG[p.partTypeId];
-            const hasGear = Boolean(def?.connectors.some((c) => c.type === 'GEAR'));
-            if (p.driver?.enabled || hasGear) {
-              skipWarmIds.add(id);
-              const driveTarget = resolveCoaxialDriveTarget(
-                id,
-                parts,
-                PARTS_CATALOG,
-                prevMotionResult.solvedScene,
-              );
-              if (driveTarget) skipWarmIds.add(driveTarget);
-            }
-          }
-          const warmOverrides: Record<string, { angleOffset?: number; slideOffset?: number }> = {};
-          for (const [id, p] of Object.entries(parts)) {
-            if (!p.parentConnection || skipWarmIds.has(id)) continue;
-            warmOverrides[id] = {
-              angleOffset: prevMotionResult.activeAnglesRad[id] ?? p.parentConnection.angleOffset,
-              slideOffset: prevMotionResult.activeSlidesMm[id] ?? p.parentConnection.slideOffset,
-            };
-          }
-          const warmRes = computeAssembly(parts, PARTS_CATALOG, {
-            timeSec,
-            seedBranches: false,
-            initialStateOverrides: warmOverrides,
-            maxIterations: 15,
-          });
-          frameResult =
-            warmRes.residualErrorMm <= 0.05
-              ? warmRes
-              : computeAssembly(parts, PARTS_CATALOG, {
-                  timeSec,
-                  seedBranches: true,
-                });
-        } else {
-          frameResult = computeAssembly(parts, PARTS_CATALOG, {
-            timeSec,
-            seedBranches: true,
-          });
-        }
-        prevMotionResult = frameResult;
-        const solved = frameResult.solvedScene;
+        const framePair = computeStudioVideoFrameInternal(
+          parts,
+          options,
+          timeSec,
+          timeSec > 0 ? prevRawMotionResult : null,
+        );
+        prevRawMotionResult = framePair.rawResult;
+        const solved = framePair.finalResult.solvedScene;
         for (const [id, mesh] of rig.partMeshes) {
           const s = solved[id];
           if (s) {
