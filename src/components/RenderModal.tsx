@@ -13,7 +13,9 @@ import {
   renderStudioVideo,
   type StudioBackdrop,
   type StudioCameraAngle,
+  type StudioImageFormat,
   type StudioVideoAnimation,
+  type StudioVideoFormat,
 } from '../scene/studioRenderer';
 import { useCadStore } from '../store/useCadStore';
 
@@ -70,8 +72,11 @@ export function RenderModal() {
   const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [imageFormat, setImageFormat] = useState<StudioImageFormat>('png');
+  const [imageExt, setImageExt] = useState<StudioImageFormat>('png');
   const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
-  const [videoExt, setVideoExt] = useState<'mp4' | 'webm'>('webm');
+  const [videoFormat, setVideoFormat] = useState<StudioVideoFormat>('mp4');
+  const [videoExt, setVideoExt] = useState<StudioVideoFormat>('mp4');
 
   const abortRef = useRef<AbortController | null>(null);
   const prevOpenRef = useRef(false);
@@ -172,15 +177,18 @@ export function RenderModal() {
       const result = await renderStudioImage(latestState.parts, imageSolvedScene, {
         width: activeRes.width,
         height: activeRes.height,
-        backdrop,
+        backdrop:
+          imageFormat === 'jpeg' && backdrop === 'transparent' ? 'studio_white' : backdrop,
         cameraAngle,
         showEdges,
         shadows,
         exposure,
         physicalTransmission,
         gravityEnabled,
+        format: imageFormat,
       });
       setImagePreviewUrl(result.dataUrl);
+      setImageExt(result.extension);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '画像レンダリングに失敗しました');
     } finally {
@@ -213,6 +221,7 @@ export function RenderModal() {
           physicalTransmission,
           gravityEnabled,
           timelineTracks,
+          format: videoFormat,
         },
         (p) => setProgress(p),
         ac.signal,
@@ -233,7 +242,7 @@ export function RenderModal() {
     const a = document.createElement('a');
     if (tab === 'image' && imagePreviewUrl) {
       a.href = imagePreviewUrl;
-      a.download = `mechblock_render_${activeRes.width}x${activeRes.height}.png`;
+      a.download = `mechblock_render_${activeRes.width}x${activeRes.height}.${imageExt}`;
       a.click();
     } else if (tab === 'video' && videoPreviewUrl) {
       a.href = videoPreviewUrl;
@@ -279,7 +288,7 @@ export function RenderModal() {
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
-                <span>静止画 (PNG)</span>
+                <span>静止画 ({imageFormat.toUpperCase()})</span>
               </button>
               <button
                 type="button"
@@ -292,9 +301,53 @@ export function RenderModal() {
                 }`}
               >
                 <Film className="w-3.5 h-3.5" />
-                <span>動画 ({videoExt.toUpperCase()})</span>
+                <span>動画 ({videoFormat.toUpperCase()})</span>
               </button>
             </div>
+
+            {/* Output Format */}
+            {tab === 'image' ? (
+              <label className="block space-y-1">
+                <span className="font-semibold text-neutral-800">出力形式</span>
+                <select
+                  value={imageFormat}
+                  disabled={isRendering}
+                  onChange={(e) => {
+                    const nextFmt = e.target.value as StudioImageFormat;
+                    setImageFormat(nextFmt);
+                    if (nextFmt === 'jpeg' && backdrop === 'transparent') {
+                      setBackdrop('studio_white');
+                    }
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded bg-white border border-neutral-300 text-neutral-900"
+                >
+                  <option value="png">PNG (高画質・透過対応)</option>
+                  <option value="jpeg">JPEG (軽量)</option>
+                  <option value="webp">WebP (高圧縮)</option>
+                </select>
+              </label>
+            ) : (
+              <div className="space-y-1">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-neutral-800">出力形式</span>
+                  <select
+                    value={videoFormat}
+                    disabled={isRendering}
+                    onChange={(e) => setVideoFormat(e.target.value as StudioVideoFormat)}
+                    className="w-full px-2.5 py-1.5 rounded bg-white border border-neutral-300 text-neutral-900"
+                  >
+                    <option value="mp4">MP4 (H.264・汎用)</option>
+                    <option value="webm">WebM (VP9・高圧縮)</option>
+                    <option value="gif">GIF (アニメーション)</option>
+                  </select>
+                </label>
+                {videoFormat === 'gif' && (
+                  <p className="text-[10px] text-neutral-500 leading-snug">
+                    GIFは再生互換とファイルサイズのため最大幅720px・最大20FPSで最適化出力されます。
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Resolution */}
             <label className="block space-y-1">
@@ -342,7 +395,9 @@ export function RenderModal() {
                 <option value="studio_white">白スタジオ (クリーン)</option>
                 <option value="studio_gray">ライトグレー</option>
                 <option value="studio_dark">ダークスタジオ</option>
-                {tab === 'image' && <option value="transparent">背景透過 (PNG)</option>}
+                {tab === 'image' && imageFormat !== 'jpeg' && (
+                  <option value="transparent">背景透過 ({imageFormat.toUpperCase()})</option>
+                )}
               </select>
             </label>
 
@@ -787,7 +842,9 @@ export function RenderModal() {
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>
-                    {tab === 'image' ? 'PNGをダウンロード' : `${videoExt.toUpperCase()}をダウンロード`}
+                    {tab === 'image'
+                      ? `${imageExt.toUpperCase()}をダウンロード`
+                      : `${videoExt.toUpperCase()}をダウンロード`}
                   </span>
                 </button>
               )}
@@ -813,13 +870,21 @@ export function RenderModal() {
                 </div>
               )
             ) : videoPreviewUrl ? (
-              <video
-                src={videoPreviewUrl}
-                controls
-                autoPlay
-                loop
-                className="max-w-full max-h-[65vh] rounded-lg shadow-lg border border-neutral-300 bg-black"
-              />
+              videoExt === 'gif' ? (
+                <img
+                  src={videoPreviewUrl}
+                  alt="GIFレンダリング結果"
+                  className="max-w-full max-h-[65vh] rounded-lg shadow-lg border border-neutral-300 bg-white"
+                />
+              ) : (
+                <video
+                  src={videoPreviewUrl}
+                  controls
+                  autoPlay
+                  loop
+                  className="max-w-full max-h-[65vh] rounded-lg shadow-lg border border-neutral-300 bg-black"
+                />
+              )
             ) : (
               <div className="text-center text-xs text-neutral-500 space-y-2 max-w-xs">
                 <Film className="w-10 h-10 mx-auto text-neutral-400" />

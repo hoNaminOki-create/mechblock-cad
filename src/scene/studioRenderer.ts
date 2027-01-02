@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { applyPalette, GIFEncoder, quantize } from 'gifenc';
+import { ArrayBufferTarget as Mp4ArrayBufferTarget, Muxer as Mp4Muxer } from 'mp4-muxer';
+import { ArrayBufferTarget as WebmArrayBufferTarget, Muxer as WebmMuxer } from 'webm-muxer';
 import {
   COLOR_BY_HEX,
   getEdgeColorForPartColor,
@@ -16,6 +19,8 @@ import { liveViewportCamera } from './viewportCameraRef';
 
 export type StudioBackdrop = 'studio_white' | 'studio_gray' | 'studio_dark' | 'transparent';
 export type StudioCameraAngle = 'current' | 'auto_iso' | 'front' | 'top' | 'side';
+export type StudioImageFormat = 'png' | 'jpeg' | 'webp';
+export type StudioVideoFormat = 'mp4' | 'webm' | 'gif';
 export type StudioVideoAnimation =
   | 'motion'
   | 'turntable'
@@ -33,6 +38,7 @@ export interface StudioImageOptions {
   exposure?: number;
   physicalTransmission?: boolean;
   gravityEnabled?: boolean;
+  format?: StudioImageFormat;
 }
 
 export interface StudioVideoOptions {
@@ -49,11 +55,14 @@ export interface StudioVideoOptions {
   physicalTransmission?: boolean;
   gravityEnabled?: boolean;
   timelineTracks?: MotionTimelineTrack[];
+  format?: StudioVideoFormat;
 }
 
 export interface StudioImageResult {
   dataUrl: string;
   blob: Blob;
+  mimeType: string;
+  extension: StudioImageFormat;
   width: number;
   height: number;
 }
@@ -61,9 +70,93 @@ export interface StudioImageResult {
 export interface StudioVideoResult {
   blob: Blob;
   mimeType: string;
-  extension: 'mp4' | 'webm';
+  extension: StudioVideoFormat;
   width: number;
   height: number;
+}
+
+export interface VideoFrameTiming {
+  safeDurationSec: number;
+  safeFps: number;
+  totalFrames: number;
+  timestampsUs: number[];
+  durationsUs: number[];
+  totalDurationUs: number;
+}
+
+export interface GifRenderSpec {
+  width: number;
+  height: number;
+  fps: number;
+  delayMs: number;
+  totalFrames: number;
+}
+
+/**
+ * Computes deterministic microsecond frame timestamps & durations so encoded videos
+ * always match the requested `durationSec` regardless of how slow WebGL renders each frame.
+ */
+export function computeVideoFrameTiming(durationSec: number, fps: number): VideoFrameTiming {
+  const safeDurationSec = Math.max(
+    0.5,
+    Math.min(120, Number.isFinite(durationSec) ? durationSec : 5),
+  );
+  const safeFps = Math.max(1, Math.min(120, Number.isFinite(fps) ? fps : 30));
+  const totalFrames = Math.max(1, Math.round(safeDurationSec * safeFps));
+  const timestampsUs: number[] = new Array(totalFrames);
+  const durationsUs: number[] = new Array(totalFrames);
+
+  for (let i = 0; i < totalFrames; i++) {
+    const startUs = Math.round((i * 1_000_000) / safeFps);
+    const endUs = Math.round(((i + 1) * 1_000_000) / safeFps);
+    timestampsUs[i] = startUs;
+    durationsUs[i] = Math.max(1, endUs - startUs);
+  }
+  const lastIdx = totalFrames - 1;
+  const totalDurationUs = timestampsUs[lastIdx] + durationsUs[lastIdx];
+
+  return {
+    safeDurationSec,
+    safeFps,
+    totalFrames,
+    timestampsUs,
+    durationsUs,
+    totalDurationUs,
+  };
+}
+
+/**
+ * Caps animated GIF dimensions and frame rate for browser delay compatibility (<= 20 FPS, >= 50ms)
+ * and reasonable file sizes while preserving aspect ratio with even pixel dimensions.
+ */
+export function computeGifRenderSpec(
+  width: number,
+  height: number,
+  durationSec: number,
+  fps: number,
+): GifRenderSpec {
+  const safeW = Math.max(16, Number.isFinite(width) ? width : 720);
+  const safeH = Math.max(16, Number.isFinite(height) ? height : 405);
+  const maxGifW = 720;
+  const scale = safeW > maxGifW ? maxGifW / safeW : 1;
+  const gifW = Math.max(16, Math.round((safeW * scale) / 2) * 2);
+  const gifH = Math.max(16, Math.round((safeH * scale) / 2) * 2);
+
+  const safeDurationSec = Math.max(
+    0.5,
+    Math.min(120, Number.isFinite(durationSec) ? durationSec : 5),
+  );
+  const gifFps = Math.max(1, Math.min(20, Number.isFinite(fps) ? fps : 15));
+  const delayMs = Math.round(1000 / gifFps);
+  const totalFrames = Math.max(1, Math.round(safeDurationSec * gifFps));
+
+  return {
+    width: gifW,
+    height: gifH,
+    fps: gifFps,
+    delayMs,
+    totalFrames,
+  };
 }
 
 const BACKDROP_CONFIG: Record<
@@ -389,12 +482,19 @@ export async function renderStudioImage(
   solvedScene: SolvedScene,
   options: StudioImageOptions,
 ): Promise<StudioImageResult> {
+  const format: StudioImageFormat = options.format ?? 'png';
+  const effectiveBackdrop: StudioBackdrop =
+    format === 'jpeg' && options.backdrop === 'transparent' ? 'studio_white' : options.backdrop;
+  const mimeType =
+    format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
+  const quality = format === 'png' ? undefined : 0.94;
+
   const rig = buildStudioRig(
     parts,
     solvedScene,
     options.width,
     options.height,
-    options.backdrop,
+    effectiveBackdrop,
     options.cameraAngle,
     options.showEdges,
     options.shadows,
@@ -404,16 +504,19 @@ export async function renderStudioImage(
   try {
     rig.renderer.render(rig.scene, rig.camera);
     const canvas = rig.renderer.domElement;
-    const dataUrl = canvas.toDataURL('image/png');
+    const dataUrl = canvas.toDataURL(mimeType, quality);
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('PNGエンコードに失敗しました'))),
-        'image/png',
+        (b) => (b ? resolve(b) : reject(new Error(`${format.toUpperCase()}エンコードに失敗しました`))),
+        mimeType,
+        quality,
       );
     });
     return {
       dataUrl,
       blob,
+      mimeType,
+      extension: format,
       width: options.width,
       height: options.height,
     };
@@ -422,23 +525,120 @@ export async function renderStudioImage(
   }
 }
 
-function pickRecorderMimeType(): { mimeType: string; extension: 'mp4' | 'webm' } {
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function pickRecorderMimeType(
+  preferredFormat: 'mp4' | 'webm',
+): { mimeType: string; extension: 'mp4' | 'webm' } {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('お使いのブラウザは動画録画 (MediaRecorder) に対応していません');
   }
-  const candidates: { mimeType: string; extension: 'mp4' | 'webm' }[] = [
-    { mimeType: 'video/webm;codecs=vp9', extension: 'webm' },
-    { mimeType: 'video/webm;codecs=vp8', extension: 'webm' },
-    { mimeType: 'video/webm', extension: 'webm' },
+  const mp4Candidates: { mimeType: string; extension: 'mp4' | 'webm' }[] = [
     { mimeType: 'video/mp4;codecs=avc1', extension: 'mp4' },
     { mimeType: 'video/mp4', extension: 'mp4' },
   ];
-  for (const c of candidates) {
+  const webmCandidates: { mimeType: string; extension: 'mp4' | 'webm' }[] = [
+    { mimeType: 'video/webm;codecs=vp9', extension: 'webm' },
+    { mimeType: 'video/webm;codecs=vp8', extension: 'webm' },
+    { mimeType: 'video/webm', extension: 'webm' },
+  ];
+  const ordered =
+    preferredFormat === 'mp4'
+      ? [...mp4Candidates, ...webmCandidates]
+      : [...webmCandidates, ...mp4Candidates];
+  for (const c of ordered) {
     if (MediaRecorder.isTypeSupported(c.mimeType)) {
       return c;
     }
   }
-  return { mimeType: '', extension: 'webm' };
+  return { mimeType: '', extension: preferredFormat };
+}
+
+async function probeWebCodecsConfig(
+  format: 'mp4' | 'webm',
+  width: number,
+  height: number,
+  fps: number,
+): Promise<{ codec: string; config: VideoEncoderConfig } | null> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+    return null;
+  }
+  const candidates =
+    format === 'mp4'
+      ? ['avc1.640032', 'avc1.64002a', 'avc1.4d002a', 'avc1.42002a', 'avc1.42001f']
+      : ['vp09.00.31.08', 'vp09.00.10.08', 'vp8'];
+  const bitrate = format === 'mp4' ? 8_000_000 : 6_000_000;
+
+  for (const codec of candidates) {
+    const config: VideoEncoderConfig = {
+      codec,
+      width,
+      height,
+      bitrate,
+      framerate: fps,
+      ...(format === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
+    };
+    try {
+      const support = await VideoEncoder.isConfigSupported(config);
+      if (support.supported) {
+        return { codec, config: support.config ?? config };
+      }
+    } catch {
+      // Try next codec candidate
+    }
+  }
+  return null;
+}
+
+function applyStudioFramePose(
+  rig: StudioRig,
+  parts: Record<string, PlacedPart>,
+  options: StudioVideoOptions,
+  timeSec: number,
+  progress: number,
+  prevRawMotionResult: AssemblyComputeResult | null,
+): AssemblyComputeResult | null {
+  const isTimeline =
+    options.animationMode === 'timeline' || options.animationMode === 'timeline_turntable';
+  const isTurntable =
+    options.animationMode === 'turntable' ||
+    options.animationMode === 'motion_turntable' ||
+    options.animationMode === 'timeline_turntable';
+
+  let nextRaw = prevRawMotionResult;
+  if (
+    isTimeline ||
+    options.animationMode === 'motion' ||
+    options.animationMode === 'motion_turntable'
+  ) {
+    const framePair = computeStudioVideoFrameInternal(
+      parts,
+      options,
+      timeSec,
+      timeSec > 0 ? prevRawMotionResult : null,
+    );
+    nextRaw = framePair.rawResult;
+    const solved = framePair.finalResult.solvedScene;
+    for (const [id, mesh] of rig.partMeshes) {
+      const s = solved[id];
+      if (s) {
+        mesh.matrix.copy(s.worldMatrix);
+      }
+    }
+  }
+
+  if (isTurntable) {
+    const orbitAngle = progress * Math.PI * 2;
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const rotatedOffset = rig.baseCameraOffset.clone().applyAxisAngle(upAxis, orbitAngle);
+    rig.camera.position.copy(rig.baseTarget).add(rotatedOffset);
+    rig.camera.lookAt(rig.baseTarget);
+    rig.camera.updateMatrixWorld();
+  }
+
+  return nextRaw;
 }
 
 function computeStudioVideoFrameInternal(
@@ -538,12 +738,246 @@ export function computeStudioVideoFrame(
   return computeStudioVideoFrameInternal(parts, options, timeSec, prevMotionResult).finalResult;
 }
 
-export async function renderStudioVideo(
+async function renderStudioGif(
   parts: Record<string, PlacedPart>,
   options: StudioVideoOptions,
   onProgress?: (progress01: number) => void,
   abortSignal?: AbortSignal,
 ): Promise<StudioVideoResult> {
+  const spec = computeGifRenderSpec(
+    options.width,
+    options.height,
+    options.durationSec,
+    options.fps,
+  );
+  const initialFrame = computeStudioVideoFrameInternal(parts, options, 0, null);
+  const rig = buildStudioRig(
+    parts,
+    initialFrame.finalResult.solvedScene,
+    spec.width,
+    spec.height,
+    options.backdrop,
+    options.cameraAngle,
+    options.showEdges,
+    options.shadows,
+    options.exposure,
+    options.physicalTransmission ?? true,
+  );
+
+  const canvas2d = document.createElement('canvas');
+  canvas2d.width = spec.width;
+  canvas2d.height = spec.height;
+  const ctx2d = canvas2d.getContext('2d', { willReadFrequently: true });
+  if (!ctx2d) {
+    rig.dispose();
+    throw new Error('GIF変換用の2Dキャンバスの初期化に失敗しました');
+  }
+
+  const gif = GIFEncoder();
+  let prevRawMotionResult: AssemblyComputeResult | null = initialFrame.rawResult;
+
+  try {
+    for (let frame = 0; frame < spec.totalFrames; frame++) {
+      if (abortSignal?.aborted) {
+        throw new Error('レンダリングをキャンセルしました');
+      }
+      const progress = frame / spec.totalFrames;
+      const timeSec = frame / spec.fps;
+
+      prevRawMotionResult = applyStudioFramePose(
+        rig,
+        parts,
+        options,
+        timeSec,
+        progress,
+        prevRawMotionResult,
+      );
+      rig.renderer.render(rig.scene, rig.camera);
+      ctx2d.drawImage(rig.renderer.domElement, 0, 0, spec.width, spec.height);
+      const imageData = ctx2d.getImageData(0, 0, spec.width, spec.height);
+      const palette = quantize(imageData.data, 256);
+      const indexed = applyPalette(imageData.data, palette);
+      gif.writeFrame(indexed, spec.width, spec.height, {
+        palette,
+        delay: spec.delayMs,
+        ...(frame === 0 ? { repeat: 0 } : {}),
+      });
+
+      onProgress?.((frame + 1) / spec.totalFrames);
+      if (frame % 2 === 1) {
+        await sleepMs(0);
+      }
+    }
+
+    gif.finish();
+    const rawBytes = gif.bytes();
+    const copied = new Uint8Array(rawBytes.byteLength);
+    copied.set(rawBytes);
+    const blob = new Blob([copied.buffer], { type: 'image/gif' });
+    return {
+      blob,
+      mimeType: 'image/gif',
+      extension: 'gif',
+      width: spec.width,
+      height: spec.height,
+    };
+  } finally {
+    rig.dispose();
+  }
+}
+
+async function renderStudioVideoWebCodecs(
+  parts: Record<string, PlacedPart>,
+  options: StudioVideoOptions,
+  format: 'mp4' | 'webm',
+  probed: { codec: string; config: VideoEncoderConfig },
+  onProgress?: (progress01: number) => void,
+  abortSignal?: AbortSignal,
+): Promise<StudioVideoResult> {
+  const timing = computeVideoFrameTiming(options.durationSec, options.fps);
+  const initialFrame = computeStudioVideoFrameInternal(parts, options, 0, null);
+  const rig = buildStudioRig(
+    parts,
+    initialFrame.finalResult.solvedScene,
+    options.width,
+    options.height,
+    options.backdrop,
+    options.cameraAngle,
+    options.showEdges,
+    options.shadows,
+    options.exposure,
+    options.physicalTransmission ?? true,
+  );
+
+  let encoderError: Error | null = null;
+  let encoder: VideoEncoder | null = null;
+
+  const mp4Target = format === 'mp4' ? new Mp4ArrayBufferTarget() : null;
+  const webmTarget = format === 'webm' ? new WebmArrayBufferTarget() : null;
+  const mp4Muxer = mp4Target
+    ? new Mp4Muxer({
+        target: mp4Target,
+        video: {
+          codec: 'avc',
+          width: options.width,
+          height: options.height,
+        },
+        fastStart: 'in-memory',
+        firstTimestampBehavior: 'offset',
+      })
+    : null;
+  const webmMuxer = webmTarget
+    ? new WebmMuxer({
+        target: webmTarget,
+        video: {
+          codec: probed.codec.startsWith('vp09') ? 'V_VP9' : 'V_VP8',
+          width: options.width,
+          height: options.height,
+          frameRate: timing.safeFps,
+        },
+      })
+    : null;
+
+  try {
+    encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        if (mp4Muxer) mp4Muxer.addVideoChunk(chunk, meta);
+        else if (webmMuxer) webmMuxer.addVideoChunk(chunk, meta);
+      },
+      error: (err) => {
+        encoderError = err instanceof Error ? err : new Error(String(err));
+      },
+    });
+    encoder.configure(probed.config);
+
+    const canvas = rig.renderer.domElement;
+    const keyFrameInterval = Math.max(1, Math.round(timing.safeFps * 2));
+    let prevRawMotionResult: AssemblyComputeResult | null = initialFrame.rawResult;
+
+    for (let frame = 0; frame < timing.totalFrames; frame++) {
+      if (abortSignal?.aborted) {
+        throw new Error('レンダリングをキャンセルしました');
+      }
+      if (encoderError) {
+        throw encoderError;
+      }
+
+      const progress = frame / timing.totalFrames;
+      const timeSec = frame / timing.safeFps;
+      prevRawMotionResult = applyStudioFramePose(
+        rig,
+        parts,
+        options,
+        timeSec,
+        progress,
+        prevRawMotionResult,
+      );
+      rig.renderer.render(rig.scene, rig.camera);
+
+      const videoFrame = new VideoFrame(canvas, {
+        timestamp: timing.timestampsUs[frame],
+        duration: timing.durationsUs[frame],
+      });
+      try {
+        encoder.encode(videoFrame, {
+          keyFrame: frame === 0 || frame % keyFrameInterval === 0,
+        });
+      } finally {
+        videoFrame.close();
+      }
+
+      while (encoder.encodeQueueSize > 8) {
+        await sleepMs(8);
+        if (encoderError) throw encoderError;
+      }
+      onProgress?.((frame + 1) / timing.totalFrames);
+      if (frame % 4 === 3) {
+        await sleepMs(0);
+      }
+    }
+
+    await encoder.flush();
+    if (encoderError) throw encoderError;
+
+    let buffer: ArrayBuffer;
+    if (mp4Muxer && mp4Target) {
+      mp4Muxer.finalize();
+      buffer = mp4Target.buffer;
+    } else if (webmMuxer && webmTarget) {
+      webmMuxer.finalize();
+      buffer = webmTarget.buffer;
+    } else {
+      throw new Error('動画マルチプレクサの初期化に失敗しました');
+    }
+
+    const mimeType = format === 'mp4' ? 'video/mp4' : 'video/webm';
+    return {
+      blob: new Blob([buffer], { type: mimeType }),
+      mimeType,
+      extension: format,
+      width: options.width,
+      height: options.height,
+    };
+  } finally {
+    if (encoder && encoder.state !== 'closed') {
+      try {
+        encoder.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+    rig.dispose();
+  }
+}
+
+async function renderStudioVideoMediaRecorderFallback(
+  parts: Record<string, PlacedPart>,
+  options: StudioVideoOptions,
+  preferredFormat: 'mp4' | 'webm',
+  onProgress?: (progress01: number) => void,
+  abortSignal?: AbortSignal,
+): Promise<StudioVideoResult> {
+  const timing = computeVideoFrameTiming(options.durationSec, options.fps);
   const initialFrame = computeStudioVideoFrameInternal(parts, options, 0, null);
   const rig = buildStudioRig(
     parts,
@@ -561,11 +995,11 @@ export async function renderStudioVideo(
   const canvas = rig.renderer.domElement;
   if (typeof canvas.captureStream !== 'function') {
     rig.dispose();
-    throw new Error('お使いのブラウザは canvas.captureStream に対応していません');
+    throw new Error('お使いのブラウザは動画録画 (canvas.captureStream / WebCodecs) に対応していません');
   }
 
-  const { mimeType, extension } = pickRecorderMimeType();
-  const stream = canvas.captureStream(options.fps);
+  const { mimeType, extension } = pickRecorderMimeType(preferredFormat);
+  const stream = canvas.captureStream(timing.safeFps);
   const recorder = mimeType
     ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 })
     : new MediaRecorder(stream, { videoBitsPerSecond: 6_000_000 });
@@ -580,68 +1014,46 @@ export async function renderStudioVideo(
     recorder.onerror = () => reject(new Error('動画エンコード中にエラーが発生しました'));
   });
 
-  const safeDurationSec = Math.max(
-    0.5,
-    Math.min(120, Number.isFinite(options.durationSec) ? options.durationSec : 5),
-  );
-  const totalFrames = Math.max(1, Math.round(safeDurationSec * options.fps));
-  const frameIntervalMs = 1000 / options.fps;
-  const upAxis = new THREE.Vector3(0, 1, 0);
+  const frameIntervalMs = 1000 / timing.safeFps;
   let prevRawMotionResult: AssemblyComputeResult | null = initialFrame.rawResult;
 
   try {
+    // Render frame 0 before starting so the first frame isn't blank
+    rig.renderer.render(rig.scene, rig.camera);
     recorder.start(150);
 
-    for (let frame = 0; frame < totalFrames; frame++) {
+    // Wall-clock-driven loop guarantees real output duration matches safeDurationSec
+    const startMs = performance.now();
+    let frameIdx = 0;
+    while (true) {
       if (abortSignal?.aborted) {
         throw new Error('レンダリングをキャンセルしました');
       }
-
-      const progress = frame / totalFrames;
-      const timeSec = frame / options.fps;
-
-      const isTimeline =
-        options.animationMode === 'timeline' || options.animationMode === 'timeline_turntable';
-      const isTurntable =
-        options.animationMode === 'turntable' ||
-        options.animationMode === 'motion_turntable' ||
-        options.animationMode === 'timeline_turntable';
-
-      if (
-        isTimeline ||
-        options.animationMode === 'motion' ||
-        options.animationMode === 'motion_turntable'
-      ) {
-        const framePair = computeStudioVideoFrameInternal(
-          parts,
-          options,
-          timeSec,
-          timeSec > 0 ? prevRawMotionResult : null,
-        );
-        prevRawMotionResult = framePair.rawResult;
-        const solved = framePair.finalResult.solvedScene;
-        for (const [id, mesh] of rig.partMeshes) {
-          const s = solved[id];
-          if (s) {
-            mesh.matrix.copy(s.worldMatrix);
-          }
-        }
+      const elapsedSec = (performance.now() - startMs) / 1000;
+      if (elapsedSec >= timing.safeDurationSec) {
+        break;
       }
+      const clampedTime = Math.min(timing.safeDurationSec, elapsedSec);
+      const progress = clampedTime / timing.safeDurationSec;
 
-      if (isTurntable) {
-        const orbitAngle = progress * Math.PI * 2;
-        const rotatedOffset = rig.baseCameraOffset.clone().applyAxisAngle(upAxis, orbitAngle);
-        rig.camera.position.copy(rig.baseTarget).add(rotatedOffset);
-        rig.camera.lookAt(rig.baseTarget);
-        rig.camera.updateMatrixWorld();
-      }
-
+      prevRawMotionResult = applyStudioFramePose(
+        rig,
+        parts,
+        options,
+        clampedTime,
+        progress,
+        prevRawMotionResult,
+      );
       rig.renderer.render(rig.scene, rig.camera);
-      onProgress?.((frame + 1) / totalFrames);
+      onProgress?.(Math.min(0.99, progress));
 
-      await new Promise<void>((r) => setTimeout(r, Math.max(4, Math.round(frameIntervalMs * 0.6))));
+      frameIdx++;
+      const nextTargetMs = startMs + frameIdx * frameIntervalMs;
+      const waitMs = nextTargetMs - performance.now();
+      await sleepMs(waitMs > 1 ? waitMs : 0);
     }
 
+    onProgress?.(1);
     if (recorder.state !== 'inactive') {
       recorder.stop();
     }
@@ -669,4 +1081,23 @@ export async function renderStudioVideo(
     }
     rig.dispose();
   }
+}
+
+export async function renderStudioVideo(
+  parts: Record<string, PlacedPart>,
+  options: StudioVideoOptions,
+  onProgress?: (progress01: number) => void,
+  abortSignal?: AbortSignal,
+): Promise<StudioVideoResult> {
+  const format: StudioVideoFormat = options.format ?? 'mp4';
+  if (format === 'gif') {
+    return renderStudioGif(parts, options, onProgress, abortSignal);
+  }
+
+  const timing = computeVideoFrameTiming(options.durationSec, options.fps);
+  const probed = await probeWebCodecsConfig(format, options.width, options.height, timing.safeFps);
+  if (probed) {
+    return renderStudioVideoWebCodecs(parts, options, format, probed, onProgress, abortSignal);
+  }
+  return renderStudioVideoMediaRecorderFallback(parts, options, format, onProgress, abortSignal);
 }

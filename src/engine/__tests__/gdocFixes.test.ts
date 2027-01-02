@@ -34,7 +34,12 @@ import {
   buildSubmodelMergedGeometries,
   canRenderSubmodelMerged,
 } from '../../scene/SubmodelMesh';
-import { computeStudioVideoFrame } from '../../scene/studioRenderer';
+import { applyPalette, GIFEncoder, quantize } from 'gifenc';
+import {
+  computeGifRenderSpec,
+  computeStudioVideoFrame,
+  computeVideoFrameTiming,
+} from '../../scene/studioRenderer';
 import {
   computeFlushPinSlideOffset,
   detectInterferences,
@@ -2310,6 +2315,60 @@ describe('Google Doc part & spec fixes verification', () => {
     expect(gravTurn.solvedScene.beam_my6w8k78_41.worldTransform.position[1]).toBeLessThan(
       noGravTurn.solvedScene.beam_my6w8k78_41.worldTransform.position[1],
     );
+  });
+
+  it('computes exact deterministic video timestamps for 60fps/30fps and optimizes GIF specs', () => {
+    // 5s @ 60fps => exact 300 frames, totalDurationUs === 5_000_000
+    const t60 = computeVideoFrameTiming(5, 60);
+    expect(t60.totalFrames).toBe(300);
+    expect(t60.totalDurationUs).toBe(5_000_000);
+    expect(t60.timestampsUs[0]).toBe(0);
+    expect(t60.timestampsUs[299] + t60.durationsUs[299]).toBe(5_000_000);
+    for (let i = 1; i < t60.totalFrames; i++) {
+      expect(t60.timestampsUs[i]).toBeGreaterThan(t60.timestampsUs[i - 1]);
+      expect(t60.timestampsUs[i - 1] + t60.durationsUs[i - 1]).toBe(t60.timestampsUs[i]);
+    }
+
+    // 5s @ 30fps => exact 150 frames, totalDurationUs === 5_000_000
+    const t30 = computeVideoFrameTiming(5, 30);
+    expect(t30.totalFrames).toBe(150);
+    expect(t30.totalDurationUs).toBe(5_000_000);
+
+    // 6.5s @ 60fps => exact 390 frames, totalDurationUs === 6_500_000
+    const t65 = computeVideoFrameTiming(6.5, 60);
+    expect(t65.totalFrames).toBe(390);
+    expect(t65.totalDurationUs).toBe(6_500_000);
+
+    // GIF spec caps width <= 720 (even), fps <= 20 (delayMs >= 50ms), exact duration
+    const gifSpec = computeGifRenderSpec(1920, 1080, 5, 60);
+    expect(gifSpec.width).toBe(720);
+    expect(gifSpec.height % 2).toBe(0);
+    expect(gifSpec.height).toBeGreaterThanOrEqual(404);
+    expect(gifSpec.height).toBeLessThanOrEqual(406);
+    expect(gifSpec.fps).toBe(20);
+    expect(gifSpec.delayMs).toBe(50);
+    expect(gifSpec.totalFrames).toBe(100);
+    expect(gifSpec.totalFrames * gifSpec.delayMs).toBe(5000);
+
+    // Verify gifenc encodes a sample RGBA frame into a valid GIF89a header
+    const w = 4;
+    const h = 4;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      rgba[i * 4] = 220;
+      rgba[i * 4 + 1] = 38;
+      rgba[i * 4 + 2] = 38;
+      rgba[i * 4 + 3] = 255;
+    }
+    const palette = quantize(rgba, 256);
+    const indexed = applyPalette(rgba, palette);
+    const gif = GIFEncoder();
+    gif.writeFrame(indexed, w, h, { palette, delay: 50, repeat: 0 });
+    gif.finish();
+    const bytes = gif.bytes();
+    const header = String.fromCharCode(...bytes.slice(0, 6));
+    expect(header).toBe('GIF89a');
+    expect(bytes.length).toBeGreaterThan(20);
   });
 
   it('applies all 7 Google Doc parts fixes and adds 18939 turntable family & 18942 gear rack', () => {
